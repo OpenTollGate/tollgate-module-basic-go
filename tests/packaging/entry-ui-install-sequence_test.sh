@@ -313,10 +313,14 @@ sed -e "s|^SETUP_FLAG=\"/etc/tollgate-setup-done\"\$|SETUP_FLAG=\"$FLAG\"|" \
 sed -i "s|^SETUP_VERSION=\"__TOLLGATE_VERSION__\"\$|SETUP_VERSION=\"$FAKE_VERSION\"|" "$SCRIPT99"
 if grep -q "^SETUP_FLAG=\"$FLAG\"\$" "$SCRIPT99" &&
    grep -q "^SETUP_VERSION=\"$FAKE_VERSION\"\$" "$SCRIPT99" &&
-   grep -q "^UHTTPD_INIT=\"$UHTTPD_INIT\"\$" "$SCRIPT99"; then
+   grep -q "^UHTTPD_INIT=\"$UHTTPD_INIT\"\$" "$SCRIPT99" &&
+   grep -q "^LOGFILE=$LOGFILE$" "$SCRIPT99"; then
     ok "harness redirected the live paths in the copied 99"
 else
     bad "could not redirect the live paths in the copied 99 — the run would touch the host"
+    echo "DIAG3: LOGFILE var = [$LOGFILE]" >&2
+    grep -n "^LOGFILE=" "$SCRIPT99" | head -2 >&2
+    grep -n "^SETUP_FLAG=" "$SCRIPT99" | head -1 >&2
 fi
 
 # 999: the pinned portal script with ONLY its service restarts neutralised (no
