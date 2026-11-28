@@ -322,6 +322,69 @@ func TestPruneDefaultPolicyStillFreesCapacity(t *testing.T) {
 	}
 }
 
+// A PRUNE MUST RECLAIM WHAT IT CAN, NOT REFUSE BECAUSE OF ONE BUSY RECORD.
+//
+// A live journal has in-flight operations at essentially all times — a sale being
+// submitted, a payment awaiting settlement. If any one of them makes Prune abort, the
+// pruner can never run, and the cap this PR exists to bound goes back to being a lifetime
+// limit. The refusal guard must skip a busy record, not fail the whole call.
+func TestPruneSkipsInFlightRecordsInsteadOfRefusing(t *testing.T) {
+	s := openJournal(t)
+	ids := fillSettleable(t, s, 3, "mixed")
+
+	// settled-00000 -> Paid (terminal, reclaimable when asked)
+	// settled-00001 -> stays Awaiting (in flight, must survive untouched)
+	// settled-00002 -> Failed (terminal, always reclaimable)
+	ver := uint64(3)
+	if _, err := s.Advance(ids[0], ver, Paid, 0); err != nil {
+		t.Fatalf("advance to Paid: %v", err)
+	}
+	if _, err := s.Advance(ids[2], ver, Failed, 0); err != nil {
+		t.Fatalf("advance to Failed: %v", err)
+	}
+
+	dropped, err := s.Prune(Retention{KeepFor: time.Nanosecond, PruneSettled: true}, time.Now().Add(24*time.Hour))
+	if err != nil {
+		t.Fatalf("Prune refused because one record was in flight (%v); it must skip that record and reclaim the rest", err)
+	}
+	if dropped != 2 {
+		t.Fatalf("pruned %d records, want 2 (the Paid and Failed ones, leaving the in-flight record)", dropped)
+	}
+
+	if _, err := s.Get(ids[0]); err == nil {
+		t.Fatalf("PruneSettled left the settled Paid record behind")
+	}
+	if _, err := s.Get(ids[2]); err == nil {
+		t.Fatalf("Failed record should always be reclaimable")
+	}
+	if _, err := s.Get(ids[1]); err != nil {
+		t.Fatalf("the in-flight record was reclaimed (%v); age is not progress", err)
+	}
+}
+
+// The default policy must behave the same way: a busy record is skipped, not fatal.
+func TestPruneDefaultPolicySkipsInFlightRecords(t *testing.T) {
+	s := openJournal(t)
+	ids := fillSettleable(t, s, 2, "busy")
+
+	// busy-00000 stays Awaiting (in flight); busy-00001 -> Failed (reclaimable).
+	ver := uint64(3)
+	if _, err := s.Advance(ids[1], ver, Failed, 0); err != nil {
+		t.Fatalf("advance to Failed: %v", err)
+	}
+
+	dropped, err := s.Prune(Retention{KeepFor: time.Nanosecond}, time.Now().Add(24*time.Hour))
+	if err != nil {
+		t.Fatalf("Prune refused because one record was in flight (%v)", err)
+	}
+	if dropped != 1 {
+		t.Fatalf("pruned %d records, want 1", dropped)
+	}
+	if _, err := s.Get(ids[0]); err != nil {
+		t.Fatalf("the in-flight record was reclaimed (%v)", err)
+	}
+}
+
 // A record younger than the retention window is untouched, so a caller can still read back
 // what it just did.
 func TestPruneLeavesRecentTerminalRecordsAlone(t *testing.T) {

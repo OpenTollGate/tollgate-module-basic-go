@@ -1,7 +1,6 @@
 package paymentjournal
 
 import (
-	"fmt"
 	"sort"
 	"time"
 )
@@ -81,22 +80,17 @@ func (r Retention) capFor() int {
 
 // reclaimable reports whether a record in this state may be dropped.
 //
-// Failed is always reclaimable: the move definitively did not happen, so a retry is a new
-// attempt rather than a duplicate. Paid and Completed are reclaimed only when the caller has
-// explicitly said forgetting them is safe (PruneSettled) — silence keeps money.
+// terminal() is part of the predicate rather than a separate guard checked later: a state that
+// can still advance is never reclaimable by construction, so no future edit here can make Prune
+// drop an in-flight record. Failed is always reclaimable because the move definitively did not
+// happen, so a retry is a new attempt rather than a duplicate. Paid and Completed are reclaimed
+// only when the caller has explicitly said forgetting them is safe (PruneSettled) — silence
+// keeps money.
 func (r Retention) reclaimable(op Operation) bool {
-	if op.State == Failed {
-		return true
+	if !terminal(op.State) {
+		return false
 	}
-	return r.PruneSettled
-}
-
-// ErrRetentionRefused reports a retention policy the store will not apply, because applying it
-// would drop a record that is still needed.
-type ErrRetentionRefused struct{ Reason string }
-
-func (e ErrRetentionRefused) Error() string {
-	return "payment journal: retention refused: " + e.Reason
+	return op.State == Failed || r.PruneSettled
 }
 
 // Prune reclaims finished records according to the policy and reports how many went.
@@ -105,9 +99,10 @@ func (e ErrRetentionRefused) Error() string {
 // copy, and persists in one rename. A crash mid-prune leaves either the old set or the new one,
 // never a partial journal — the same guarantee every other mutation here has.
 //
-// It refuses outright rather than guessing when the policy would take a record that is still
-// in flight. That cannot happen through reclaimable() today; the check is here so it also
-// cannot happen after someone edits reclaimable().
+// Records that cannot be reclaimed — anything still in flight, or settled under a policy that
+// keeps settled records — are skipped, never fatal. A live journal has in-flight operations at
+// essentially all times, so a prune that aborted on one would never run at all, and the cap this
+// exists to bound would silently revert to a lifetime limit.
 func (s *Store) Prune(ret Retention, now time.Time) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -125,17 +120,10 @@ func (s *Store) Prune(ret Retention, now time.Time) (int, error) {
 		if !op.UpdatedAt.Before(cutoff) {
 			continue // not old enough
 		}
+		// reclaimable() carries the terminal() test, so an in-flight record can never reach
+		// the delete below. Age is not progress: such a record is kept forever.
 		if !ret.reclaimable(op) {
-			// Still in flight, or settled under a policy that keeps settled records. Keep it.
-			// An in-flight record is never reclaimed regardless of age: age is not progress.
-			if !terminal(op.State) {
-				continue
-			}
 			continue
-		}
-		if !terminal(op.State) {
-			return 0, ErrRetentionRefused{Reason: fmt.Sprintf(
-				"operation %q in state %q is not terminal and must not be reclaimed", id, op.State)}
 		}
 		delete(next.Operations, id)
 		dropped++
