@@ -39,20 +39,31 @@ import (
 //   - Paid / Completed: the move DID happen. Forgetting it means nothing local remembers it.
 //     Whether that is safe depends entirely on whether the thing on the other side can be
 //     asked — a mint that still reports the quote, an issuer that refuses a spent note. When
-//     it cannot, the record must be kept, which is why KeepSettled exists below.
+//     it cannot, the record must be kept, which is why the default keeps settled records.
 //
-// So the default is deliberately the conservative one, and a caller that knows its terminal
-// records are safe to forget opts in. Silence gets the safe behaviour.
+// So the default is deliberately the conservative one, and a caller that knows its settled
+// records are safe to forget opts in by setting PruneSettled. Silence gets the safe behaviour.
+//
+// The field is named for the DANGEROUS choice on purpose. An earlier revision called it
+// KeepSettled, which made the zero value the aggressive one while the prose above promised the
+// opposite — a caller writing the obvious `Retention{KeepFor: time.Hour}` silently deleted
+// settled sales. A bool whose zero value is safe cannot be misread; a bool whose zero value
+// destroys money can.
 type Retention struct {
 	// KeepFor is how long a terminal record is kept after its last update. Zero disables all
 	// pruning, which is the current behaviour and stays the default.
 	KeepFor time.Duration
 
-	// KeepSettled, when true, keeps Paid and Completed records forever and reclaims only
-	// Failed ones. That is the safe setting for a caller whose settled records are the ONLY
-	// local evidence that a payment happened — the LNURLcash rail, where the issuer's own
-	// confirmation was the settlement signal and the note is not otherwise recorded.
-	KeepSettled bool
+	// PruneSettled, when true, also reclaims Paid and Completed records once they are older
+	// than KeepFor, leaving only Failed ones. Setting it asserts that forgetting a settled
+	// record is safe because the other side can still be asked — a mint that still reports the
+	// quote, an issuer that refuses a spent note.
+	//
+	// Leave it false for a caller whose settled records are the ONLY local evidence that a
+	// payment happened. The LNURLcash rail is exactly that caller: the issuer's own
+	// confirmation was the settlement signal and the note is not otherwise recorded, so it must
+	// not set this.
+	PruneSettled bool
 
 	// MaxRecords overrides the store's capacity for newly prepared records. Zero uses
 	// maxRecords. A caller may lower it; raising it past maxRecords is refused rather than
@@ -69,15 +80,15 @@ func (r Retention) capFor() int {
 }
 
 // reclaimable reports whether a record in this state may be dropped.
+//
+// Failed is always reclaimable: the move definitively did not happen, so a retry is a new
+// attempt rather than a duplicate. Paid and Completed are reclaimed only when the caller has
+// explicitly said forgetting them is safe (PruneSettled) — silence keeps money.
 func (r Retention) reclaimable(op Operation) bool {
-	if r.KeepSettled {
-		return op.State == Failed
-	}
-	switch op.State {
-	case Paid, Completed, Failed:
+	if op.State == Failed {
 		return true
 	}
-	return false
+	return r.PruneSettled
 }
 
 // ErrRetentionRefused reports a retention policy the store will not apply, because applying it
