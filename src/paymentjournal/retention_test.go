@@ -192,11 +192,12 @@ func TestPruneNeverDropsAnInFlightRecord(t *testing.T) {
 	}
 }
 
-// KeepSettled keeps the only local evidence that a payment happened.
+// PruneSettled is the opt-in that must be given explicitly before settled money is dropped.
 //
 // A caller whose settled record is the sole proof of a completed sale cannot afford to forget
-// it; the safe default in that case is to reclaim only definitively-failed work.
-func TestPruneKeepSettledSparesPaidAndCompleted(t *testing.T) {
+// it; the safe default reclaims only definitively-failed work. This test pins the opt-in from
+// the other direction: when the caller DOES ask for it, Paid and Completed go.
+func TestPruneSettledDropsPaidAndCompleted(t *testing.T) {
 	s := openJournal(t)
 	ids := fillSettleable(t, s, 4, "settled")
 
@@ -221,19 +222,103 @@ func TestPruneKeepSettledSparesPaidAndCompleted(t *testing.T) {
 		}
 	}
 
-	if _, err := s.Prune(Retention{KeepFor: time.Nanosecond, KeepSettled: true}, time.Now().Add(24*time.Hour)); err != nil {
+	if _, err := s.Prune(Retention{KeepFor: time.Nanosecond, PruneSettled: true}, time.Now().Add(24*time.Hour)); err != nil {
+		t.Fatalf("prune: %v", err)
+	}
+
+	for _, id := range ids[:2] {
+		if _, err := s.Get(id); err == nil {
+			t.Fatalf("PruneSettled kept settled record %s after the caller explicitly asked to reclaim it", id)
+		}
+	}
+	for _, id := range ids[2:] {
+		if _, err := s.Get(id); err == nil {
+			t.Fatalf("PruneSettled kept definitively-failed record %s; that is always reclaimable", id)
+		}
+	}
+}
+
+// A POLICY THAT DOES NOT SAY WHAT TO DO WITH SETTLED RECORDS MUST KEEP THEM.
+//
+// Money that settled is the one record a caller cannot reconstruct: the note is spent, the
+// issuer's confirmation came and went, and this journal is the only local proof the sale
+// happened. "I did not configure retention carefully" must therefore reclaim only work that
+// definitively did not happen — never a settled sale.
+//
+// This is a regression fence, not a preference. The first revision of this policy documented
+// "the default keeps settled records — silence gets the safe behaviour" while the zero value
+// did the opposite: a false KeepSettled reclaimed Paid and Completed. A caller writing the
+// obvious `Retention{KeepFor: time.Hour}` after reading that doc silently deleted settled
+// sales, and TestPruneDisabledByDefault could not catch it because a zero KeepFor short-
+// circuits before the reclaim decision is ever reached.
+func TestPruneDefaultPolicySparesSettledRecords(t *testing.T) {
+	s := openJournal(t)
+	ids := fillSettleable(t, s, 3, "silence")
+
+	// One Paid (settled at the issuer), one Completed (sale granted), one Failed
+	// (definitively did not happen). The first two are the only local proof of money.
+	steps := []struct {
+		id  string
+		seq []State
+	}{
+		{ids[0], []State{Paid}},
+		{ids[1], []State{Paid, GrantPending, Completed}},
+		{ids[2], []State{Failed}},
+	}
+	for _, st := range steps {
+		ver := uint64(3) // Prepare=1, Submitted=2, BindInvoice=3
+		for _, next := range st.seq {
+			if _, err := s.Advance(st.id, ver, next, 0); err != nil {
+				t.Fatalf("advance %s -> %s: %v", st.id, next, err)
+			}
+			ver++
+		}
+	}
+
+	// The shape a caller writes when it has read the docs and only wants the cap bounded.
+	// Silence must mean "keep what settled", so PruneSettled is deliberately left unset.
+	if _, err := s.Prune(Retention{KeepFor: time.Nanosecond}, time.Now().Add(24*time.Hour)); err != nil {
 		t.Fatalf("prune: %v", err)
 	}
 
 	for _, id := range ids[:2] {
 		if _, err := s.Get(id); err != nil {
-			t.Fatalf("KeepSettled dropped settled record %s, which is the only local proof it happened: %v", id, err)
+			t.Fatalf("the default policy reclaimed settled record %s (%v); silence must keep money", id, err)
 		}
 	}
-	for _, id := range ids[2:] {
-		if _, err := s.Get(id); err == nil {
-			t.Fatalf("KeepSettled kept definitively-failed record %s; that is the one thing it may reclaim", id)
+	if _, err := s.Get(ids[2]); err == nil {
+		t.Fatalf("the default policy kept definitively-failed record %s; that is the one thing it may reclaim", ids[2])
+	}
+}
+
+// Retiring a record to Failed is what frees capacity under the default policy, which is how a
+// caller actually recovers a full journal without opting into forgetting settled sales.
+func TestPruneDefaultPolicyStillFreesCapacity(t *testing.T) {
+	s := openJournal(t)
+	ids := fill(t, s, maxRecords, "sale")
+
+	for _, id := range ids {
+		op, err := s.Get(id)
+		if err != nil {
+			t.Fatalf("get %s: %v", id, err)
 		}
+		if _, err := s.Advance(id, op.Version, Failed, 0); err != nil {
+			t.Fatalf("retire %s: %v", id, err)
+		}
+	}
+
+	dropped, err := s.Prune(Retention{KeepFor: time.Hour}, time.Now().Add(2*time.Hour))
+	if err != nil {
+		t.Fatalf("prune: %v", err)
+	}
+	if dropped != maxRecords {
+		t.Fatalf("pruned %d failed records, want %d", dropped, maxRecords)
+	}
+	if _, err := s.Prepare(Operation{
+		ID: "after-default-prune", WalletID: "w", Direction: Incoming,
+		AmountMSat: 1000, Recipient: "r", Request: []byte("x"),
+	}, Budget{}); err != nil {
+		t.Fatalf("journal still refuses new work after pruning failed records: %v", err)
 	}
 }
 
