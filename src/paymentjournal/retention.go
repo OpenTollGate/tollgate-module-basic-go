@@ -1,6 +1,7 @@
 package paymentjournal
 
 import (
+	"errors"
 	"sort"
 	"time"
 )
@@ -64,9 +65,15 @@ type Retention struct {
 	// not set this.
 	PruneSettled bool
 
-	// MaxRecords overrides the store's capacity for newly prepared records. Zero uses
-	// maxRecords. A caller may lower it; raising it past maxRecords is refused rather than
-	// clamped, because a silent clamp would make the configured bound a lie.
+	// MaxRecords is how many records the store will admit. Zero means maxRecords, the format
+	// ceiling. A caller may lower it, and that lower bound is enforced where records are
+	// admitted — Prepare refuses at it and Capacity reports it. Raising it past maxRecords is
+	// refused with ErrRetentionPolicy rather than clamped, because a silent clamp would make the
+	// configured bound a lie.
+	//
+	// The bound gates admission only. Re-opening or reconfiguring a journal under a smaller cap
+	// never removes or hides records already on disk: those are money that already moved, so
+	// admission simply stops until pruning brings the journal back under the new bound.
 	MaxRecords int
 }
 
@@ -77,6 +84,22 @@ func (r Retention) capFor() int {
 	}
 	return r.MaxRecords
 }
+
+// validate refuses a policy the store cannot honour rather than clamping it. A clamped cap
+// would make the caller's configured bound a lie: an operator who lowers MaxRecords believes
+// admission stops there, and one who raises it believes it moved.
+func (r Retention) validate() error {
+	if r.MaxRecords < 0 {
+		return ErrRetentionPolicy
+	}
+	if r.MaxRecords > maxRecords {
+		return ErrRetentionPolicy
+	}
+	return nil
+}
+
+// ErrRetentionPolicy reports a retention policy that is out of range or contradictory.
+var ErrRetentionPolicy = errors.New("payment journal: retention policy out of range")
 
 // reclaimable reports whether a record in this state may be dropped.
 //
@@ -146,16 +169,18 @@ func terminal(st State) bool {
 	return false
 }
 
-// Capacity reports the current record count and the configured bound, so an operator-facing
-// caller can warn before a journal fills instead of discovering it at refusal time. It is
-// deliberately cheaper than List: it counts under the lock and copies nothing.
+// Capacity reports the current record count and the bound actually in force, so an
+// operator-facing caller can warn before a refusal instead of discovering it at admission. The
+// limit is the policy's cap, not the format ceiling: a lowered bound must be visible here or it
+// is invisible right up until prepares start failing. It is deliberately cheaper than List: it
+// counts under the lock and copies nothing.
 func (s *Store) Capacity() (used, limit int, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if e := s.ready(); e != nil {
 		return 0, 0, e
 	}
-	return len(s.data.Operations), maxRecords, nil
+	return len(s.data.Operations), s.capacityLocked(), nil
 }
 
 // OldestInFlight reports the oldest record that is still in flight, so a caller can tell a

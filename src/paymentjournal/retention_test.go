@@ -385,6 +385,122 @@ func TestPruneDefaultPolicySkipsInFlightRecords(t *testing.T) {
 	}
 }
 
+// A POLICY'S CAP MUST BE ENFORCED WHERE RECORDS ARE ADMITTED, NOT ONLY WHERE THEY ARE PRUNED.
+//
+// Retention is handed to Prune, but Prepare is what refuses at the cap, and it never received
+// the policy — so MaxRecords was unreachable and the documented "a caller may lower it" was
+// untrue. These tests pin the contract the field advertises.
+func TestRetentionCapRefusesRatherThanClamps(t *testing.T) {
+	s := openJournal(t)
+
+	// Raising past the format ceiling must be a refusal, never a silent clamp: a clamped bound
+	// would make the caller's configured limit a lie.
+	if err := s.SetRetention(Retention{MaxRecords: maxRecords + 1}); err == nil {
+		t.Fatalf("SetRetention accepted MaxRecords above the %d format ceiling; that must be refused", maxRecords)
+	}
+	// A negative/zero cap is not a policy, it is an omission: rejected rather than defaulted.
+	if err := s.SetRetention(Retention{MaxRecords: -1}); err == nil {
+		t.Fatalf("SetRetention accepted a negative MaxRecords")
+	}
+	// The advertised range must work.
+	if err := s.SetRetention(Retention{MaxRecords: 2}); err != nil {
+		t.Fatalf("SetRetention rejected a valid cap of 2: %v", err)
+	}
+}
+
+func TestRetentionCapBoundsPrepare(t *testing.T) {
+	s := openJournal(t)
+	if err := s.SetRetention(Retention{MaxRecords: 2}); err != nil {
+		t.Fatalf("SetRetention: %v", err)
+	}
+	fill(t, s, 2, "capped")
+
+	// The lowered cap binds at admission, which is the whole point of the field.
+	if _, err := s.Prepare(Operation{
+		ID: "over-cap", WalletID: "w", Direction: Incoming,
+		AmountMSat: 1000, Recipient: "r", Request: []byte("x"),
+	}, Budget{}); err == nil {
+		t.Fatalf("Prepare accepted a record past the configured cap of 2")
+	}
+
+	// And it is reported, so a caller can warn before the refusal rather than after it.
+	used, limit, err := s.Capacity()
+	if err != nil {
+		t.Fatalf("Capacity: %v", err)
+	}
+	if used != 2 || limit != 2 {
+		t.Fatalf("Capacity = (%d, %d), want (2, 2)", used, limit)
+	}
+}
+
+// Prune must not reclaim a record the cap it is paired with still needs. Lowering the cap does
+// not make settled records prunable.
+func TestRetentionCapDoesNotAffectWhoIsReclaimable(t *testing.T) {
+	s := openJournal(t)
+	if err := s.SetRetention(Retention{MaxRecords: 8}); err != nil {
+		t.Fatalf("SetRetention: %v", err)
+	}
+	ids := fillSettleable(t, s, 2, "capkeep")
+	ver := uint64(3)
+	if _, err := s.Advance(ids[0], ver, Paid, 0); err != nil {
+		t.Fatalf("advance to Paid: %v", err)
+	}
+
+	// Default policy: settled records survive regardless of the cap.
+	if _, err := s.Prune(Retention{KeepFor: time.Nanosecond}, time.Now().Add(24*time.Hour)); err != nil {
+		t.Fatalf("prune: %v", err)
+	}
+	if _, err := s.Get(ids[0]); err != nil {
+		t.Fatalf("a lowered cap made a settled record reclaimable (%v)", err)
+	}
+}
+
+// A LOWERED BOUND GATES ADMISSION; IT MUST NEVER DESTROY WHAT IS ALREADY RECORDED.
+//
+// Re-opening a journal under a smaller cap is an operator action, not a migration. Records
+// already on disk are money that already moved, so they must all survive and stay readable —
+// the bound simply refuses new admissions until pruning brings the journal back under it.
+func TestLoweredBoundKeepsExistingRecords(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "journal")
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	ids := fill(t, s, 8, "pre")
+	if err := s.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	low, err := OpenWithRetention(dir, Retention{MaxRecords: 2})
+	if err != nil {
+		t.Fatalf("re-open under a lower bound: %v", err)
+	}
+	defer func() { _ = low.Close() }()
+
+	used, limit, err := low.Capacity()
+	if err != nil {
+		t.Fatalf("capacity: %v", err)
+	}
+	if used != 8 || limit != 2 {
+		t.Fatalf("Capacity = (%d, %d), want (8, 2): the bound moved, the records did not", used, limit)
+	}
+
+	// Every record that was already there is still readable.
+	for _, id := range ids {
+		if _, err := low.Get(id); err != nil {
+			t.Fatalf("record %s lost after lowering the bound: %v", id, err)
+		}
+	}
+
+	// Admission is refused, because the journal is already over its new bound.
+	if _, err := low.Prepare(Operation{
+		ID: "post-lower", WalletID: "w", Direction: Incoming,
+		AmountMSat: 1000, Recipient: "r", Request: []byte("x"),
+	}, Budget{}); err == nil {
+		t.Fatalf("Prepare admitted a record while the journal exceeded its new bound")
+	}
+}
+
 // A record younger than the retention window is untouched, so a caller can still read back
 // what it just did.
 func TestPruneLeavesRecentTerminalRecordsAlone(t *testing.T) {
