@@ -22,10 +22,14 @@
 //     file therefore never uses `put` for a top-up; it uses `grant`, and uses
 //     `members` only when the set genuinely changes.
 //
-//   - `until` moves an end LATER only. It cannot shorten or clear one. Shortening
-//     needs `put` with an explicit end. A gate that wants to end a session early
-//     must therefore say so with `until` semantics it understands, not assume
-//     `until` is a setter. See SetEnd.
+//   - `until` is a SETTER, and it can move an end BACKWARDS. Measured on
+//     fips-exitd v0.3.0 (aarch64 musl, gl-mt3000), twice: setting 2000000000 and
+//     then 1800000000 was accepted both times and `usage` reported the lower
+//     value afterwards. Nothing on the daemon refuses a shortening command, so a
+//     gate whose own clock or arithmetic is wrong can cut a paying customer short
+//     without any error anywhere. Use SetEnd, which refuses to issue a value that
+//     is not strictly later than the account's current end and returns
+//     ErrEndWouldShorten rather than doing it quietly.
 //
 //   - Accounts live in the daemon's MEMORY: after a restart there are none, and
 //     `stat` reports an epoch that changes. A gate that treats a missing account
