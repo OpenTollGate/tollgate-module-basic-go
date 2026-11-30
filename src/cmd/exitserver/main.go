@@ -33,6 +33,37 @@ import (
 // directory, fsync, rename, fsync the directory.
 type fileStore struct{ path string }
 
+// testPaymentVerifier is what the harness uses instead of a wallet.
+//
+// It has exactly two behaviours, and both are honest about what they prove:
+//
+//   - acceptAny false (the default): refuse every purchase, because this harness
+//     has no wallet and cannot tell a settled token from a spent one. Refusing is
+//     the only honest answer -- the alternative is claiming a payment happened
+//     when no mint was ever asked.
+//   - acceptAny true: accept any non-empty token without contacting a mint. This
+//     lets the Android app exercise the real handler end to end on a bench with
+//     no ecash, and it is announced at startup. It proves the wiring, never that
+//     the exit was paid, and it must never run where a real buyer can reach it.
+//
+// The real verifier lives wherever the wallet lives, behind the same one-method
+// interface, and contacts the mint.
+type testPaymentVerifier struct {
+	acceptAny bool
+	mint      string
+}
+
+func (v testPaymentVerifier) VerifyPayment(token, mintURL string, priceSats uint64) error {
+	if v.acceptAny {
+		if token == "" {
+			return fips_exit.ErrPaymentUnverified
+		}
+		return nil
+	}
+	return fmt.Errorf("%w: this harness has no wallet, so it cannot verify a token; "+
+		"run with -accept-any-token on a bench, or use a real exit", fips_exit.ErrPaymentUnverified)
+}
+
 func (f fileStore) Read() ([]byte, error) {
 	b, err := os.ReadFile(f.path)
 	if os.IsNotExist(err) {
@@ -78,6 +109,12 @@ func main() {
 	priceSats := flag.Uint64("price", 2, "price in sats per step")
 	mint := flag.String("mint", "", "mint URL this exit accepts (advertised to buyers)")
 	stepBytes := flag.Uint64("step-bytes", 60000, "bytes bought per priced step")
+	acceptAnyToken := flag.Bool("accept-any-token", false,
+		"TEST ONLY: accept any non-empty token as paid, without contacting the mint. "+
+			"Without this flag the harness needs -mint and a reachable mint, and refuses "+
+			"purchases it cannot verify. It exists so the Android app can be exercised "+
+			"end to end on a bench with no ecash; it must never be set where a real buyer "+
+			"can reach the listener, because it turns the paid path into a free one.")
 	// Test-only. A `?bind=` query parameter is the CALLER's word for who it is,
 	// and trusting it would let anyone claim any peer's tunnel and be admitted
 	// free - precisely the impersonation the claim signature exists to prevent.
@@ -118,6 +155,7 @@ func main() {
 		Store:        fileStore{path: filepath.Join(*dir, "state.json")},
 		ClientsStore: fileStore{path: filepath.Join(*dir, "clients.conf")},
 		Cache:        fips_exit.NewNonceCache(1024, time.Now()),
+		Payment:      testPaymentVerifier{acceptAny: *acceptAnyToken, mint: *mint},
 		// The emulator reaches the host through 10.0.2.2, so the accepted
 		// connection's peer address is loopback, never the peer's tunnel. On a
 		// real exit this resolver reads the accepted connection's source on the
@@ -142,6 +180,14 @@ func main() {
 		log.Printf("WARNING: -allow-test-bind is on: any caller may name its own " +
 			"peer address with ?bind=, so a purchase proves nothing about identity. " +
 			"Test only.")
+	}
+	if *acceptAnyToken {
+		log.Printf("WARNING: -accept-any-token is on: any non-empty token is accepted " +
+			"without contacting a mint, so this listener sells for free. It proves the " +
+			"purchase wiring, never that a buyer paid. Test only.")
+	} else {
+		log.Printf("payment: this harness has no wallet, so purchases will be refused " +
+			"(use -accept-any-token on a bench, or a real exit)")
 	}
 	log.Printf("exit key %s", key.Hex())
 	log.Printf("listening on %s, state in %s", *listen, *dir)

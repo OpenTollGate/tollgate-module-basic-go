@@ -24,6 +24,17 @@ func offerBody(t *testing.T, ch Challenge) string {
 // The listener exists to be reachable, so the first thing it must prove is that
 // it answers the two requests a buyer makes: what are the terms, and here is my
 // payment.
+// acceptingPayment is a verifier that says yes. It exists so the tests that are
+// about something else -- refusals, rendering, defaults -- do not have to carry
+// a payment story. The tests that ARE about payment use stubVerifier.
+type acceptingPayment struct{}
+
+func (acceptingPayment) VerifyPayment(string, string, uint64) error { return nil }
+
+// freeToken is the token those fixtures present. Its value is irrelevant: the
+// verifier above accepts anything, and no test here asserts on money.
+const freeToken = "cashuBfixture"
+
 func TestPurchaseHandlerServesTheChallenge(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	svc := NewPurchaseService(PurchaseConfig{
@@ -75,7 +86,7 @@ func TestPurchaseHandlerRefusesUnverifiedClaim(t *testing.T) {
 	})
 
 	claim, _, _ := redeemFixture(t, now)
-	body, _ := json.Marshal(PurchaseRequest{Claim: claim, TTLSeconds: 60, ByteBudget: 5000})
+	body, _ := json.Marshal(PurchaseRequest{Claim: claim, Token: freeToken, TTLSeconds: 60, ByteBudget: 5000})
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(string(body)))
 	svc.Handler().ServeHTTP(rec, req)
@@ -104,12 +115,13 @@ func TestPurchaseHandlerGrantsAndRenders(t *testing.T) {
 		Store:        store,
 		ClientsStore: clientsStore,
 		Cache:        NewNonceCache(8, now),
+		Payment:      acceptingPayment{},
 		ObservedSource: func(*http.Request) (string, error) {
 			return source.String(), nil
 		},
 	})
 
-	body, _ := json.Marshal(PurchaseRequest{Claim: claim, TTLSeconds: 120, ByteBudget: 5000})
+	body, _ := json.Marshal(PurchaseRequest{Claim: claim, Token: freeToken, TTLSeconds: 120, ByteBudget: 5000})
 	rec := httptest.NewRecorder()
 	svc.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(string(body))))
 
@@ -165,6 +177,7 @@ func TestPurchaseHandlerRejectsMalformedBody(t *testing.T) {
 		Cache:     NewNonceCache(8, time.Unix(1_800_000_000, 0)),
 		Mode:      BillingBytes,
 		PriceSats: 2,
+		Payment:   acceptingPayment{},
 		ObservedSource: func(*http.Request) (string, error) {
 			return "fd00::1", nil
 		},
@@ -191,11 +204,12 @@ func TestPurchaseHandlerRefusesReplayAsConflict(t *testing.T) {
 		Cache:     NewNonceCache(8, now),
 		Mode:      BillingBytes,
 		PriceSats: 2,
+		Payment:   acceptingPayment{},
 		ObservedSource: func(*http.Request) (string, error) {
 			return source.String(), nil
 		},
 	})
-	body, _ := json.Marshal(PurchaseRequest{Claim: claim, TTLSeconds: 60, ByteBudget: 1000})
+	body, _ := json.Marshal(PurchaseRequest{Claim: claim, Token: freeToken, TTLSeconds: 60, ByteBudget: 1000})
 	for i, want := range []int{http.StatusOK, http.StatusConflict} {
 		rec := httptest.NewRecorder()
 		svc.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(string(body))))
@@ -218,6 +232,7 @@ func TestPurchaseHandlerIgnoresSpoofedHeaders(t *testing.T) {
 		Cache:     NewNonceCache(8, now),
 		Mode:      BillingBytes,
 		PriceSats: 2,
+		Payment:   acceptingPayment{},
 		ObservedSource: func(r *http.Request) (string, error) {
 			// The resolver is given the request, so the test can prove the
 			// header was not consulted by the handler itself.
@@ -225,7 +240,7 @@ func TestPurchaseHandlerIgnoresSpoofedHeaders(t *testing.T) {
 			return source.String(), nil
 		},
 	})
-	body, _ := json.Marshal(PurchaseRequest{Claim: claim, TTLSeconds: 60, ByteBudget: 1000})
+	body, _ := json.Marshal(PurchaseRequest{Claim: claim, Token: freeToken, TTLSeconds: 60, ByteBudget: 1000})
 	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(string(body)))
 	req.Header.Set("X-FIPS-Source", "fd11:dead:beef::1")
 	rec := httptest.NewRecorder()
@@ -269,7 +284,7 @@ func TestPurchaseHandlerFailsClosedWhenSourceUnknown(t *testing.T) {
 			return "", errors.New("no source binding on this listener")
 		},
 	})
-	body, _ := json.Marshal(PurchaseRequest{Claim: claim, TTLSeconds: 60, ByteBudget: 1000})
+	body, _ := json.Marshal(PurchaseRequest{Claim: claim, Token: freeToken, TTLSeconds: 60, ByteBudget: 1000})
 	rec := httptest.NewRecorder()
 	svc.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(string(body))))
 	if rec.Code == http.StatusOK {
@@ -292,6 +307,7 @@ func TestPurchaseHandlerRefusalTable(t *testing.T) {
 			Store:     &memStore{},
 			Cache:     NewNonceCache(8, now),
 			Random:    bytes.NewReader(bytes.Repeat([]byte{0x42}, 64)),
+			Payment:   acceptingPayment{},
 			ObservedSource: func(*http.Request) (string, error) {
 				return "fd00::1", nil
 			},
@@ -333,7 +349,7 @@ func TestPurchaseHandlerRefusalTable(t *testing.T) {
 		cfg := base()
 		cfg.ObservedSource = func(*http.Request) (string, error) { return "not-an-address", nil }
 		claim, _, _ := redeemFixture(t, now)
-		body, _ := json.Marshal(PurchaseRequest{Claim: claim, TTLSeconds: 60, ByteBudget: 1000})
+		body, _ := json.Marshal(PurchaseRequest{Claim: claim, Token: freeToken, TTLSeconds: 60, ByteBudget: 1000})
 		rec := httptest.NewRecorder()
 		NewPurchaseService(cfg).Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(string(body))))
 		if rec.Code != http.StatusForbidden {
@@ -345,7 +361,7 @@ func TestPurchaseHandlerRefusalTable(t *testing.T) {
 		cfg := base()
 		cfg.Store = &memStore{failRead: errors.New("io")}
 		claim, _, _ := redeemFixture(t, now)
-		body, _ := json.Marshal(PurchaseRequest{Claim: claim, TTLSeconds: 60, ByteBudget: 1000})
+		body, _ := json.Marshal(PurchaseRequest{Claim: claim, Token: freeToken, TTLSeconds: 60, ByteBudget: 1000})
 		rec := httptest.NewRecorder()
 		NewPurchaseService(cfg).Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(string(body))))
 		if rec.Code != http.StatusInternalServerError {
@@ -359,7 +375,7 @@ func TestPurchaseHandlerRefusalTable(t *testing.T) {
 		claim, source, _ := redeemFixture(t, now)
 		cfg.ExitKey = claim.Challenge.ExitKey
 		cfg.ObservedSource = func(*http.Request) (string, error) { return source.String(), nil }
-		body, _ := json.Marshal(PurchaseRequest{Claim: claim, TTLSeconds: 60, ByteBudget: 1000})
+		body, _ := json.Marshal(PurchaseRequest{Claim: claim, Token: freeToken, TTLSeconds: 60, ByteBudget: 1000})
 		rec := httptest.NewRecorder()
 		NewPurchaseService(cfg).Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(string(body))))
 		if rec.Code != http.StatusInternalServerError {
@@ -375,7 +391,7 @@ func TestPurchaseHandlerRefusalTable(t *testing.T) {
 		later := claim.Challenge.ExpiresAt.Add(time.Second)
 		cfg.Now = func() time.Time { return later }
 		cfg.Cache = NewNonceCache(8, later)
-		body, _ := json.Marshal(PurchaseRequest{Claim: claim, TTLSeconds: 60, ByteBudget: 1000})
+		body, _ := json.Marshal(PurchaseRequest{Claim: claim, Token: freeToken, TTLSeconds: 60, ByteBudget: 1000})
 		rec := httptest.NewRecorder()
 		NewPurchaseService(cfg).Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(string(body))))
 		if rec.Code != http.StatusGone {
@@ -413,11 +429,12 @@ func TestPurchaseHandlerDefaultsTerms(t *testing.T) {
 		Cache:     NewNonceCache(8, now),
 		Mode:      BillingBytes,
 		PriceSats: 2,
+		Payment:   acceptingPayment{},
 		ObservedSource: func(*http.Request) (string, error) {
 			return source.String(), nil
 		},
 	})
-	body, _ := json.Marshal(PurchaseRequest{Claim: claim})
+	body, _ := json.Marshal(PurchaseRequest{Claim: claim, Token: freeToken})
 	rec := httptest.NewRecorder()
 	svc.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(string(body))))
 	if rec.Code != http.StatusOK {
@@ -456,6 +473,7 @@ func TestPurchaseOfferIsATollGateAdvertisement(t *testing.T) {
 		Random:    bytes.NewReader(bytes.Repeat([]byte{0x42}, 64)),
 		Store:     &memStore{},
 		Cache:     NewNonceCache(8, now),
+		Payment:   acceptingPayment{},
 		ObservedSource: func(*http.Request) (string, error) {
 			return "fd00::1", nil
 		},

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/netip"
@@ -35,26 +36,33 @@ import (
 // field or a header, any caller could claim any peer's tunnel, which is the
 // exact failure the claim layer was built to prevent.
 //
-// What this file does NOT do: it does not take payment. A verified claim is
-// sufficient for a grant, so a buyer holding a key whose Derive matches the
-// tunnel gets an entitlement without presenting anything of value. Measured:
-// a POST with a correctly bound claim and no token returns 200 with an
-// allotment, and the entitlement is persisted to the clients file the daemon
-// reads. That is true whether or not payment is settled elsewhere -- see the
-// question at the end of this paragraph.
+// Payment. This listener takes money before it grants anything. A purchase must
+// carry a Cashu token, and a configured PaymentVerifier decides whether that
+// token is settled and worth the price the challenge quoted. The verifier is
+// injected rather than imported: the wallet that can move money belongs to
+// whoever constructed the service, and a listener must not be able to mint its
+// own payment. It also keeps fips_exit free of a dependency on the wallet
+// package, so the cross-build fence stays honest.
 //
-// This is recorded here rather than left implicit because the surrounding
-// prose ("before paying", "the priced terms") reads as though money were
-// handled on this path, and it is not. PurchaseConfig.MintURL is written into
-// the advertisement and never read back. The module does have a money-moving
-// path, in merchant.PurchaseSession, with a bounded Receive, a timeout and
-// NUT-07 reconciliation; fips_exit imports none of it.
+// The order is deliberate, and each step exists to avoid charging for nothing:
 //
-// Open question for the owners, not a decision this file can make: either
-// payment belongs on this path and should be wired to that existing wallet
-// path and refused with a named error like every other refusal, or this
-// listener is deliberately admission-only and payment is settled upstream.
-// Until one of those is written down, do not describe this endpoint as paid.
+//  1. verify the claim -- identity, expiry and binding. No money is touched for a
+//     caller who is not who they claim to be, and a forged claim cannot be used
+//     to probe whether our mint is reachable.
+//  2. check the grant fits the challenge (key, mode, expiry). These are the same
+//     checks Redeem makes, lifted so they run before payment: there is no refund
+//     path, so refusing after taking money would simply be stealing.
+//  3. verify payment. This runs before Redeem because Redeem consumes the nonce,
+//     and a buyer whose token was refused must be able to retry the same claim
+//     with a good token rather than find their nonce spent on a failed payment.
+//  4. Redeem, which re-verifies all of the above harmlessly and does the
+//     accounting.
+//
+// A service with no PaymentVerifier refuses with 500 rather than granting for
+// free, so the zero value of that field fails closed. An empty token is refused
+// before the verifier is consulted, so a lenient verifier cannot become a free
+// pass. Every payment failure is one status and one message: a buyer must not
+// learn whether their token was spent, from another mint, or merely too small.
 
 // PurchaseOffer is what a buyer receives before paying: the priced terms and
 // the nonce they must sign into. It is not a purchase.
@@ -66,10 +74,35 @@ type PurchaseOffer struct {
 // buyer thinks they are buying; Redeem refuses them if they exceed or contradict
 // the priced challenge.
 type PurchaseRequest struct {
-	Claim      Claim  `json:"claim"`
+	Claim Claim `json:"claim"`
+	// Token is the Cashu token the buyer pays with, serialized (V3 "cashuA..."
+	// or V4 "cashuB..."). It is presented once and verified by the configured
+	// PaymentVerifier; this struct never validates it itself.
+	Token      string `json:"token"`
 	TTLSeconds int    `json:"ttl_seconds,omitempty"`
 	ByteBudget uint64 `json:"byte_budget,omitempty"`
 }
+
+// PaymentVerifier decides whether a presented token actually paid the price the
+// exit quoted. It is injected, not imported, for two reasons: the wallet that
+// can move money belongs to whoever constructed the service (single-writer on
+// the wallet store, and this listener must not be able to mint a payment), and
+// it keeps fips_exit free of a dependency on the wallet package, which the
+// cross-build fence would otherwise have to carry.
+//
+// It must return nil only when the token is settled and worth at least
+// priceSats at mintURL. Any error -- an unreachable mint, a spent token, a token
+// from the wrong mint -- is a refusal; returning an error must never be read as
+// a grant by the caller.
+type PaymentVerifier interface {
+	VerifyPayment(token, mintURL string, priceSats uint64) error
+}
+
+// ErrPaymentUnverified reports a token the verifier would not accept. It is one
+// error for every cause -- wrong mint, spent, too small, unparsable -- because a
+// buyer must not learn which, in the same way ErrClaimSignature and
+// ErrClaimUnbound share a status.
+var ErrPaymentUnverified = errors.New("payment could not be verified")
 
 // SourceResolver reports the address the transport says this caller is. It is
 // the only acceptable origin for the binding check, and it is injected so that
@@ -94,10 +127,15 @@ type PurchaseConfig struct {
 	// does not care still quotes a price the buyer can turn into a rate.
 	StepBytes uint64
 	// MintURL is the mint this exit accepts payment from. Required for an
-	// advertisement a buyer can pay.
+	// advertisement a buyer can pay, and passed verbatim to PaymentVerifier so a
+	// token from another mint cannot be counted as payment here.
 	MintURL string
 	// MinSteps is the smallest purchase the exit will sell.
 	MinSteps uint64
+	// Payment decides whether a presented token paid the quoted price. Required
+	// for POST: a service without one refuses rather than granting for free, so
+	// the zero value of this field fails closed.
+	Payment PaymentVerifier
 	// Store persists admission state. Required for POST.
 	Store Store
 	// ClientsStore persists the rendered clients file the exit daemon reads. When
@@ -201,7 +239,7 @@ func (s *PurchaseService) serveOffer(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *PurchaseService) servePurchase(w http.ResponseWriter, r *http.Request) {
-	if s.cfg.Now == nil || s.cfg.Store == nil || s.cfg.Cache == nil || s.cfg.ObservedSource == nil {
+	if s.cfg.Now == nil || s.cfg.Store == nil || s.cfg.Cache == nil || s.cfg.ObservedSource == nil || s.cfg.Payment == nil {
 		writeProblem(w, http.StatusInternalServerError, "unconfigured", "this exit cannot accept purchases")
 		return
 	}
@@ -254,6 +292,42 @@ func (s *PurchaseService) servePurchase(w http.ResponseWriter, r *http.Request) 
 		grantReq.ByteBudget = 1 << 20
 	}
 
+	// Order matters, and this order is the whole point of the step:
+	//
+	//  1. verify the claim (identity, expiry, binding) -- no money is touched for
+	//     a caller who is not who they say they are, and a forged claim cannot be
+	//     used to probe whether our mint is reachable;
+	//  2. check the grant can satisfy this claim at all -- asking a buyer to pay
+	//     for terms that would be refused one line later is taking money for
+	//     nothing. These are the same three checks Redeem makes before it
+	//     consumes the nonce, repeated here so payment does not happen first;
+	//  3. take payment -- still before Redeem, because Redeem consumes the nonce,
+	//     and a buyer whose token was refused must be able to retry the same
+	//     claim with a good one rather than find their nonce spent;
+	//  4. Redeem, which re-verifies all of the above (harmlessly) and does the
+	//     accounting.
+	//
+	// An empty token is a refusal, not a free pass. A verifier may well tolerate
+	// an empty string; this listener must not, so the check is made here too.
+	if err := reqBody.Claim.Verify(now, src); err != nil {
+		writeRefusal(w, err)
+		return
+	}
+	if refusal := checkGrantFits(reqBody.Claim, grantReq); refusal != nil {
+		writeRefusal(w, refusal)
+		return
+	}
+	if reqBody.Token == "" {
+		writeProblem(w, http.StatusPaymentRequired, "unpaid", "a purchase requires a payment token")
+		return
+	}
+	if err := s.cfg.Payment.VerifyPayment(reqBody.Token, s.cfg.MintURL, reqBody.Claim.Challenge.PriceSats); err != nil {
+		// One status and one message for every cause: the buyer must not learn
+		// whether the token was spent, from another mint, or too small.
+		writeProblem(w, http.StatusPaymentRequired, "unpaid", ErrPaymentUnverified.Error())
+		return
+	}
+
 	next, err := Redeem(state, now, src, reqBody.Claim, s.cfg.Cache, grantReq)
 	if err != nil {
 		writeRefusal(w, err)
@@ -304,6 +378,31 @@ func (s *PurchaseService) persist(state State, now time.Time) (ClientsFile, erro
 		}
 	}
 	return applied.File, nil
+}
+
+// checkGrantFits reports the first reason Redeem would refuse this grant for
+// reasons visible without consuming the nonce, or nil when the grant fits. It is
+// the same three checks Redeem makes before it calls cache.Use, lifted so the
+// listener can refuse BEFORE it asks the buyer for money: charging for terms
+// that are refused one line later is taking payment for nothing, and a refund
+// path does not exist.
+//
+// It deliberately does not check the nonce. That is Redeem's job and it happens
+// after payment, so a buyer whose token was refused can retry the same claim.
+func checkGrantFits(claim Claim, req GrantRequest) error {
+	if req.Key != claim.Buyer {
+		return fmt.Errorf("%w: grant %s, claim %s",
+			ErrGrantKeyMismatch, req.Key.Hex(), claim.Buyer.Hex())
+	}
+	if req.Mode != claim.Challenge.Mode {
+		return fmt.Errorf("%w: grant %q, challenge %q",
+			ErrGrantModeMismatch, req.Mode, claim.Challenge.Mode)
+	}
+	if req.ExpiresAt.After(claim.Challenge.ExpiresAt) {
+		return fmt.Errorf("%w: grant %v, challenge %v",
+			ErrGrantBeyondChallenge, req.ExpiresAt, claim.Challenge.ExpiresAt)
+	}
+	return nil
 }
 
 func nameFor(k PeerKey) string {

@@ -85,6 +85,7 @@ func TestPurchaseOverARealSocket(t *testing.T) {
 		ClientsStore: fileStore{path: filepath.Join(dir, "clients.conf")},
 		Cache:        NewNonceCache(8, now),
 		Random:       strings.NewReader(strings.Repeat("\x42", 64)),
+		Payment:      acceptingPayment{},
 		ObservedSource: func(r *http.Request) (string, error) {
 			if src == (netip.Addr{}) {
 				return "", fmt.Errorf("no source")
@@ -134,7 +135,7 @@ func TestPurchaseOverARealSocket(t *testing.T) {
 	}
 
 	// POST / with the fixture's own signed claim: the wire path a phone takes.
-	body, _ := json.Marshal(PurchaseRequest{Claim: claim, TTLSeconds: 120, ByteBudget: 4096})
+	body, _ := json.Marshal(PurchaseRequest{Claim: claim, Token: freeToken, TTLSeconds: 120, ByteBudget: 4096})
 	resp, err = http.Post(base, "application/json", strings.NewReader(string(body)))
 	if err != nil {
 		t.Fatalf("POST: %v", err)
@@ -240,6 +241,7 @@ func TestPurchaseOverSocketRefusesForeignTunnel(t *testing.T) {
 		ClientsStore: fileStore{path: filepath.Join(dir, "clients.conf")},
 		Cache:        NewNonceCache(8, now),
 		Random:       strings.NewReader(strings.Repeat("\x42", 64)),
+		Payment:      acceptingPayment{},
 		ObservedSource: func(*http.Request) (string, error) {
 			return foreign.String(), nil
 		},
@@ -252,7 +254,7 @@ func TestPurchaseOverSocketRefusesForeignTunnel(t *testing.T) {
 	go func() { _ = srv.Serve(ln) }()
 	defer func() { _ = srv.Close() }()
 
-	body, _ := json.Marshal(PurchaseRequest{Claim: claim, TTLSeconds: 60, ByteBudget: 1000})
+	body, _ := json.Marshal(PurchaseRequest{Claim: claim, Token: freeToken, TTLSeconds: 60, ByteBudget: 1000})
 	resp, err := http.Post("http://"+ln.Addr().String()+"/", "application/json", strings.NewReader(string(body)))
 	if err != nil {
 		t.Fatalf("POST: %v", err)
