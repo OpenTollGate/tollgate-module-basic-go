@@ -2244,16 +2244,29 @@ func CreateAdvertisement(configManager *config_manager.ConfigManager, tracker *M
 	}
 
 	for _, mintConfig := range advertisedMints {
+		// The advertised unit must be the one inside the token a customer
+		// holds, which is the unit the mint issues, not the unit the operator
+		// prices in. On a satoshi mint those are the same string. On a hashpool
+		// mint they are not: PriceUnit is "sat" while the mint issues
+		// "hash_<64hex>_<epoch>", and advertising "sat" there means no token a
+		// miner holds can ever match. An ESP32 does the same comparison on the
+		// other side, verbatim from nucula_wallet_unit(), so a gateway that
+		// rewrites this field ends interop before the first request.
+		unit := mintConfig.Unit
+		if strings.TrimSpace(unit) == "" {
+			// Empty means sat: every pre-existing config is a satoshi mint.
+			// Advertise the protocol's spelling, never the config's, so a
+			// config that says "sats" must not put "sats" on the wire — a
+			// literal mismatch against the "sat" inside a token rejects valid
+			// e-cash and the portal reports it as a keyset rotation. See
+			// config_manager.CanonicalPriceUnit.
+			unit = config_manager.CanonicalPriceUnit(mintConfig.PriceUnit)
+		}
 		advertisementEvent.Tags = append(advertisementEvent.Tags, nostr.Tag{
 			"price_per_step",
 			"cashu",
 			fmt.Sprintf("%d", mintConfig.PricePerStep),
-			// Advertise the protocol's spelling, never the config's. A config
-			// that says "sats" must not put "sats" on the wire: consumers
-			// compare this against the "sat" inside the customer's token and a
-			// literal mismatch rejects valid e-cash (the portal reports it as a
-			// keyset rotation). See config_manager.CanonicalPriceUnit.
-			config_manager.CanonicalPriceUnit(mintConfig.PriceUnit),
+			unit,
 			mintConfig.URL,
 			fmt.Sprintf("%d", mintConfig.MinPurchaseSteps),
 		})
