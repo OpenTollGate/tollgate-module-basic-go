@@ -313,6 +313,11 @@ jobs:
           go-version-file: src/go.mod
       - name: Build purity check
         run: bash tests/contract/build-purity.sh
+      - name: fips-exit consumer cross-builds for every router architecture
+        # build-purity.sh builds only the main binary. src/fips_exit/ was
+        # covered by nothing, so a cgo import there would compile here, pass
+        # every test, and fail when the package is built for a router.
+        run: bash tests/contract/test-fips-exit-crossbuild.sh
       - name: Shipped AP SSID format check
         run: bash tests/contract/check-ssid-format.sh
       - name: SSID naming contract (the matcher's acceptance table)
