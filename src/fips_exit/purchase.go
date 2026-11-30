@@ -34,6 +34,27 @@ import (
 // the injected ObservedSource resolver. If that were ever read from a body
 // field or a header, any caller could claim any peer's tunnel, which is the
 // exact failure the claim layer was built to prevent.
+//
+// What this file does NOT do: it does not take payment. A verified claim is
+// sufficient for a grant, so a buyer holding a key whose Derive matches the
+// tunnel gets an entitlement without presenting anything of value. Measured:
+// a POST with a correctly bound claim and no token returns 200 with an
+// allotment, and the entitlement is persisted to the clients file the daemon
+// reads. That is true whether or not payment is settled elsewhere -- see the
+// question at the end of this paragraph.
+//
+// This is recorded here rather than left implicit because the surrounding
+// prose ("before paying", "the priced terms") reads as though money were
+// handled on this path, and it is not. PurchaseConfig.MintURL is written into
+// the advertisement and never read back. The module does have a money-moving
+// path, in merchant.PurchaseSession, with a bounded Receive, a timeout and
+// NUT-07 reconciliation; fips_exit imports none of it.
+//
+// Open question for the owners, not a decision this file can make: either
+// payment belongs on this path and should be wired to that existing wallet
+// path and refused with a named error like every other refusal, or this
+// listener is deliberately admission-only and payment is settled upstream.
+// Until one of those is written down, do not describe this endpoint as paid.
 
 // PurchaseOffer is what a buyer receives before paying: the priced terms and
 // the nonce they must sign into. It is not a purchase.
