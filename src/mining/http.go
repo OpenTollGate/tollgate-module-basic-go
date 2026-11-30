@@ -198,6 +198,13 @@ func (s *Service) HandleShare(w http.ResponseWriter, r *http.Request) {
 		// measured hashrate must not be inflated by counting only the shares
 		// that happened to pass.
 		stats = s.stats.Update(client, set.ShareDifficulty, shareValid)
+	} else {
+		// The share could not be attributed to a client, so it credits nothing -
+		// but it still counts as a share. Leaving it out of the gateway total
+		// would make a replayed share invisible on any target where identify
+		// fails (a non-OpenWrt host has no ARP table to resolve a MAC from), and
+		// the replay check would then pass by having nothing to observe.
+		s.stats.NoteUnattributed(shareValid)
 	}
 
 	if shareValid && stats != nil {

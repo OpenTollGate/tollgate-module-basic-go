@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"sync"
 
@@ -28,6 +29,7 @@ var miningRuntime *miningRuntimeState
 type miningRuntimeState struct {
 	service *mining.Service
 	store   *mining.Store
+	stats   *mining.MemoryStats
 	cancel  context.CancelFunc
 
 	mu     sync.Mutex
@@ -95,7 +97,10 @@ func initMining(cfg *config_manager.Config) (*miningRuntimeState, error) {
 	}
 
 	store := mining.NewStore()
-	svc, err := mining.NewService(store, mining.NewMemoryStats(), miningCreditor(), func() mining.Settings {
+	// Keep the concrete ledger so /mining/stats can report gateway-wide totals;
+	// the Service only sees it through the StatsSource interface.
+	stats := mining.NewMemoryStats()
+	svc, err := mining.NewService(store, stats, miningCreditor(), func() mining.Settings {
 		if miningRuntime == nil {
 			return mining.Settings{}
 		}
@@ -105,7 +110,7 @@ func initMining(cfg *config_manager.Config) (*miningRuntimeState, error) {
 		return nil, err
 	}
 
-	rt := &miningRuntimeState{service: svc, store: store}
+	rt := &miningRuntimeState{service: svc, store: store, stats: stats}
 
 	if cfg.Mining.StratumURL == "" {
 		mainLogger.Warn("Mining is enabled without mining.stratum_url: GET /mining/job will answer 503 no job " +
@@ -155,5 +160,27 @@ func registerMiningRoutes(mux *http.ServeMux, rt *miningRuntimeState) {
 	mux.HandleFunc("/mining/share", func(w http.ResponseWriter, r *http.Request) {
 		mainLogger.WithField("remote_addr", r.RemoteAddr).Debug("Hit /mining/share endpoint")
 		CorsMiddleware(requireStarted(rt.service.HandleShare))(w, r)
+	})
+	// The firmware serves /mining/stats, and the interop suite reads
+	// proxy.total_accepted from it to decide whether a replayed share was
+	// credited twice. Without this route that check cannot be made at all - a
+	// single client's hashrate looks identical whether it mined twice or was
+	// paid twice - so the suite skips and says so. Serving it closes the gap.
+	mux.HandleFunc("/mining/stats", func(w http.ResponseWriter, r *http.Request) {
+		CorsMiddleware(func(w http.ResponseWriter, r *http.Request) {
+			totals := rt.stats.Totals()
+			// Same key names the firmware's api_get_mining_stats emits, so the
+			// interop suite reads one shape from either implementation.
+			proxy := map[string]any{
+				"total_shares":   totals.TotalShares,
+				"total_accepted": totals.TotalAccepted,
+				"total_rejected": totals.TotalRejected,
+				"active_miners":  totals.ActiveMiners,
+			}
+			w.Header().Set("Content-Type", "application/json")
+			if err := json.NewEncoder(w).Encode(map[string]any{"proxy": proxy}); err != nil {
+				mainLogger.WithError(err).Warn("Failed to write /mining/stats")
+			}
+		})(w, r)
 	})
 }

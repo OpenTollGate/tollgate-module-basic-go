@@ -357,6 +357,11 @@ type StatsSource interface {
 	// Update records a share for client and returns the client's state after
 	// the update. It must never return nil.
 	Update(client string, difficulty float64, accepted bool) *MinerStats
+
+	// NoteUnattributed records a share that could not be attributed to a client.
+	// It still counts toward the gateway totals so a replay stays observable on
+	// a target where client identification is unavailable.
+	NoteUnattributed(accepted bool)
 }
 
 // Clock is the time seam. The firmware measures its hashrate window on
@@ -368,6 +373,36 @@ type MemoryStats struct {
 	mu      sync.Mutex
 	clients map[string]*MinerStats
 	clock   Clock
+
+	// Gateway-wide tallies, separate from the per-client map. The firmware
+	// reports these as proxy.total_accepted / total_rejected and the interop
+	// suite reads them to decide whether a replayed share was credited twice -
+	// a check that cannot be made at all without a running total, because one
+	// client's hashrate looks the same whether it mined twice or was paid twice.
+	totalShares   uint64
+	totalAccepted uint64
+	totalRejected uint64
+}
+
+// GatewayTotals is the running whole-gateway counter, the shape /mining/stats
+// reports under "proxy".
+type GatewayTotals struct {
+	TotalShares   uint64
+	TotalAccepted uint64
+	TotalRejected uint64
+	ActiveMiners  int
+}
+
+// Totals returns the gateway-wide tallies since start.
+func (m *MemoryStats) Totals() GatewayTotals {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return GatewayTotals{
+		TotalShares:   m.totalShares,
+		TotalAccepted: m.totalAccepted,
+		TotalRejected: m.totalRejected,
+		ActiveMiners:  len(m.clients),
+	}
 }
 
 // NewMemoryStats returns an empty per-client ledger.
@@ -392,7 +427,27 @@ func (m *MemoryStats) Update(client string, difficulty float64, accepted bool) *
 		now = m.clock()
 	}
 	st.update(difficulty, accepted, now)
+	m.totalShares++
+	if accepted {
+		m.totalAccepted++
+	} else {
+		m.totalRejected++
+	}
 	return st
+}
+
+// NoteUnattributed implements StatsSource: count the share for the gateway
+// totals without creating a client entry, because there is no client to credit
+// and no hashrate to attribute.
+func (m *MemoryStats) NoteUnattributed(accepted bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.totalShares++
+	if accepted {
+		m.totalAccepted++
+	} else {
+		m.totalRejected++
+	}
 }
 
 // Lookup returns the client's current state without recording a share, or nil.
