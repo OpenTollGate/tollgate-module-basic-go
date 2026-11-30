@@ -80,6 +80,40 @@ func GetConfigSchema() []FieldSchema {
 			},
 		},
 		{
+			Name: "Mining", JSONKey: "mining", Type: "object",
+			Description: "Sell access for hashing: serves the ESP32 miner contract (GET /mining/job, POST /mining/share). Off by default.", Required: false, Editable: true,
+			Children: []FieldSchema{
+				{
+					Name: "Enabled", JSONKey: "enabled", Type: "bool",
+					Description: "Register the two mining routes at all. Off means the paths 404.", Default: false, Required: false, Editable: true,
+				},
+				{
+					Name: "StratumURL", JSONKey: "stratum_url", Type: "string",
+					Description: "Pool to obtain jobs from, as host:port (\"public-pool.io:21496\"). Empty means the routes answer 503 no job: there is no synthetic job.", Required: false, Editable: true,
+				},
+				{
+					Name: "StratumWorker", JSONKey: "stratum_worker", Type: "string",
+					Description: "mining.authorize worker name for the pool.", Required: false, Editable: true,
+				},
+				{
+					Name: "StratumPassword", JSONKey: "stratum_password", Type: "string",
+					Description: "mining.authorize password for the pool. A secret: never returned by a read path.", Required: false, Editable: true, Secret: true,
+				},
+				{
+					Name: "StepMs", JSONKey: "step_ms", Type: "uint64",
+					Description: "Millisecond step a share is credited against. 0 takes the firmware default of 60000.", Default: uint64(0), Required: false, Editable: true, Min: 0,
+				},
+				{
+					Name: "ShareDifficulty", JSONKey: "share_difficulty", Type: "float64",
+					Description: "Difficulty a submitted share must meet to be credited. 0 takes the firmware default of 1. A local knob, not the pool's vardiff.", Default: 0.0, Required: false, Editable: true, Min: 0.0,
+				},
+				{
+					Name: "HashpriceSatsPerGhsDay", JSONKey: "hashprice_sats_per_ghs_day", Type: "float64",
+					Description: "Override the hashprice quoted and credited at, in sats/GH/s/day. 0 derives it from the job's nbits, which is what the firmware does.", Default: 0.0, Required: false, Editable: true, Min: 0.0,
+				},
+			},
+		},
+		{
 			Name: "AuthDelaySeconds", JSONKey: "auth_delay_seconds", Type: "int",
 			Description: "Delay in seconds before authorizing MAC after payment (0 = immediate)", Default: 0, Required: false, Editable: true, Min: 0, Max: 300,
 		},

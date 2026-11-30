@@ -39,8 +39,12 @@ type Config struct {
 	//
 	// See docs/architecture/discovery-publish-decision.md.
 	DiscoveryPublish DiscoveryPublishConfig `json:"discovery_publish,omitempty"`
-	RedirectURL      string                 `json:"redirect_url,omitempty"`
-	AuthDelaySeconds int                    `json:"auth_delay_seconds,omitempty"`
+	// Mining is the operator's opt-in to selling access for hashing, i.e. the
+	// ESP32 miner contract (GET /mining/job, POST /mining/share). Off by
+	// default; see config_mining.go.
+	Mining           MiningConfig `json:"mining,omitempty"`
+	RedirectURL      string       `json:"redirect_url,omitempty"`
+	AuthDelaySeconds int          `json:"auth_delay_seconds,omitempty"`
 	// Wallet selects the Cashu backend the merchant service runs on
 	// (#1139): "" or "default" = the in-process gonuts wallet (identical
 	// to the pre-selection behavior for legacy configs without the
@@ -484,6 +488,10 @@ func NewDefaultConfig() *Config {
 		Metric:       "bytes",
 		ShowSetup:    true,
 		ResellerMode: true,
+		// Mining is off in the shipped defaults: selling access for hashes is
+		// an operator decision, and an unmetered gate that silently started
+		// advertising it would hand out time for work nobody quoted a price for.
+		Mining: MiningConfig{},
 		UpstreamDetector: UpstreamDetectorConfig{
 			ProbeTimeout:          10 * time.Second,
 			ProbeRetryCount:       3,

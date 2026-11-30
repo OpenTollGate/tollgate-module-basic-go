@@ -2028,6 +2028,19 @@ func registerAPIHandlers(mux *http.ServeMux) {
 		CorsMiddleware(handleWANHealth)(w, r)
 	})
 
+	// The ESP32 miner contract (GET /mining/job, POST /mining/share). Registered
+	// only when the operator opted in (config `mining.enabled`), so a gateway
+	// that never enabled it answers 404 on these two paths rather than serving
+	// an empty job source. The service is built here, before the first request
+	// can arrive, because registerAPIHandlers runs before the listener accepts.
+	if rt, err := initMining(configManager.GetConfig()); err != nil {
+		mainLogger.WithError(err).Error("Mining is enabled but its service could not be built: the two routes are NOT registered")
+	} else if rt != nil {
+		miningRuntime = rt
+		registerMiningRoutes(mux, rt)
+		mainLogger.Info("Mining routes registered: GET /mining/job, POST /mining/share")
+	}
+
 	registerIdentityRoutes(mux)
 }
 
