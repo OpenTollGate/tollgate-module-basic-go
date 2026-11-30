@@ -885,11 +885,24 @@ func initUpstreamManager() {
 						Republish: pubCfg.Interval(),
 					},
 					func() (nostr.Event, error) {
-						m := merchantProvider.inner.GetMerchant()
-						if h, ok := m.(*merchant.Merchant); ok {
-							return merchant.CreateAdvertisementEvent(configManager, h.GetMintHealthTracker())
+						// The merchant is swapped in after startup (swapMerchant on the
+						// first successful init), and this goroutine starts before that.
+						// Returning an error on the first tick would make the publisher log
+						// "merchant is not ready" and wait a whole interval; waiting here
+						// for a few seconds publishes as soon as the gate can actually
+						// build an advert, which is what an operator who just enabled this
+						// expects. It is bounded so a gate whose merchant never arrives
+						// reports the failure instead of hanging.
+						deadline := time.Now().Add(30 * time.Second)
+						for {
+							if h, ok := merchantProvider.inner.GetMerchant().(*merchant.Merchant); ok {
+								return merchant.CreateAdvertisementEvent(configManager, h.GetMintHealthTracker())
+							}
+							if time.Now().After(deadline) {
+								return nostr.Event{}, fmt.Errorf("advertisement publish: merchant did not become ready within 30s")
+							}
+							time.Sleep(500 * time.Millisecond)
 						}
-						return nostr.Event{}, fmt.Errorf("advertisement publish: merchant is not ready")
 					},
 					func(err error) { mainLogger.WithError(err).Warn("advertisement publish") },
 				)

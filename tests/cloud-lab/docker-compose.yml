@@ -257,6 +257,26 @@ services:
       tollgate-lab:
         ipv4_address: 172.28.0.20
     entrypoint: ["pytest"]
+
+  # relay-lab is the advertisement's destination. The publisher's job is to put a
+  # signed kind-10021 event on a relay; without one in the lab, that path can only
+  # be tested up to the process boundary. Deliberately off the default `up` set
+  # (profile) so the existing lanes are unchanged: a lane that needs the publish
+  # path runs `docker compose --profile relay up -d relay`.
+  relay:
+    profiles: ["relay"]
+    build:
+      network: host
+      context: ./relay-lab
+      dockerfile: Dockerfile
+    container_name: tg-relay
+    labels:
+      - ai-legion.lane=tollgate-cloud-lab
+    ports:
+      - "7777:7777"
+    networks:
+      tollgate-lab:
+        ipv4_address: 172.28.0.30
     command: ["-sv", "--tb=short"]
 
   # --- clientd scenario battery (run-clientd-scenarios.sh) -- profile "clientd"

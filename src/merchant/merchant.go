@@ -2255,6 +2255,13 @@ func CreateAdvertisementEvent(configManager *config_manager.ConfigManager, track
 
 	advertisementEvent := nostr.Event{
 		Kind: 10021,
+		// created_at is REQUIRED and was never set, so every advertisement this
+		// gate ever served, and every one it would publish, carried 0 -- 1970.
+		// kind 10021 is addressable: a client keeps the NEWEST event per author and
+		// d-tag, so an event from 1970 loses to anything else the same key ever
+		// wrote, including the previous advert. A relay accepts it because the
+		// signature over created_at=0 is valid; only a reader notices.
+		CreatedAt: nostr.Now(),
 		Tags: nostr.Tags{
 			{"metric", config.Metric},
 			{"step_size", fmt.Sprintf("%d", config.StepSize)},
