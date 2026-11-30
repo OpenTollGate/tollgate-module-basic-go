@@ -2244,16 +2244,32 @@ func CreateAdvertisement(configManager *config_manager.ConfigManager, tracker *M
 	}
 
 	for _, mintConfig := range advertisedMints {
+		// The advertised unit must be the one inside the token a customer
+		// holds, which is the unit the mint issues, not the unit the operator
+		// prices in. On a satoshi mint those are the same string. On a hashpool
+		// mint they are not: PriceUnit is "sat" while the mint issues
+		// "hash_<64hex>_<epoch>", and advertising "sat" there means no token a
+		// miner holds can ever match. An ESP32 does the same comparison on the
+		// other side, verbatim from nucula_wallet_unit(), so a gateway that
+		// rewrites this field ends interop before the first request.
+		// Empty Unit means sat: every pre-existing config is a satoshi mint, so
+		// there the price unit is the advertised unit. Either way the value is
+		// canonicalised — a config may spell a unit "MB" or " sats ", and the
+		// advertisement must speak the protocol's vocabulary in both cases. A
+		// non-canonical spelling looks correct to a human and never matches the
+		// unit inside a real token, which is the "sats" vs "sat" defect this
+		// canonicalisation exists to prevent. See
+		// config_manager.CanonicalPriceUnit.
+		unit := mintConfig.Unit
+		if strings.TrimSpace(unit) == "" {
+			unit = mintConfig.PriceUnit
+		}
+		unit = config_manager.CanonicalPriceUnit(unit)
 		advertisementEvent.Tags = append(advertisementEvent.Tags, nostr.Tag{
 			"price_per_step",
 			"cashu",
 			fmt.Sprintf("%d", mintConfig.PricePerStep),
-			// Advertise the protocol's spelling, never the config's. A config
-			// that says "sats" must not put "sats" on the wire: consumers
-			// compare this against the "sat" inside the customer's token and a
-			// literal mismatch rejects valid e-cash (the portal reports it as a
-			// keyset rotation). See config_manager.CanonicalPriceUnit.
-			config_manager.CanonicalPriceUnit(mintConfig.PriceUnit),
+			unit,
 			mintConfig.URL,
 			fmt.Sprintf("%d", mintConfig.MinPurchaseSteps),
 		})
