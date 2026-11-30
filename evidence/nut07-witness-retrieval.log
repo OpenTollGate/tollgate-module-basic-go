@@ -1,0 +1,20 @@
+2026-11-30 17:41:48.472 | INFO     | cashu.core.db:__init__:123 - Creating database directory: /tmp/postage-evidence/wallet.sqlite3
+mint: nn-local Nutshell/0.20.2
+  NUT-11 P2PK: True
+  NUT-14 HTLC: True
+  NUT-07 checkstate: True
+Generated a new mnemonic. To view it, run "cashu info --mnemonic".
+minted 64 sat over 15 proofs
+lock: HTLC, data=SHA256(k)=48b15158e4d71330..., Y=025a590c81ebddb5...
+locked 64 sat over 1 proofs
+BEFORE spend -> states: ['UNSPENT']
+BEFORE spend -> witness: [None]
+spent; 0 sat returned in fresh proofs
+AFTER spend  -> states: ['SPENT']
+AFTER spend  -> witness: ['{"preimage": "7ac9ff5be938101141d384047c8c446f67831823a41a65cf945f226370ee43e7", "signatures": ["28eeec4e0afdc4817ea0af8f212ff891e94be5f9b0dbc04f741d2779f318364594dd8d055cfb5c2968ae777aac75e1b959b9f3abf4059c714147bb9adcb30c62"]}']
+recovered preimage: 7ac9ff5be9381011...  (sig entries: 1)
+
+PASS — the claim publishes the delivery key:
+  1. no witness while UNSPENT
+  2. SPENT with witness.preimage present after the spend
+  3. recovered preimage == k, and SHA256(k) == the lock's Secret.data
