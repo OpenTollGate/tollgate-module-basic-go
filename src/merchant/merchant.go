@@ -2252,16 +2252,19 @@ func CreateAdvertisement(configManager *config_manager.ConfigManager, tracker *M
 		// miner holds can ever match. An ESP32 does the same comparison on the
 		// other side, verbatim from nucula_wallet_unit(), so a gateway that
 		// rewrites this field ends interop before the first request.
+		// Empty Unit means sat: every pre-existing config is a satoshi mint, so
+		// there the price unit is the advertised unit. Either way the value is
+		// canonicalised — a config may spell a unit "MB" or " sats ", and the
+		// advertisement must speak the protocol's vocabulary in both cases. A
+		// non-canonical spelling looks correct to a human and never matches the
+		// unit inside a real token, which is the "sats" vs "sat" defect this
+		// canonicalisation exists to prevent. See
+		// config_manager.CanonicalPriceUnit.
 		unit := mintConfig.Unit
 		if strings.TrimSpace(unit) == "" {
-			// Empty means sat: every pre-existing config is a satoshi mint.
-			// Advertise the protocol's spelling, never the config's, so a
-			// config that says "sats" must not put "sats" on the wire — a
-			// literal mismatch against the "sat" inside a token rejects valid
-			// e-cash and the portal reports it as a keyset rotation. See
-			// config_manager.CanonicalPriceUnit.
-			unit = config_manager.CanonicalPriceUnit(mintConfig.PriceUnit)
+			unit = mintConfig.PriceUnit
 		}
+		unit = config_manager.CanonicalPriceUnit(unit)
 		advertisementEvent.Tags = append(advertisementEvent.Tags, nostr.Tag{
 			"price_per_step",
 			"cashu",
