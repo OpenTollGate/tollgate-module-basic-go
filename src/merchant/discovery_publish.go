@@ -8,9 +8,59 @@ import (
 	"time"
 
 	"github.com/nbd-wtf/go-nostr"
+	"github.com/sirupsen/logrus"
+
+	"github.com/OpenTollGate/tollgate-module-basic-go/src/config_manager"
 )
 
-// DefaultRepublishSeconds is how often a running gate republishes its advert.
+// DiscoveryConfigFrom resolves the publish configuration from a ConfigManager
+// into the flat DiscoveryState the policy uses. It is the ONE adapter between
+// the config schema and the publish decision, so there is exactly one place
+// where "what the operator wrote" becomes "what we will do".
+//
+// A nil config manager resolves to the disabled state: a gate that somehow
+// has no config must not announce itself.
+func DiscoveryConfigFrom(cm *config_manager.ConfigManager) DiscoveryState {
+	if cm == nil {
+		return DiscoveryState{}
+	}
+	cfg := cm.GetConfig()
+	if cfg == nil {
+		return DiscoveryState{}
+	}
+	return DiscoveryState{
+		Enabled: cfg.DiscoveryPublish.Enabled,
+		Relays:  cfg.DiscoveryPublish.Relays,
+		Country: cfg.DiscoveryPublish.Country,
+	}
+}
+
+// DiscoveryRepublishInterval resolves the configured republish cadence.
+func DiscoveryRepublishInterval(cm *config_manager.ConfigManager) time.Duration {
+	if cm == nil {
+		return republishInterval(0)
+	}
+	cfg := cm.GetConfig()
+	if cfg == nil {
+		return republishInterval(0)
+	}
+	return republishInterval(cfg.DiscoveryPublish.RepublishSeconds)
+}
+
+// StartDiscoveryPublisher is the daemon's entry point. It is a no-op when
+// publishing is disabled, which is the default.
+func (m *Merchant) StartDiscoveryPublisher(ctx context.Context, log logrus.FieldLogger) {
+	if m == nil || m.configManager == nil {
+		return
+	}
+	st := DiscoveryConfigFrom(m.configManager)
+	if !st.Enabled {
+		return
+	}
+	interval := DiscoveryRepublishInterval(m.configManager)
+	go m.startDiscoveryPublisher(ctx, st, interval, PoolRelayPublisher(10*time.Second), log)
+}
+
 // Adverts are replaceable, so a republish replaces the previous one rather
 // than piling up. Twenty minutes is short enough that a gate that restarts
 // reappears quickly and long enough that a small relay fleet is not hammered.
@@ -67,6 +117,35 @@ func withCountry(ev nostr.Event, country string) nostr.Event {
 	out := ev
 	out.Tags = tags
 	return out
+}
+
+// PoolRelayPublisher is the production relayPublisher: one real relay over a
+// SimplePool, one event. It lives beside the policy so the daemon has a single
+// constructor to call, and so tests have one obvious seam to replace.
+//
+// A fresh pool per publish is deliberate. The publisher is called on a
+// republish cadence measured in minutes, so the cost is irrelevant, and a
+// pooled connection that went stale while the gate was idle would otherwise
+// turn the first republish after a quiet period into a spurious failure.
+func PoolRelayPublisher(connectTimeout time.Duration) relayPublisher {
+	return func(ctx context.Context, url string, ev nostr.Event) error {
+		if connectTimeout > 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, connectTimeout)
+			defer cancel()
+		}
+		pool := nostr.NewSimplePool(ctx)
+		defer pool.Close(url)
+		// PublishMany, drained. Not draining the channel is exactly how the
+		// CVM path once turned a total publish failure into a success log
+		// (#980 F5); here the drain is also what gives us the relay's reason.
+		for res := range pool.PublishMany(ctx, []string{url}, ev) {
+			if res.Error != nil {
+				return res.Error
+			}
+		}
+		return nil
+	}
 }
 
 // relayPublisher sends one event to one relay and returns the relay's error,
@@ -146,6 +225,13 @@ func republishInterval(configured int) time.Duration {
 // future tag cannot be sourced from config, it belongs behind an explicit
 // config field, not behind a guess.
 func (m *Merchant) advertForPublish(country string) (nostr.Event, error) {
+	// A Merchant with no config manager has nothing to advertise. Guarding
+	// here rather than only at the caller keeps the panic out of reach: the
+	// loop calls this on a timer, and a nil deref on a timer takes down the
+	// whole daemon for a feature that is supposed to be optional.
+	if m == nil || m.configManager == nil {
+		return nostr.Event{}, fmt.Errorf("no config manager: cannot build an advert")
+	}
 	raw, err := CreateAdvertisement(m.configManager, m.mintHealthTracker)
 	if err != nil {
 		return nostr.Event{}, err

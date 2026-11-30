@@ -139,8 +139,8 @@ func main() {
 	})
 
 	if *allowTestBind {
-		log.Printf("WARNING: -allow-test-bind is on: any caller may name its own "+
-			"peer address with ?bind=, so a purchase proves nothing about identity. "+
+		log.Printf("WARNING: -allow-test-bind is on: any caller may name its own " +
+			"peer address with ?bind=, so a purchase proves nothing about identity. " +
 			"Test only.")
 	}
 	log.Printf("exit key %s", key.Hex())

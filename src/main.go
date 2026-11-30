@@ -691,6 +691,19 @@ func bootSequence(addr string, construct merchantConstructor) error {
 	}
 	installMerchant(merchantInstance)
 
+	// Discovery publishing (optional, off by default). This is the call that
+	// makes the gate findable: without it the advert is built, signed and
+	// served as GET / and never leaves the box. It is a no-op when
+	// discovery_publish.enabled is false, which is the default, so a gate that
+	// has not opted in opens no socket at all.
+	//
+	// Started after installMerchant because the advert is built from the
+	// merchant's own config and mint health; starting it earlier would
+	// advertise a merchant that is not yet the one serving customers.
+	if m, ok := merchantInstance.(*merchant.Merchant); ok {
+		m.StartDiscoveryPublisher(context.Background(), mainLogger)
+	}
+
 	initUpstreamDetector()
 
 	apiStartup.markReady()
