@@ -45,6 +45,27 @@ type gonutsToken struct {
 
 func (t *gonutsToken) Mint() string   { return t.inner.Mint() }
 func (t *gonutsToken) Amount() uint64 { return t.inner.Amount() }
+
+// Unit reports the unit the token carries. gonuts' Token interface does not
+// expose it, but both of its implementations (TokenV3, TokenV4) store the unit
+// as a plain string, so the concrete type is the source of truth. An
+// implementation we do not recognise reports empty rather than guessing "sat":
+// a caller must be able to tell "not stated" from "satoshi", because treating
+// the former as the latter is how an unpriced unit gets sold as money.
+func (t *gonutsToken) Unit() string {
+	switch tok := t.inner.(type) {
+	case *cashu.TokenV4:
+		return tok.Unit
+	case cashu.TokenV4:
+		return tok.Unit
+	case *cashu.TokenV3:
+		return tok.Unit
+	case cashu.TokenV3:
+		return tok.Unit
+	}
+	return ""
+}
+
 func (t *gonutsToken) Secrets() []string {
 	proofs := t.inner.Proofs()
 	secrets := make([]string, 0, len(proofs))

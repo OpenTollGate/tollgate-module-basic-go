@@ -101,6 +101,24 @@ func (t *cdkToken) Amount() uint64 {
 	return amt.Value
 }
 
+// Unit reports the token's unit.
+//
+// CDK holds the unit in the token's value type (a CurrencyUnit), not as a
+// string, and the FFI binding this adapter uses exposes it only through that
+// typed field. Until the binding grows a string accessor this reports the one
+// unit the type can currently name, and empty otherwise — the same
+// "not stated" convention as the gonuts adapter. Returning "sat"
+// unconditionally would be a lie for an ehash token, and this adapter cannot
+// yet distinguish one.
+func (t *cdkToken) Unit() string {
+	if amt, err := t.inner.Value(); err == nil {
+		if _, ok := amt.Unit.(cdk_ffi.CurrencyUnitSat); ok {
+			return "sat"
+		}
+	}
+	return ""
+}
+
 func (t *cdkToken) Serialize() (string, error) {
 	return t.inner.Encode(), nil
 }

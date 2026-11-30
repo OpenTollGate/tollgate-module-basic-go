@@ -188,6 +188,11 @@ type sidecarToken struct {
 	mint       string
 	amount     uint64
 	serialized string
+	// unit is the token's Cashu unit when the sidecar states one. The wire
+	// format has no such field today, so this is empty in practice; it is a
+	// distinct field rather than a hardcoded "sat" so that adding the field
+	// later is a decode change, not an interface change.
+	unit string
 }
 
 // Mint returns the mint URL embedded in the token.
@@ -201,6 +206,16 @@ func (t *sidecarToken) Secrets() []string { return nil }
 
 // Amount returns the token value in its unit.
 func (t *sidecarToken) Amount() uint64 { return t.amount }
+
+// Unit reports the token's unit as the sidecar stated it.
+//
+// The sidecar wire format has no unit field today — the token response carries
+// mint, amount and the serialized token only — so this reports empty, meaning
+// "not stated". It is not "sat": the module cannot see inside a sidecar token
+// without decoding the serialized bytes itself, and pretending otherwise would
+// let an unpriced unit be sold as money. Adding the field to the sidecar
+// protocol is the real fix and is not part of this change.
+func (t *sidecarToken) Unit() string { return t.unit }
 
 // Serialize returns the canonical Cashu token string.
 func (t *sidecarToken) Serialize() (string, error) {

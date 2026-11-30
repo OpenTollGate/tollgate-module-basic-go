@@ -29,6 +29,22 @@ type Token interface {
 	// Amount returns the total token value in the token's unit
 	// (typically satoshis).
 	Amount() uint64
+	// Unit returns the token's Cashu unit as the token itself spells it,
+	// verbatim and never normalised ("sat", "msat", or a mint-defined unit
+	// such as hashpool's per-epoch identifiers).
+	//
+	// This exists because the unit is half of a token's price. A satoshi unit
+	// is money that prices access by division; a hashpool epoch unit is a
+	// mining-reward claim that carries no satoshi value at all, and an
+	// unrecognised unit is neither. A caller that cannot name the unit cannot
+	// decide whether it is able to price the token, so reporting it is a
+	// precondition for any unit-aware purchase path — not a convenience.
+	//
+	// Returning the raw spelling rather than a normalised one is deliberate:
+	// coercing an unknown unit to "sat" would price an ehash token as money,
+	// which is the exact mispricing the unit check exists to prevent. An empty
+	// string means the token did not carry a unit at all.
+	Unit() string
 	// Serialize returns the canonical Cashu token string representation
 	// ("cashuA..." for V3, "cashuB..." for V4).
 	Serialize() (string, error)

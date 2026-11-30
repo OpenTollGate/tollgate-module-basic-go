@@ -51,6 +51,7 @@ type unserializableNote struct{ tollwallet.Token }
 
 func (unserializableNote) Mint() string   { return "https://preflight-mint.example.com" }
 func (unserializableNote) Amount() uint64 { return 1 }
+func (unserializableNote) Unit() string   { return "sat" }
 func (unserializableNote) Serialize() (string, error) {
 	return "", errors.New("fixture: unserializable note")
 }
