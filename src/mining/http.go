@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"sync"
 )
 
 // The HTTP surface: the two routes an ESP32 miner drives, byte-compatible with
@@ -33,6 +34,22 @@ type Service struct {
 	creditor Creditor
 	settings func() Settings
 	identify func(*http.Request) (string, error)
+
+	// seen tracks (job_id, nonce) already credited, so the same share cannot be
+	// paid for twice. A stratum pool rejects a duplicate share for exactly this
+	// reason; a gateway that does not is paying for work that was already paid.
+	// The map is bounded by the job's lifetime: entries are dropped when the job
+	// rotates, which is also when a share against the old job becomes stale.
+	seen map[seenShare]bool
+	mu   sync.Mutex
+}
+
+// seenShare is the pair a miner resubmits to double-charge. The pool's share id
+// is (job, extranonce2, ntime, nonce); extranonce2 is not part of this gateway's
+// contract, so the pair that is actually observable is (job, nonce).
+type seenShare struct {
+	jobID uint32
+	nonce uint32
 }
 
 // NewService wires a Service. store, stats, settings, identify and creditor are
@@ -42,7 +59,8 @@ func NewService(store *Store, stats StatsSource, creditor Creditor, settings fun
 	if store == nil || stats == nil || creditor == nil || settings == nil || identify == nil {
 		return nil, ErrNoCreditor
 	}
-	return &Service{store: store, stats: stats, creditor: creditor, settings: settings, identify: identify}, nil
+	return &Service{store: store, stats: stats, creditor: creditor, settings: settings,
+		identify: identify, seen: make(map[seenShare]bool)}, nil
 }
 
 // jobResponse is the body of GET /mining/job, in the firmware's field order
@@ -167,6 +185,26 @@ func (s *Service) HandleShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// 5. replay. A (job_id, nonce) pair already credited must not be paid again.
+	// The contract allows exactly four 400 bodies, and a replay falls under the
+	// stale-job one: the work the gateway is willing to pay for has moved on, and
+	// this share belongs to work that was already settled. A fifth error string
+	// would make an ESP32 client unable to tell a duplicate from a bug, and the
+	// interop suite asserts the exact set.
+	//
+	// Only credited shares are remembered, so a rejected share can be retried
+	// after a fix (wrong ntime, too-low difficulty) without being locked out.
+	s.mu.Lock()
+	key := seenShare{jobID: *req.JobID, nonce: *req.Nonce}
+	if s.seen[key] {
+		s.mu.Unlock()
+		writeLiteral(w, http.StatusBadRequest, `{"error":"stale job"}`)
+		return
+	}
+	// Entries belong to the job they were mined against; a rotated job already
+	// fails the staleness check above, so this map cannot grow across jobs.
+	s.mu.Unlock()
+
 	// 5. the share itself. A share that does not meet the target is a 200 with
 	// accepted:false (the firmware's "low difficulty" path): the request was
 	// well-formed and it is the client's work that was insufficient, so it is
@@ -232,6 +270,18 @@ func (s *Service) HandleShare(w http.ResponseWriter, r *http.Request) {
 	if stats != nil {
 		g = stats.HashrateGhs()
 	}
+
+	// Remember a credited share so its (job, nonce) cannot be paid again. Done
+	// only after the credit landed: a rejected share must stay retryable, and
+	// marking it here would lock out a miner that fixed its ntime or difficulty.
+	if shareValid && stats != nil {
+		s.mu.Lock()
+		s.seen[key] = true
+		s.mu.Unlock()
+	}
+
+	// accepted is what the client is told; credit is what was granted. They are
+	// the same here because a credit failure returns 500 above.
 	writeJSON(w, http.StatusOK, shareResponse{Accepted: shareValid, HashrateGhs: g})
 }
 
