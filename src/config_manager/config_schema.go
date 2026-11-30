@@ -162,6 +162,15 @@ func GetConfigSchema() []FieldSchema {
 			},
 		},
 		{
+			Name: "AdvertisementPublish", JSONKey: "advertisement_publish", Type: "object",
+			Description: "Publish the kind-10021 advertisement to Nostr relays so a customer who is not yet on this network can find the gate. OFF by default: an advertisement discloses that an address sells bandwidth, at what price, and when it is up.", Required: false, Editable: true,
+			Children: []FieldSchema{
+				{Name: "Enabled", JSONKey: "enabled", Type: "bool", Description: "Send the advertisement to relays. Off unless set.", Default: false, Required: false, Editable: true},
+				{Name: "Relays", JSONKey: "relays", Type: "string", Description: "Relays to publish to, comma-separated. Required when enabled: the relay set is part of the disclosure, so an enabled publisher with no relays is a configuration error.", Default: "", Required: false, Editable: true},
+				{Name: "RepublishSeconds", JSONKey: "republish_seconds", Type: "int", Description: "Seconds between republishes. 0 means one hour.", Default: 0, Required: false, Editable: true, Min: 0, Max: 86400},
+			},
+		},
+		{
 			Name: "SSIDSuffix", JSONKey: "ssid_suffix", Type: "string",
 			Description: "Suffix appended to both the guest (!<brand>-<suffix>) and private (Private-<operator>-<suffix>) SSIDs. Empty uses the router's stored four-character device code, which is the default and keeps the suffix stable across reinstalls. A custom value renames both networks and disconnects current clients; it does not change the hostname or TLS identity.",
 			Default:     "", Required: false, Editable: true,

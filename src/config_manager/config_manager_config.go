@@ -37,6 +37,13 @@ type Config struct {
 	UpstreamDetector       UpstreamDetectorConfig       `json:"upstream_detector"`
 	UpstreamSessionManager UpstreamSessionManagerConfig `json:"upstream_session_manager"`
 	UpstreamWifi           UpstreamWifiConfig           `json:"upstream_wifi"`
+	// AdvertisementPublish sends the kind-10021 advertisement to relays so a
+	// customer who is not yet on this network can find the gate. OFF by
+	// default: an advertisement says that an address sells bandwidth, at what
+	// price, and when it is up, which for a gate on someone's home connection
+	// is a disclosure about where they live. Nothing is published until an
+	// operator sets enabled=true and names the relays.
+	AdvertisementPublish AdvertisementPublishConfig `json:"advertisement_publish"`
 	// MaintainerNpub names the Nostr identity that owns this tollgate. It is
 	// the authorization boundary of the CVM control plane: only this npub may
 	// call a state-changing tool over Nostr (see

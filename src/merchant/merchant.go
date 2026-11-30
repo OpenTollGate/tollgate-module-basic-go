@@ -2218,10 +2218,30 @@ func (m *Merchant) GetAdvertisement() string {
 	return ad
 }
 
+// CreateAdvertisement renders the signed advertisement as the JSON body GET /
+// serves. It is a thin wrapper over CreateAdvertisementEvent so that the event
+// has exactly one builder: a publisher that sends the event to relays must send
+// the same bytes the HTTP endpoint serves, or the two disagree about what the
+// gate sells.
 func CreateAdvertisement(configManager *config_manager.ConfigManager, tracker *MintHealthTracker) (string, error) {
+	event, err := CreateAdvertisementEvent(configManager, tracker)
+	if err != nil {
+		return "", err
+	}
+	detailsBytes, err := json.Marshal(event)
+	if err != nil {
+		return "", fmt.Errorf("Error marshaling advertisement event: %v", err)
+	}
+	return string(detailsBytes), nil
+}
+
+// CreateAdvertisementEvent builds and signs the kind-10021 advertisement. The
+// returned event is what a relay is asked to carry; its tags are exactly what
+// the operator configured, and nothing is inferred here.
+func CreateAdvertisementEvent(configManager *config_manager.ConfigManager, tracker *MintHealthTracker) (nostr.Event, error) {
 	config := configManager.GetConfig()
 	if config == nil {
-		return "", fmt.Errorf("main config is nil")
+		return nostr.Event{}, fmt.Errorf("main config is nil")
 	}
 
 	// The advertisement is the one thing the customer's client selects a mint
@@ -2261,25 +2281,17 @@ func CreateAdvertisement(configManager *config_manager.ConfigManager, tracker *M
 
 	identities := configManager.GetIdentities()
 	if identities == nil {
-		return "", fmt.Errorf("identities config is nil")
+		return nostr.Event{}, fmt.Errorf("identities config is nil")
 	}
 	merchantIdentity, err := identities.GetOwnedIdentity("merchant")
 	if err != nil {
-		return "", fmt.Errorf("merchant identity not found: %w", err)
+		return nostr.Event{}, fmt.Errorf("merchant identity not found: %w", err)
 	}
 	// Sign
-	err = advertisementEvent.Sign(merchantIdentity.PrivateKey)
-	if err != nil {
-		return "", fmt.Errorf("Error signing advertisement event: %v", err)
+	if err := advertisementEvent.Sign(merchantIdentity.PrivateKey); err != nil {
+		return nostr.Event{}, fmt.Errorf("Error signing advertisement event: %v", err)
 	}
-
-	// Convert to JSON string for storage
-	detailsBytes, err := json.Marshal(advertisementEvent)
-	if err != nil {
-		return "", fmt.Errorf("Error marshaling advertisement event: %v", err)
-	}
-
-	return string(detailsBytes), nil
+	return advertisementEvent, nil
 }
 
 // extractPaymentToken extracts the payment token from a payment event

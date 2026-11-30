@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/OpenTollGate/tollgate-module-basic-go/src/advertpublish"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/cli"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/config_manager"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/identity"
@@ -864,6 +865,38 @@ func initUpstreamManager() {
 	}()
 
 	mainLogger.Info("Upstream WiFi manager initialized")
+
+	// Publish the advertisement, if the operator turned it on. Off by default:
+	// an advertisement says that this address sells bandwidth and at what price,
+	// which is a disclosure about where the gate is. When it is on, the event sent
+	// is the one GET / serves -- built by the same function -- so the relay and the
+	// captive portal can never disagree about what this gate sells.
+	if cfg := configManager.GetConfig(); cfg != nil && cfg.AdvertisementPublish.Enabled {
+		pubCfg := cfg.AdvertisementPublish
+		if len(pubCfg.Relays) == 0 {
+			mainLogger.Warn("advertisement publishing is enabled with no relays configured; nothing will be published")
+		} else {
+			go func() {
+				pub := advertpublish.Pool{Pool: nostr.NewSimplePool(context.Background())}
+				advertpublish.Run(context.Background(), pub,
+					advertpublish.Config{
+						Enabled:   true,
+						Relays:    pubCfg.Relays,
+						Republish: pubCfg.Interval(),
+					},
+					func() (nostr.Event, error) {
+						m := merchantProvider.inner.GetMerchant()
+						if h, ok := m.(*merchant.Merchant); ok {
+							return merchant.CreateAdvertisementEvent(configManager, h.GetMintHealthTracker())
+						}
+						return nostr.Event{}, fmt.Errorf("advertisement publish: merchant is not ready")
+					},
+					func(err error) { mainLogger.WithError(err).Warn("advertisement publish") },
+				)
+			}()
+			mainLogger.WithField("relays", len(pubCfg.Relays)).Info("Advertisement publishing enabled")
+		}
+	}
 }
 
 type resellerModeAdapter struct {
