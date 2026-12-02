@@ -42,11 +42,25 @@ there is no configuration that ignores a bad sample — and a test asserts that 
 Keeping this out of the policy is deliberate: a shared spec should not have to agree
 on how many bad samples in a row close a shop.
 
+## What IS wired
+
+- `FromUplink` adapts `uplink.Policy` to this package's `Policy`. It is the only
+  place that knows both shapes, and it has no branch that turns an error into
+  permission.
+- `SwitchPayments` is a real payment gate a handler can ask:
+  `AcceptToken()` returns `ErrPurchaseRefused` when closed. **The zero value is
+  closed**, so a process that dies before its first evaluation refuses purchases
+  rather than serving them because nobody said no yet. A restart does not inherit an
+  open gate.
+- `StaticAdvertiser` records the listing state instead of publishing it. It reaches
+  no relay.
+
 ## What is not implemented
 
-- **No production wiring.** No `Payments` implementation that actually refuses a
-  purchase, no `Advertiser` that publishes a real kind-30078 listing, and no caller
-  that constructs the gate from `uplink.Policy`.
+- **No relay.** `StaticAdvertiser` is not a kind-30078 publisher; no advert actually
+  reaches anyone, so a real customer cannot find the router.
+- **No handler.** Nothing in the repository calls `AcceptToken()` before taking a
+  token, so this gate refuses purchases that are never attempted.
 - `Loop` re-asks the policy on a ticker; it does not itself own freshness, and
   nothing here proves the process is running at all.
 - No notice text, no customer-facing copy, no delivery channel.
