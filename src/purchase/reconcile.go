@@ -44,7 +44,15 @@ func Reconcile(ctx context.Context, j Journal, in Intent, r Reconciler, now func
 		res.Outcome = Outcome{Kind: KindAmbiguous, Detail: "no reconciler configured"}
 		return res, nil
 	}
+	if err := ctx.Err(); err != nil {
+		return res, err
+	}
 	out, err := r.Reconcile(ctx, in)
+	// An adapter must honour cancellation; do not accept a late result even
+	// if it returns success after its context was cancelled.
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return res, ctxErr
+	}
 	if err != nil {
 		// The question failed. The record is unchanged, and selling stays
 		// blocked, which is the whole point of having a record.
