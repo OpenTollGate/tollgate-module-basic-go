@@ -23,11 +23,19 @@ mint nobody asked, and an operator who learns to ignore alarms has lost the sign
 contrast is `uplink`, where an absent observation blocks sales — the difference is that
 delivery is a safety property while a balance is a convenience.
 
+## Wired
+
+- `src/reserve_start.go` starts a `WalletReporter` at boot over the merchant's own
+  balances, using `config_manager.MintConfig.MinBalance` as the floor — the threshold the
+  config already names, not a second one invented here.
+- It runs whether or not the sale gate is on, and it **cannot return an error**: a
+  diagnostic that can abort a boot has become an outage.
+- The first report is synchronous, so a router that starts empty says so at boot instead of
+  five minutes later.
+
 ## What is not implemented
 
-- **No caller.** Nothing feeds `Observe` from the wallet, so on a live router this package
-  knows nothing.
-- No notification channel: an `Alarm` is a value, not a delivery.
+- No notification channel: an `Alarm` goes to the log, not to a person.
 - No low-budget history, no trend, no projection.
 - The floors are not in the config schema; an operator cannot set them yet.
 

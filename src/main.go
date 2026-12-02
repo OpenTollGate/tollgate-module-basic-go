@@ -701,6 +701,10 @@ func bootSequence(addr string, construct merchantConstructor) error {
 		return fmt.Errorf("install sale gate: %w", err)
 	}
 
+	// Balances are reported, never enforced. This runs whether or not the sale gate is on:
+	// a low-budget warning is useful on every router, and nothing here can refuse a sale.
+	installReserveReporter(merchantInstance)
+
 	initUpstreamDetector()
 
 	apiStartup.markReady()
