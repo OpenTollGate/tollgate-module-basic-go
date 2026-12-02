@@ -53,7 +53,11 @@ users of the machine.
 
 - **Nothing has been run against a real exit or mint.** Tests use a scripted
   runner and a fake binary; no money moved and no mesh was involved.
-- Price/unit/mint pre-checks against the exit's terms before spawning the tool.
+- Only the offer preflight exists (`Preflight`): terms version, the exit that
+  answers, the package and its positive price, the cashu method, and at least one
+  shared mint compared with canonicalised URLs. It does not yet check the token's
+  unit, its face value against the price, or the mint's fee; it does not consult
+  the mint at all.
 - Whole-token bootstrap forwarding, its one-credit rule, and the mint-side
   settlement check.
 - Any Rust adapter, and any change to the native client.
