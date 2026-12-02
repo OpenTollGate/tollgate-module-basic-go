@@ -34,7 +34,8 @@ or a key that is not 64 hex digits — both shapes are the tool's own checks.
 
 ## Ordering
 
-1. `Put` the intent (fsync, atomic rename).
+1. Resolve exact token bytes, compute SHA-256, then `Put` the intent (file fsync,
+   exclusive hard-link publication, directory fsync).
 2. Invoke once.
 3. Classify. Undecided/unknown → `Recover` with the **same** token identity.
 
@@ -61,11 +62,26 @@ second invocation. Runner errors are not exposed as diagnostics, and ExecRunner
 redacts exact whole-token echoes; a hostile child could still transform or split
 secrets, so its output is not a safe general-purpose log stream.
 
-**Binding limit:** legacy `Intent.TokenID` is caller-derived, not a stored hash
-commitment to these bytes. Passing the recorded intent to a trusted custody source
-prevents an accidental fixed-token runner, but does not detect a malicious or
-changing source. Enforcing identical bytes across restarts requires a versioned
-journal commitment/migration and custody lifecycle, outside this transport fix.
+**Byte binding:** `Intent.TokenID` remains a caller-derived journal key. New
+executions persist `token_sha256`, the SHA-256 of exact stdin bytes, before
+invocation. Recovery compares the supplied bytes against that commitment before
+calling the runner; even whitespace changes are rejected. This is not a Cashu
+semantic token/proof identity. Legacy records without a commitment fail closed
+for automatic replay: operator reconciliation is required, with no automatic
+migration inventing what bytes were previously sent.
+
+`Put` rejects every existing key, including identical requests and terminal
+records, without replacing them. Repeated `Execute` requires recovery, not a new
+spend. `Get` refuses terminal records, so sequential recovery cannot reopen them.
+Custom stores must preserve these create-only and terminal-read semantics.
+
+**Storage/concurrency limits:** exclusive hard-link publication prevents competing
+creates from replacing an existing record. The intent file and containing
+directory are fsynced; deployments must durably provision the journal directory
+and its parents beforehand (automatic directory creation does not fsync parents).
+Concurrent Recover/Close operations across processes are not serialized, and
+this is not an exactly-once invocation guarantee. Use a single recovery owner.
+Tests model restart with fresh store instances, not power-loss fault injection.
 Neither this seam nor separately supplied proof Ys cryptographically binds token
 bytes to a receipt. The receipt adapter remains absent and credit remains gated.
 

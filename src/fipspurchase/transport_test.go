@@ -73,6 +73,15 @@ func TestExecRunnerCanceledProcessReconciles(t *testing.T) {
 	if string(calls) != "x" {
 		t.Fatalf("automatic second invocation: %q", calls)
 	}
+	p.Store = FileIntentStore{Dir: dir + "/intents"}
+	p.TokenSource = func(context.Context, Intent) (string, error) { return "substituted-token", nil }
+	if _, err := p.Recover(context.Background(), testIntent().TokenID); err == nil {
+		t.Fatal("substituted token accepted after actual timeout")
+	}
+	calls, err = os.ReadFile(dir + "/calls")
+	if err != nil || string(calls) != "x" {
+		t.Fatalf("recovery launched second subprocess: %q %v", calls, err)
+	}
 }
 
 func TestCustodySourceReceivesRecordedIntentOnRecovery(t *testing.T) {

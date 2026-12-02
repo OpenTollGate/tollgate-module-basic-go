@@ -47,6 +47,12 @@ const (
 // to reconcile against, so the only safe action is to stop and say so.
 var ErrNoIntent = errors.New("fipspurchase: no recorded purchase intent")
 
+// ErrRecoveryRequired forbids creating a fresh purchase over existing state.
+var ErrRecoveryRequired = errors.New("fipspurchase: recovery required; intent already exists")
+
+// ErrIntentClosed forbids replay of a terminal purchase.
+var ErrIntentClosed = errors.New("fipspurchase: intent is closed")
+
 // Classify maps the tool's documented exit code to an Outcome.
 func Classify(exitCode int) Outcome {
 	switch exitCode {
@@ -94,6 +100,9 @@ type Intent struct {
 	// the first invocation. It must not be the token itself: the state file is
 	// long-lived and a token is a bearer instrument.
 	TokenID string
+	// TokenSHA256 commits to exact stdin bytes, not Cashu semantic identity.
+	// Empty denotes a legacy record, which cannot be automatically replayed.
+	TokenSHA256 string `json:"token_sha256,omitempty"`
 	// MintURL is recorded so a mismatch is visible during reconciliation.
 	MintURL string
 	// CreatedAt is the operator's clock when the intent was recorded.
@@ -116,8 +125,11 @@ func (i Intent) Validate() error {
 type IntentStore interface {
 	// Put records the intent durably. It must return only after the record is on
 	// stable storage: the whole point is that it survives the crash that follows.
+	// Put MUST atomically reject every existing TokenID, including identical or
+	// closed records. Only Recover may invoke an existing open intent.
 	Put(ctx context.Context, intent Intent) error
-	// Get returns the recorded intent, or ErrNoIntent.
+	// Get returns an open recorded intent, ErrNoIntent, or ErrIntentClosed.
+	// It MUST reject terminal records to prevent automatic replay.
 	Get(ctx context.Context, tokenID string) (Intent, error)
 	// Close marks the intent finished or abandoned.
 	Close(ctx context.Context, tokenID string, action Action) error

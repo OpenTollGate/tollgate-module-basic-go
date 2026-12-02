@@ -28,7 +28,9 @@ func (s FileIntentStore) path(tokenID string) string {
 	return filepath.Join(s.Dir, tokenID+".json")
 }
 
-// Put writes the intent and fsyncs it before returning.
+// Put creates an intent exclusively and fsyncs the file and directory.
+// An existing key is never replaced, even if its contents are identical.
+// Provision Dir and its parents durably before use; MkdirAll does not sync parents.
 func (s FileIntentStore) Put(_ context.Context, intent Intent) error {
 	if err := intent.Validate(); err != nil {
 		return err
@@ -60,10 +62,23 @@ func (s FileIntentStore) Put(_ context.Context, intent Intent) error {
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("fipspurchase: close intent: %w", err)
 	}
-	if err := os.Rename(name, s.path(intent.TokenID)); err != nil {
+	if err := os.Link(name, s.path(intent.TokenID)); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return ErrRecoveryRequired
+		}
 		return fmt.Errorf("fipspurchase: publish intent: %w", err)
 	}
-	return nil
+	return s.syncDir()
+}
+
+// syncDir persists publication of the record name before any invocation.
+func (s FileIntentStore) syncDir() error {
+	dir, err := os.Open(s.Dir)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return dir.Sync()
 }
 
 // Get returns the recorded intent.
@@ -78,6 +93,9 @@ func (s FileIntentStore) Get(_ context.Context, tokenID string) (Intent, error) 
 	var rec fileRecord
 	if err := json.Unmarshal(raw, &rec); err != nil {
 		return Intent{}, fmt.Errorf("fipspurchase: intent is unreadable: %w", err)
+	}
+	if rec.Closed != nil || rec.Action != "" {
+		return Intent{}, ErrIntentClosed
 	}
 	return rec.Intent, nil
 }
@@ -114,5 +132,8 @@ func (s FileIntentStore) Close(ctx context.Context, tokenID string, action Actio
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("fipspurchase: close temp: %w", err)
 	}
-	return os.Rename(name, s.path(tokenID))
+	if err := os.Rename(name, s.path(tokenID)); err != nil {
+		return err
+	}
+	return s.syncDir()
 }

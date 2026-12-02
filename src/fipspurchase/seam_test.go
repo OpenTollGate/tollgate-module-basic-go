@@ -216,14 +216,15 @@ func TestRefusedOutcomeAbortsAndIsRecorded(t *testing.T) {
 }
 
 // An intent recorded twice under the same token identity must not become two
-// purchases: the second write replaces the record rather than creating a sibling.
+// purchases: subsequent writes are rejected rather than replacing the record.
 func TestDuplicatePutIsOneRecord(t *testing.T) {
 	dir := t.TempDir()
 	store := FileIntentStore{Dir: dir}
 	in := testIntent()
 	for i := 0; i < 3; i++ {
-		if err := store.Put(context.Background(), in); err != nil {
-			t.Fatal(err)
+		err := store.Put(context.Background(), in)
+		if (i == 0 && err != nil) || (i > 0 && !errors.Is(err, ErrRecoveryRequired)) {
+			t.Fatalf("Put %d: %v", i, err)
 		}
 	}
 	entries, err := os.ReadDir(dir)

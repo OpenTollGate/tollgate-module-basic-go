@@ -2,6 +2,7 @@ package fipspurchase
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"strings"
@@ -11,7 +12,7 @@ import (
 // safety property, and it is enforced here rather than documented for callers to
 // remember:
 //
-//  1. persist the intent (fsync, atomic rename)
+//  1. persist the byte-bound intent (fsync, exclusive publication)
 //  2. invoke the tool once
 //  3. classify; an undecided or unknown result returns ActionReconcile and the
 //     caller MUST call Recover with the same token identity, never a new one
@@ -47,8 +48,9 @@ func (p Purchase) Execute(ctx context.Context, intent Intent) (Result, error) {
 	if err != nil {
 		return Result{Outcome: OutcomeUnknown}, err
 	}
+	intent.TokenSHA256 = fmt.Sprintf("%x", sha256.Sum256([]byte(token)))
 	if err := p.Store.Put(ctx, intent); err != nil {
-		return Result{}, fmt.Errorf("fipspurchase: refusing to invoke without a durable intent: %w", err)
+		return Result{Outcome: OutcomeUnknown}, fmt.Errorf("fipspurchase: refusing to invoke without a durable intent: %w", err)
 	}
 	args := []string{"buy", intent.ExitNpub, intent.Package, "--token-file", "-", "--json"}
 	if p.Args != nil {
@@ -110,9 +112,15 @@ func (p Purchase) Recover(ctx context.Context, tokenID string) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	if intent.TokenSHA256 == "" {
+		return Result{Outcome: OutcomeUnknown}, errors.New("fipspurchase: legacy intent has no byte commitment; operator reconciliation required")
+	}
 	token, err := p.token(ctx, intent)
 	if err != nil {
 		return Result{Outcome: OutcomeUnknown}, err
+	}
+	if intent.TokenSHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte(token))) {
+		return Result{Outcome: OutcomeUnknown}, errors.New("fipspurchase: token byte commitment mismatch; operator reconciliation required")
 	}
 	args := []string{"buy", intent.ExitNpub, intent.Package, "--token-file", "-", "--json"}
 	if p.Args != nil {
