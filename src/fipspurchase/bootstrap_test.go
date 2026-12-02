@@ -3,6 +3,7 @@ package fipspurchase
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -27,7 +28,9 @@ func bootRequest() BootstrapRequest {
 		Package:     "1gb",
 		TokenMint:   "https://mint.a",
 		RouterMints: []string{"https://mint.a"},
-		Intent:      testIntent(),
+		// A real secret, so settlement can be established from the token itself.
+		TokenSecrets: []string{"test-secret-01"},
+		Intent:       testIntent(),
 	}
 }
 
@@ -221,7 +224,66 @@ func TestBootstrapNeedsNoFundedWallet(t *testing.T) {
 		Settlement: s, Ledger: NewMemoryLedger(),
 	}
 	// No balance, no pre-existing package, no float: only the request and the token.
-	if _, err := b.Run(context.Background(), bootRequest(), credit()); err != nil {
+	// The token's own proofs are what settlement is established from, so they are part
+	// of "only the token" — not an extra resource.
+	req := bootRequest()
+	req.TokenSecrets = []string{"test-secret-01"}
+	if _, err := b.Run(context.Background(), req, credit()); err != nil {
 		t.Fatalf("zero-float bootstrap failed: %v", err)
+	}
+}
+
+// The binding test: settlement must be established from the request's OWN proof
+// secrets. A caller that supplies Y values from some other token would get a true
+// answer to the wrong question, so the derivation happens inside Run.
+func TestBootstrapDerivesSettlementYFromTheTokensOwnSecrets(t *testing.T) {
+	// The cross-vector secret and its known Y: if Run derives properly, the mint is
+	// asked about exactly this Y.
+	const secret = "test-secret-01"
+	const wantY = "0279110ffdbbaccf1f96e0641dd8794fb206e8f95eb52c0fa001487b070cb5f7b1"
+
+	mint := &stubMint{status: 200, body: statesBody(wantY, "SPENT")}
+	f := &fakeRunner{codes: []int{0}, stdouts: []string{boughtJSON(false)}}
+	dir := t.TempDir()
+	ledger := NewMemoryLedger()
+	b := Bootstrapper{
+		Store:      FileIntentStore{Dir: dir},
+		Purchase:   Purchase{Store: FileIntentStore{Dir: dir}, Runner: f},
+		Settlement: MintSettlement{Transport: mint},
+		Ledger:     ledger,
+	}
+	req := bootRequest()
+	req.TokenSecrets = []string{secret}
+	req.TokenYs = nil
+
+	if _, err := b.Run(context.Background(), req, credit()); err != nil {
+		t.Fatalf("bootstrap: %v", err)
+	}
+	if !strings.Contains(string(mint.gotBody), wantY) {
+		t.Fatalf("the mint was not asked about the derived Y: %s", mint.gotBody)
+	}
+}
+
+// No secrets and no Y values: settlement cannot be established, and access is refused
+// rather than assumed.
+func TestBootstrapRefusesWhenSettlementCannotBeEstablished(t *testing.T) {
+	mint := &stubMint{status: 200, body: statesBody()}
+	f := &fakeRunner{codes: []int{0}, stdouts: []string{boughtJSON(false)}}
+	dir := t.TempDir()
+	b := Bootstrapper{
+		Store:      FileIntentStore{Dir: dir},
+		Purchase:   Purchase{Store: FileIntentStore{Dir: dir}, Runner: f},
+		Settlement: MintSettlement{Transport: mint},
+		Ledger:     NewMemoryLedger(),
+	}
+	req := bootRequest()
+	req.TokenSecrets = nil
+	req.TokenYs = nil
+	_, err := b.Run(context.Background(), req, credit())
+	if !errors.Is(err, ErrNotSettled) {
+		t.Fatalf("err = %v want ErrNotSettled", err)
+	}
+	if mint.requests != 0 {
+		t.Fatal("asked the mint with nothing to ask about")
 	}
 }

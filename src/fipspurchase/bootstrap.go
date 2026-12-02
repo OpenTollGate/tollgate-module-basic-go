@@ -52,12 +52,17 @@ type BootstrapRequest struct {
 	TokenMint string
 	// RouterMints are the mints this router accepts.
 	RouterMints []string
-	// TokenYs are the proofs of the customer's token, hashed to curve points by the
-	// caller. Settlement is asked at the mint about these values (NUT-07): a fips exit
-	// redeems the token, which turns them SPENT, so the router can verify the money
-	// moved without trusting the exit. Empty means the caller did not derive them, and
-	// settlement cannot be established — the bootstrap refuses rather than assumes.
+	// TokenYs are the proofs of the customer's token hashed to curve points. They are
+	// DERIVED from TokenSecrets inside Run, so they cannot be supplied from elsewhere:
+	// asking the mint about Y values that did not come from the token being reconciled
+	// would be a true answer to the wrong question.
+	//
+	// Empty only when the caller passes TokenSecrets instead; see TokenSecrets.
 	TokenYs []string
+	// TokenSecrets are the customer's proof secrets, in order. Run derives TokenYs from
+	// them and refuses to reconcile when it cannot, so a purchase is never settled
+	// against proofs that belong to some other token.
+	TokenSecrets []string
 	// Intent is the durable record written before the exit is asked for anything.
 	Intent Intent
 }
@@ -145,6 +150,20 @@ func (b Bootstrapper) Run(ctx context.Context, req BootstrapRequest, credit Cred
 		return Credit{}, fmt.Errorf("%w: %s", ErrNotSettled, res.Said)
 	}
 	// 4. Settlement before access. The exit answering 200 is not settlement.
+	//
+	// The Y values are derived HERE, from this request's own secrets. A caller cannot
+	// hand in a set of Y values that came from a different token: the derivation is the
+	// binding between "the money moved" and "the token we are reconciling".
+	if len(req.TokenYs) == 0 {
+		if len(req.TokenSecrets) == 0 {
+			return Credit{}, fmt.Errorf("%w: no proof secrets to establish settlement with", ErrNotSettled)
+		}
+		ys, err := YsForProofSecrets(req.TokenSecrets)
+		if err != nil {
+			return Credit{}, fmt.Errorf("%w: %v", ErrNotSettled, err)
+		}
+		req.TokenYs = ys
+	}
 	settled, err := b.Settlement.Settled(ctx, req.ExitNpub, req, res)
 	if err != nil {
 		return Credit{}, fmt.Errorf("fipspurchase: settlement check failed: %w", err)

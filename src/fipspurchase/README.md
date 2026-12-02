@@ -87,7 +87,14 @@ are rejected, three of them because this repository has already paid for them (#
 
 Anything but "every asked-for proof is SPENT" leaves the customer uncredited.
 
-**Still not covered:** the Y values are derived by the caller (secp256k1 hash-to-curve
-is not done in this package, to keep the cgo-free build intact), and nothing proves
-those values belong to the token the exit was handed. This verifies that money moved,
-not that the exit redeemed *that* token.
+The Y values are derived **inside `Run`**, from the request's own proof secrets
+(`YsForProofSecrets`), so a caller cannot hand in Y values that came from a different
+token. The derivation is NUT-00 hash-to-curve in pure Go (`decred/dcrec`), and it matches
+the canonical cross-implementation vectors in `src/tollwallet/cross_vectors_test.go` —
+including the third vector, where a hex secret must be hashed as its 64 ASCII characters
+verbatim. A mutation that decodes the hex first produces a plausible-but-wrong Y and
+fails; that divergence has shipped in two independent implementations.
+
+**Still not covered:** nothing proves the exit redeemed *that* token rather than the
+buyer having spent it elsewhere. "Every proof is spent" is a true statement about the
+money; it is not an attribution to this exit.
