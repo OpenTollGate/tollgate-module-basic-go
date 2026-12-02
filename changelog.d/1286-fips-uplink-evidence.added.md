@@ -1,0 +1,30 @@
+- **Experimental `uplink` and `fipspurchase` packages: local evidence, and a buy
+  seam that never spends twice.** Neither is wired into a payment path or an
+  advert publisher; this is a draft checkpoint, not a working reseller.
+
+  `src/uplink` reads a local read-only envelope (proposed as UPLINK-01,
+  OpenTollGate/tollgate#59) and answers one question: may a *new* paid sale
+  start? It fails closed on stale evidence, a foreign boot or config generation,
+  a future timestamp, an overflowing validity window, a mismatched
+  seller-selected path id, an envelope whose `delivery_state` disagrees with its
+  own `customer_path`, an absent entitlement validator or a validator error.
+  Native diagnostics cannot raise the delivery state, and a customer notice is
+  never consulted: withholding the sale is the enforcement.
+
+  `src/fipspurchase` wraps the shipped `fips-exit-pay` after reading its source,
+  not its prose: exit codes 0/1/2/3 are its constants, and `again: true` in the
+  success answer means *this token bought it before*, which is the
+  reconciliation signal for a lost answer. An intent is persisted (fsync, atomic
+  rename) before the tool runs and the tool is never invoked without one;
+  undecided or unrecognised outcomes reconcile with the same token and there is
+  no code path that spends again. `Preflight` refuses an offer whose terms
+  version is unknown, whose answering exit is not the one named, whose package is
+  not sold at a positive price, which does not take cashu, or whose mints do not
+  intersect the router's accepted list after canonicalisation.
+
+  **Not verified:** nothing has run against a real exit, mint or mesh. Package
+  ids and keys are checked against the tool's own shapes; token unit and face
+  value are not, the mint is not consulted, bootstrap and its one-credit rule are
+  not implemented, and no hardware test exists. See
+  `docs/FIPS-MINT-INVENTORY.md` for what each implementation accepts by default.
+  ([#1286](https://github.com/OpenTollGate/tollgate-module-basic-go/pull/1286))
