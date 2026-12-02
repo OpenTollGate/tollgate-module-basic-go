@@ -247,14 +247,17 @@ func TestBootstrapDerivesSettlementYFromTheTokensOwnSecrets(t *testing.T) {
 	dir := t.TempDir()
 	ledger := NewMemoryLedger()
 	b := Bootstrapper{
-		Store:      FileIntentStore{Dir: dir},
-		Purchase:   Purchase{Store: FileIntentStore{Dir: dir}, Runner: f},
-		Settlement: MintSettlement{Transport: mint},
+		Store:    FileIntentStore{Dir: dir},
+		Purchase: Purchase{Store: FileIntentStore{Dir: dir}, Runner: f},
+		// Synthetic authorization isolates proof derivation, not real receipt authentication.
+		Settlement: MintSettlement{Transport: mint, Buyer: "npub1customer", ReceiptVerifier: syntheticReceiptVerifier{authorized: true}},
 		Ledger:     ledger,
 	}
 	req := bootRequest()
 	req.TokenSecrets = []string{secret}
 	req.TokenYs = nil
+	req.Intent.ExitNpub = req.ExitNpub
+	req.Intent.MintURL = req.TokenMint
 
 	if _, err := b.Run(context.Background(), req, credit()); err != nil {
 		t.Fatalf("bootstrap: %v", err)

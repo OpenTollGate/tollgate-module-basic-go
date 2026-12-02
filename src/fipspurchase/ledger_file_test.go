@@ -161,13 +161,16 @@ func TestBootstrapCreditsOnceAcrossTwoRunsWithAFileLedger(t *testing.T) {
 	run := func() error {
 		f := &fakeRunner{codes: []int{0}, stdouts: []string{boughtJSON(false)}}
 		b := Bootstrapper{
-			Store:      FileIntentStore{Dir: dir},
-			Purchase:   Purchase{Store: FileIntentStore{Dir: dir}, Runner: f},
-			Settlement: MintSettlement{Transport: mint},
+			Store:    FileIntentStore{Dir: dir},
+			Purchase: Purchase{Store: FileIntentStore{Dir: dir}, Runner: f},
+			// Synthetic authorization isolates ledger replay, not real receipt authentication.
+			Settlement: MintSettlement{Transport: mint, Buyer: "npub1customer", ReceiptVerifier: syntheticReceiptVerifier{authorized: true}},
 			Ledger:     &FileCreditLedger{Dir: ledgerDir},
 		}
 		req := bootRequest()
 		req.TokenSecrets = []string{"test-secret-01"}
+		req.Intent.ExitNpub = req.ExitNpub
+		req.Intent.MintURL = req.TokenMint
 		_, err := b.Run(context.Background(), req, credit())
 		return err
 	}

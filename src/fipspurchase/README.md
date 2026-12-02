@@ -100,6 +100,18 @@ intended credit recipient, never from unauthenticated CLI output.
 This is a fail-closed integration seam, **not a receipt wire protocol**.
 No production receipt verifier exists. Test authorization is explicitly synthetic
 and proves only local gating logic, not real purchase authentication.
+The bootstrap proof-derivation and file-ledger restart fixtures explicitly inject
+`syntheticReceiptVerifier{authorized: true}`, set the expected buyer, and bind the
+intent exit/mint to the request. They test derivation and replay under synthetic
+authorization; they do not supply a production receipt adapter.
+
+Run the full package checks from `src` (no test exclusions):
+
+```sh
+go test ./fipspurchase -race -count=1 -cover
+go vet ./fipspurchase
+go test ./salesgate ./uplink ./reserve -race -count=1
+```
 
 `Run` derives Ys with NUT-00 hash-to-curve when no Ys are supplied; it currently
 also accepts caller-supplied Ys. Neither path establishes authenticated purchase
