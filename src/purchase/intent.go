@@ -351,7 +351,9 @@ func Interpret(exitCode int, body []byte) Outcome {
 		}
 		return o
 	case 1:
-		o.Kind = KindRefused
+		// A generic CLI failure is not authoritative evidence of non-spend.
+		// Keep the intent unresolved until reconciliation establishes its fate.
+		o.Kind = KindAmbiguous
 		if s, ok := parsed["code"].(string); ok {
 			o.Detail = s
 		}

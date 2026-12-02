@@ -106,7 +106,7 @@ func TestWaitingIsNotFailure(t *testing.T) {
 	_ = j
 }
 
-func TestRefusedIsTerminalAndSpendsNothing(t *testing.T) {
+func TestGenericFailureRequiresReconciliation(t *testing.T) {
 	j := newJournal(t)
 	in, _ := NewIntent(token("d"), "npub1exit", "1h", "https://mint.test", "sat", 100, t0)
 	run := func(context.Context, Command) (int, []byte, error) {
@@ -116,12 +116,11 @@ func TestRefusedIsTerminalAndSpendsNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Outcome.Kind != KindRefused || res.Intent.State != StateRefused {
-		t.Fatalf("refused not terminal: %+v", res)
+	if res.Outcome.Kind != KindAmbiguous || res.Intent.State != StateReconcile {
+		t.Fatalf("generic failure did not require reconciliation: %+v", res)
 	}
-	// A refusal does not block selling: nothing was spent.
-	if ok, _, _ := MaySell(j); !ok {
-		t.Fatal("a refusal blocked selling")
+	if ok, _, _ := MaySell(j); ok {
+		t.Fatal("unresolved failure allowed selling")
 	}
 }
 

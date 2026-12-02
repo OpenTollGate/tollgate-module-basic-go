@@ -84,7 +84,10 @@ Sequence:
    resolved, not re-sent.
 2. `Journal.Create(intent)` with `O_EXCL` — durable before the tool runs.
 3. Invoke the tool with the token on **stdin**, never argv.
-4. Interpret the exit code: `0` settled, `1` refused, `3` waiting.
+4. Interpret the response conservatively: `0` with a package is currently
+   treated as success by this prototype; `1` is ambiguous, not proof of
+   non-spend; `3` is waiting. Response validation still needs hardening before
+   production use.
 5. `Journal.Update` with the resulting state.
 
 Timeout and waiting both land in `StateReconcile`, and `MaySell` refuses while

@@ -51,11 +51,13 @@ func NoticeFor(v Verdict, at time.Time) (Notice, bool) {
 //
 // Allowing is never the zero value: a Gate that was never updated denies.
 type Gate struct {
-	mu      sync.RWMutex
-	verdict Verdict
-	notice  Notice
-	hasNote bool
-	now     func() time.Time
+	mu       sync.RWMutex
+	verdict  Verdict
+	notice   Notice
+	hasNote  bool
+	now      func() time.Time
+	snapshot Snapshot
+	required Required
 }
 
 // NewGate returns a gate that refuses until it is given evidence.
@@ -71,19 +73,37 @@ func NewGate(now func() time.Time) *Gate {
 // It always stores the verdict before returning, so a concurrent reader sees a
 // decision that is consistent with the notice produced for it.
 func (g *Gate) Evaluate(snap Snapshot, required Required) Verdict {
-	v := Decide(snap, required, g.now())
-	n, has := NoticeFor(v, g.now())
 	g.mu.Lock()
-	g.verdict, g.notice, g.hasNote = v, n, has
-	g.mu.Unlock()
-	return v
+	defer g.mu.Unlock()
+	snap.Evidence = append([]Evidence(nil), snap.Evidence...)
+	snap.Reported = append([]ReportedEntitlement(nil), snap.Reported...)
+	g.snapshot = snap
+	g.required = append(Required(nil), required...)
+	g.refreshLocked()
+	return g.verdict
 }
 
 // MaySell reports whether a new ordinary sale may start, and why not.
 func (g *Gate) MaySell() (bool, string) {
-	g.mu.RLock()
-	defer g.mu.RUnlock()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.refreshLocked()
 	return g.verdict.Allowed, g.verdict.Reason
+}
+
+// refreshLocked checks age at admission time even when the producer stopped.
+func (g *Gate) refreshLocked() {
+	if g.required == nil && g.snapshot.SchemaVersion == 0 {
+		g.verdict = Verdict{Reason: "evidence-unknown", Explanation: "not yet evaluated"}
+		return
+	}
+	now := time.Now
+	if g.now != nil {
+		now = g.now
+	}
+	at := now()
+	g.verdict = Decide(g.snapshot, g.required, at)
+	g.notice, g.hasNote = NoticeFor(g.verdict, at)
 }
 
 // LastNotice returns the most recent customer notice, if any.
