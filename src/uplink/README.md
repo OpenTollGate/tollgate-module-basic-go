@@ -11,7 +11,10 @@ Passing unit tests do not establish forwarding-path correctness or payment safet
   method can only report an address. DNS currently uses the host resolver.
 - Policy rejects missing or mismatched seller-selected `ExpectedPathID`. This
   is identity matching, not proof of actual packet traversal.
-- Policy still lacks validation of entitlement expiry and remaining allowance.
+- Policies requiring entitlement now require `CheckEntitlement`; missing adapter
+  or any adapter error denies sale. Tests use synthetic authority verdicts, not
+  actual native-client reconciliation. The real authenticated expiry/allowance
+  adapter remains unimplemented.
   Freshness rejects future observations (including
   clock rollback) and TTL values overflowing Go's duration representation.
 - A non-null entitlement is not authenticated entitlement or settlement evidence.

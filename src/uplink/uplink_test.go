@@ -157,6 +157,13 @@ func newTestPolicy(t *testing.T, src EvidenceSource, now time.Time) *Policy {
 		ExpectedBootID:           "boot-a",
 		ExpectedConfigGeneration: 7,
 		RequireEntitlement:       true,
+		CheckEntitlement: func(_ context.Context, e Envelope, _ time.Time) error {
+			// Synthetic authority for unit fixtures only; never used in production.
+			if e.Entitlement == nil || e.Entitlement.Package != "1GB/1d" {
+				return errors.New("unknown test entitlement")
+			}
+			return nil
+		},
 	})
 	if err != nil {
 		t.Fatalf("NewPolicy: %v", err)

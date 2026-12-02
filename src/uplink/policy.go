@@ -52,6 +52,10 @@ type Policy struct {
 	// recorded. On by default for a reseller; a zero-float first-token sale
 	// sets it false for the bootstrap window only, explicitly.
 	RequireEntitlement bool
+	// CheckEntitlement is an implementation-local authoritative adapter. It must
+	// validate identity, freshness, expiry and remaining allowance, not merely
+	// trust the JSON object. Nil or any error denies a sale requiring entitlement.
+	CheckEntitlement func(context.Context, Envelope, time.Time) error
 }
 
 // NewPolicy validates the seams. A policy without a source cannot decide, and a
@@ -107,6 +111,14 @@ func (p *Policy) AllowSale(ctx context.Context) Decision {
 	}
 	if p.RequireEntitlement && env.Entitlement == nil {
 		return Decision{Sell: false, State: derived, Reason: "no upstream entitlement recorded"}
+	}
+	if p.RequireEntitlement {
+		if p.CheckEntitlement == nil {
+			return Decision{State: StateUnknown, Reason: "no entitlement validator configured"}
+		}
+		if err := p.CheckEntitlement(ctx, env, p.Now()); err != nil {
+			return Decision{State: StateUnknown, Reason: "entitlement validation failed: " + err.Error()}
+		}
 	}
 	switch derived {
 	case StateUp:
