@@ -25,6 +25,10 @@
   **Not verified:** nothing has run against a real exit, mint or mesh. Package
   ids and keys are checked against the tool's own shapes; token unit and face
   value are not, the mint is not consulted, bootstrap and its one-credit rule are
-  not implemented, and no hardware test exists. See
+  not implemented, and no hardware test exists. `docs/FIPS-PHONE-EXIT-SCOPE.md`
+  records why a phone exit is an open feasibility question — the shipped
+  `fips2go` exit node is a Docker container using `ipip6` tunnels and `ip_forward`,
+  privileges a normal phone app does not have — and scopes one peer, one
+  destination, measured from the peer, with no money. See
   `docs/FIPS-MINT-INVENTORY.md` for what each implementation accepts by default.
   ([#1286](https://github.com/OpenTollGate/tollgate-module-basic-go/pull/1286))
