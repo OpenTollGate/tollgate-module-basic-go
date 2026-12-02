@@ -63,7 +63,17 @@ users of the machine.
   forwarding, access granted only on a settlement verdict, exactly one credit.
   What does NOT exist: a real `SettlementSource`. No mint is queried anywhere, so
   the settlement verdict can only come from a test stub today. The credit ledger
-  is in-memory only; nothing persists a credit across a restart.
+  is `MemoryLedger` (in-memory) or `FileCreditLedger` (durable, one fsynced record per
+  token identity, atomic). The file ledger is what makes "one downstream credit" a claim
+  about the LEDGER rather than about one process lifetime: a crash after the mint settled
+  but before the customer was credited now has a record, and a replay across a restart is
+  refused. `TestBootstrapCreditsOnceAcrossTwoRunsWithAFileLedger` runs the whole bootstrap
+  twice over one directory and requires exactly one credit.
+
+  Honest limit: the durable write uses `os.Link`, which fails when the target exists, as a
+  second line of defence behind the `os.Stat` check. That second line is NOT covered by a
+  test — a unit test cannot interleave two processes past the Stat, so a mutation replacing
+  Link with Rename stays green. It is there because a real process race would be silent.
 - Any Rust adapter, and any change to the native client.
 - Reserve policy, pre-funding alarms, mint overlap inventory.
 - The physical bench matrix in `physical-router-test-automation`.
