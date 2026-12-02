@@ -68,10 +68,23 @@ on how many bad samples in a row close a shop.
 
 ## What is not implemented
 
-- **No transport is wired.** `RelayPublisher` is an interface; nothing in this
-  repository implements it against a relay pool for advertisements, exactly as
-  nothing publishes the merchant's kind-10021 today — it is created, signed and
-  logged. `StaticAdvertiser` remains for wiring tests and reaches no relay.
+- `PoolPublisher` is a real publisher over `nostr.SimplePool`, and it counts a relay
+  only when that relay **said OK**. The drain is the point: this repository already
+  learned that ignoring `PublishMany`'s results turns total failure into an
+  "announced N/N" success log (`cmd/tollgate-cvm/announce.go`, the #971 E2E). A
+  mutation that counts attempts instead of acceptances fails the test.
+- `PoolLister` reads back which relays serve an event id, because a kind-5 deletion is
+  a request and relays honour them inconsistently.
+
+## What is not implemented
+
+- **The advertiser is not constructed anywhere in production.** `PoolPublisher`
+  exists and is tested against a witness relay, but nothing builds a
+  `RelayAdvertiser` from `merchant.CreateAdvertisement` and a relay list, so the
+  merchant's kind-10021 is still created, signed and logged only. `StaticAdvertiser`
+  remains for wiring tests.
+- **Whether a real relay actually honours the deletion is not tested.** The witness
+  relay records the deletion; it does not implement NIP-09 removal semantics.
 - **No handler.** Nothing in the repository calls `AcceptToken()` before taking a
   token, so this gate refuses purchases that are never attempted.
 - `Loop` re-asks the policy on a ticker; it does not itself own freshness, and
