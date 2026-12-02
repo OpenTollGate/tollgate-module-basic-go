@@ -79,9 +79,21 @@ Custom stores must preserve these create-only and terminal-read semantics.
 creates from replacing an existing record. The intent file and containing
 directory are fsynced; deployments must durably provision the journal directory
 and its parents beforehand (automatic directory creation does not fsync parents).
-Concurrent Recover/Close operations across processes are not serialized, and
-this is not an exactly-once invocation guarantee. Use a single recovery owner.
-Tests model restart with fresh store instances, not power-loss fault injection.
+`FileIntentStore` serializes Execute, Recover and Close per intent across
+processes using advisory OS locks on persistent `.lock` sidecars. Ownership spans
+record read/publication, invocation and terminal write; waiters reread the record
+and refuse a terminal intent without invoking. Lock waits honor context cancellation.
+Different intent keys proceed independently. Process death releases ownership,
+leaving an uncertain intent pending; a later explicit Recover still requires the
+committed bytes. This is **not exactly-once invocation** after a crash or an
+undecided result. Never delete/rotate sidecar files while the journal is in use:
+replacing the lock inode can split ownership. All writers must cooperate, and the
+filesystem must implement reliable flock semantics (local Linux tested). Linux,
+macOS and BSD implementations are supplied; other platforms fail closed.
+Custom stores can implement `IntentOwner`; stores without it retain a single-owner
+contract and do not gain cross-process safety. Real subprocess tests cover competing
+recoveries, cancellation, independent keys, Close contention and killed owners;
+these are not power-loss fault injection.
 Neither this seam nor separately supplied proof Ys cryptographically binds token
 bytes to a receipt. The receipt adapter remains absent and credit remains gated.
 

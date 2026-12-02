@@ -48,6 +48,12 @@ func (p Purchase) Execute(ctx context.Context, intent Intent) (Result, error) {
 	if err != nil {
 		return Result{Outcome: OutcomeUnknown}, err
 	}
+	store, release, err := ownIntent(ctx, p.Store, intent.TokenID)
+	if err != nil {
+		return Result{Outcome: OutcomeUnknown}, err
+	}
+	defer release()
+	p.Store = store
 	intent.TokenSHA256 = fmt.Sprintf("%x", sha256.Sum256([]byte(token)))
 	if err := p.Store.Put(ctx, intent); err != nil {
 		return Result{Outcome: OutcomeUnknown}, fmt.Errorf("fipspurchase: refusing to invoke without a durable intent: %w", err)
@@ -105,6 +111,12 @@ func (p Purchase) Recover(ctx context.Context, tokenID string) (Result, error) {
 	if p.Store == nil || p.Runner == nil {
 		return Result{}, fmt.Errorf("fipspurchase: recovery needs a store and a runner")
 	}
+	store, release, err := ownIntent(ctx, p.Store, tokenID)
+	if err != nil {
+		return Result{Outcome: OutcomeUnknown}, err
+	}
+	defer release()
+	p.Store = store
 	intent, err := p.Store.Get(ctx, tokenID)
 	if errors.Is(err, ErrNoIntent) {
 		return Result{}, fmt.Errorf("%w: token %q", ErrNoIntent, tokenID)

@@ -103,6 +103,15 @@ func (s FileIntentStore) Get(_ context.Context, tokenID string) (Intent, error) 
 // Close records the terminal action for an intent. It refuses an in-flight
 // action: only complete or abort end an intent.
 func (s FileIntentStore) Close(ctx context.Context, tokenID string, action Action) error {
+	store, release, err := s.Own(ctx, tokenID)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return store.Close(ctx, tokenID, action)
+}
+
+func (s FileIntentStore) closeOwned(ctx context.Context, tokenID string, action Action) error {
 	if action != ActionComplete && action != ActionAbort {
 		return fmt.Errorf("fipspurchase: %q is not a terminal action", action)
 	}
