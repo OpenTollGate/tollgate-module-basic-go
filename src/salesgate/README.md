@@ -55,10 +55,23 @@ on how many bad samples in a row close a shop.
 - `StaticAdvertiser` records the listing state instead of publishing it. It reaches
   no relay.
 
+- `RelayAdvertiser` publishes the offer and **withdraws it with a NIP-09 kind-5
+  deletion** naming the published event. Stopping to publish is not withdrawal: a
+  listing already on a relay stays readable until something deletes or replaces it,
+  so a seller that only stops publishing keeps being found while it is closed.
+  - A publish counts as listed only if **at least one relay accepted** it; otherwise
+    no id is recorded, and a later withdrawal will not fabricate a deletion for an
+    event nobody holds.
+  - A **refused deletion keeps the listing id**, so a retry is possible. Reporting a
+    withdrawn-looking seller that is still findable is the exact state this seam
+    exists to avoid.
+
 ## What is not implemented
 
-- **No relay.** `StaticAdvertiser` is not a kind-30078 publisher; no advert actually
-  reaches anyone, so a real customer cannot find the router.
+- **No transport is wired.** `RelayPublisher` is an interface; nothing in this
+  repository implements it against a relay pool for advertisements, exactly as
+  nothing publishes the merchant's kind-10021 today — it is created, signed and
+  logged. `StaticAdvertiser` remains for wiring tests and reaches no relay.
 - **No handler.** Nothing in the repository calls `AcceptToken()` before taking a
   token, so this gate refuses purchases that are never attempted.
 - `Loop` re-asks the policy on a ticker; it does not itself own freshness, and
