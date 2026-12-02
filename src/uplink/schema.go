@@ -209,6 +209,11 @@ type Verdict struct {
 // evidence is never consulted: a provider saying "I am fine" cannot turn an
 // unknown path into a sale.
 func Decide(s Snapshot, required Required, now time.Time) Verdict {
+	// In-process adapters may construct snapshots without calling Parse.
+	// Enforce the version at the decision boundary as well.
+	if s.SchemaVersion != SchemaVersion {
+		return Verdict{Reason: "unsupported-schema", Explanation: "snapshot schema is unsupported"}
+	}
 	if len(required) == 0 {
 		// No policy configured is not a licence to sell.
 		return Verdict{Reason: "no-required-probes", Explanation: "no required probes configured; refusing to sell"}
