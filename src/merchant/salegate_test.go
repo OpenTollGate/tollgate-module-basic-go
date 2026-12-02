@@ -30,17 +30,18 @@ func withGate(t *testing.T, g SaleGate) {
 	})
 }
 
-// A merchant with no gate installed must not sell. A failed install that leaves the
-// shop open takes money for nothing; a failed install that closes it is recoverable.
-func TestMerchantRefusesSalesWithNoGateInstalled(t *testing.T) {
+// With enforcement off — the default — a merchant with no gate installed sells exactly
+// as it did before this feature existed. Failing closed here would turn "feature not
+// enabled" into "shop closed", which is an outage, not a safety property.
+func TestMerchantSellsNormallyWhenNoGateIsEnforced(t *testing.T) {
 	withGate(t, nil)
 
 	allowed, reason := saleAllowed()
-	if allowed {
-		t.Fatal("the merchant sold with no gate installed")
+	if !allowed {
+		t.Fatalf("a router with enforcement off refused sales: %q", reason)
 	}
-	if reason == "" {
-		t.Fatal("a refusal carried no reason")
+	if reason != "" {
+		t.Fatalf("an allowing answer carried a reason: %q", reason)
 	}
 }
 
@@ -80,6 +81,7 @@ func TestInstallRefusesNilAndDuplicate(t *testing.T) {
 	if err := InstallSaleGate(fixedGate{}); err != nil {
 		t.Fatalf("first install: %v", err)
 	}
+
 	if err := InstallSaleGate(fixedGate{}); err == nil {
 		t.Fatal("installed a second gate")
 	}

@@ -691,6 +691,16 @@ func bootSequence(addr string, construct merchantConstructor) error {
 	}
 	installMerchant(merchantInstance)
 
+	// The sale gate is installed AFTER the merchant exists (it needs the merchant's
+	// advertisement and signing key) and BEFORE the API is marked ready. When
+	// `sale_gate_enforce` is on and the gate cannot be built, this is fatal: a router
+	// that would sell without being able to measure its own customer path must not
+	// reach the serving state. When the flag is off, nothing is installed and the
+	// merchant behaves exactly as it did before this feature existed.
+	if err := installSaleGateFromConfig(merchantInstance); err != nil {
+		return fmt.Errorf("install sale gate: %w", err)
+	}
+
 	initUpstreamDetector()
 
 	apiStartup.markReady()

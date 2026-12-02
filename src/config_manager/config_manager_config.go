@@ -95,6 +95,26 @@ type Config struct {
 	// keeps the legacy mapping rather than fighting over a port. See
 	// docs/architecture/default-ui-and-entry-port-decision.md (D1-D4).
 	EntryUI string `json:"entry_ui"`
+	// SaleGateEnforce turns the uplink-evidence sale gate on for this router. It
+	// is OFF by default and that default is deliberate: a router carrying this
+	// code but no evidence producer would otherwise refuse every sale, turning a
+	// missing file into an outage. With the flag off, `merchant.PurchaseSession`
+	// is gated by nothing and behaves exactly as before; with it on, a merchant
+	// whose gate never installed refuses sales rather than serving them.
+	//
+	// The flag does not weaken the gate: once set, the gate fails closed on every
+	// unknown, stale or unreported condition. It only decides whether this
+	// deployment has an evidence producer to be gated by.
+	SaleGateEnforce bool `json:"sale_gate_enforce"`
+	// SaleGateRelays lists the relays the offer is published to, comma-separated.
+	// Empty means "no relays configured", and the gate refuses to install rather
+	// than pretending to advertise: a seller that cannot be found is not selling,
+	// and silently reporting otherwise would hide the misconfiguration.
+	SaleGateRelays string `json:"sale_gate_relays,omitempty"`
+	// UplinkEvidencePath is where the native client (or another producer) writes
+	// the UPLINK-01 envelope this router reads. Empty means the default path. It is
+	// only read when SaleGateEnforce is on.
+	UplinkEvidencePath string `json:"uplink_evidence_path,omitempty"`
 }
 
 type UpstreamWifiConfig struct {

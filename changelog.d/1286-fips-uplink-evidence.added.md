@@ -29,7 +29,16 @@
   the gate before it decodes a token, and a merchant with **no gate installed refuses
   every sale** — an enforcement bug that only closes the shop is recoverable, one
   that leaves it open takes money for nothing. A mutation that removes that call site
-  turns the test red. `docs/FIPS-PHONE-EXIT-SCOPE.md`
+  turns the test red.
+
+  The gate is **off by default** (`sale_gate_enforce`). That default is the whole
+  reason this can ship: a router carrying this code with no evidence producer would
+  otherwise refuse every sale, turning a missing file into an outage. When the flag is
+  on, a gate that cannot be built is a **fatal boot error** — a router that would sell
+  without being able to measure its own customer path must not reach the serving state.
+  `sale_gate_relays` and `uplink_evidence_path` are its deployment inputs; the signing
+  key is the merchant's existing identity, because a kind-5 deletion must be signed by
+  the key that signed the offer. `docs/FIPS-PHONE-EXIT-SCOPE.md`
   records why a phone exit is an open feasibility question — the shipped
   `fips2go` exit node is a Docker container using `ipip6` tunnels and `ip_forward`,
   privileges a normal phone app does not have — and scopes one peer, one

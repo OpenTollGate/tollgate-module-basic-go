@@ -86,16 +86,19 @@ on how many bad samples in a row close a shop.
 
 ## What is not implemented
 
-- **`Build` has no caller.** No startup path constructs it, so the merchant's
-  kind-10021 is still created, signed and logged only. `PoolPublisher`
-  exists and is tested against a witness relay, but nothing builds a
-  `RelayAdvertiser` from `merchant.CreateAdvertisement` and a relay list, so the
-  merchant's kind-10021 is still created, signed and logged only. `StaticAdvertiser`
-  remains for wiring tests.
+- **The chain is installed at boot, but off by default.** `src/salegate_start.go`
+  wires `Build`, the merchant's advertisement and its signing identity, and
+  `merchant.InstallSaleGate`. It does nothing unless `sale_gate_enforce` is on; when
+  that flag is on, an unbuildable gate aborts the boot instead of serving ungated.
+  A mutation that swallows that error fails the test.
+- **No loop drives `Gate.Evaluate`.** The merchant asks the gate on every purchase, so
+  the answer is current at the moment of the sale; nothing closes the shop during a
+  quiet period, because there is nothing to close — no sale is in flight.
+- **No settlement authority.** `startSaleGate` installs an entitlement check that
+  denies every entitled sale, because no real adapter exists. With the flag on, a
+  router therefore refuses every purchase: honest, and not yet useful.
 - **Whether a real relay actually honours the deletion is not tested.** The witness
   relay records the deletion; it does not implement NIP-09 removal semantics.
-- **No handler.** Nothing in the repository calls `AcceptToken()` before taking a
-  token, so this gate refuses purchases that are never attempted.
 - `Loop` re-asks the policy on a ticker; it does not itself own freshness, and
   nothing here proves the process is running at all.
 - No notice text, no customer-facing copy, no delivery channel.

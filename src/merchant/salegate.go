@@ -66,18 +66,33 @@ func UninstallSaleGate() {
 
 // saleAllowed reports whether the merchant may take a customer's money.
 //
-// The zero case — no gate installed — is a REFUSAL. A router that failed to install
-// its gate must not sell: an enforcement bug that only closes the shop is
-// recoverable, one that leaves it open takes money for nothing.
+// NO GATE INSTALLED MEANS ALLOW. That looks backwards next to every other fail-closed
+// decision in this package, and it is deliberate: `sale_gate_enforce` is off by default,
+// and a router that simply does not run this feature must keep selling exactly as it
+// did before. Failing closed here would turn "feature not enabled" into "shop closed".
+//
+// The fail-closed property is therefore enforced at STARTUP instead: when enforcement
+// IS enabled, a gate that cannot be built is a fatal boot error (see startSaleGate), so
+// a router never reaches the serving state with enforcement on and no gate installed.
+// The check below is only reachable if that invariant is broken, and it is written to
+// refuse in that case rather than guess.
 func saleAllowed() (bool, string) {
 	gateMu.RLock()
-	g := installed
+	g, enforced := installed, gateSet
 	gateMu.RUnlock()
+	if !enforced {
+		return true, ""
+	}
 	if g == nil {
-		return false, "this router has no sale gate installed: it is not selling"
+		return false, "this router's sale gate is missing: it is not selling"
 	}
 	if reason := g.RefusalReason(); reason != "" {
 		return false, reason
 	}
 	return true, ""
 }
+
+// SaleAllowedForTest exposes the gate's answer to the root package's tests. It is a
+// deliberate, named test seam: the alternative is a test that asserts on logs, and a
+// gate whose answer can only be observed indirectly is a gate nobody can verify.
+func SaleAllowedForTest() (bool, string) { return saleAllowed() }
