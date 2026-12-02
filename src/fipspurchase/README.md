@@ -70,3 +70,24 @@ users of the machine.
 
 Tests exercise this package's decisions. They are not evidence that a purchase
 works.
+
+## Settlement is now asked of the mint, not assumed
+
+`MintSettlement` + `VerifySpent` implement NUT-07 against the token's own mint: a fips
+exit redeems the customer's token, so each proof turns SPENT, and the router can verify
+the money moved without trusting the exit. No wallet and no authentication are involved.
+
+The answer is only evidence about the Y values that were **asked about**. Four shapes
+are rejected, three of them because this repository has already paid for them (#834):
+
+- an answer about a Y nobody asked about (padding a reply with foreign states);
+- the same Y answered twice;
+- a missing Y (a short reply is not "everything else is fine");
+- `PENDING` — undecided is not permission.
+
+Anything but "every asked-for proof is SPENT" leaves the customer uncredited.
+
+**Still not covered:** the Y values are derived by the caller (secp256k1 hash-to-curve
+is not done in this package, to keep the cgo-free build intact), and nothing proves
+those values belong to the token the exit was handed. This verifies that money moved,
+not that the exit redeemed *that* token.

@@ -52,6 +52,12 @@ type BootstrapRequest struct {
 	TokenMint string
 	// RouterMints are the mints this router accepts.
 	RouterMints []string
+	// TokenYs are the proofs of the customer's token, hashed to curve points by the
+	// caller. Settlement is asked at the mint about these values (NUT-07): a fips exit
+	// redeems the token, which turns them SPENT, so the router can verify the money
+	// moved without trusting the exit. Empty means the caller did not derive them, and
+	// settlement cannot be established — the bootstrap refuses rather than assumes.
+	TokenYs []string
 	// Intent is the durable record written before the exit is asked for anything.
 	Intent Intent
 }
@@ -76,8 +82,13 @@ type CreditLedger interface {
 
 // SettlementSource reports whether the exit actually settled a token. This is the
 // authority check: a status line is not settlement.
+//
+// Its argument is the whole request, not the Intent: settlement needs the token's mint
+// and the proof values derived from that token, and an Intent deliberately stores
+// neither (it carries a token IDENTITY, never token material). Passing the request
+// keeps that invariant.
 type SettlementSource interface {
-	Settled(ctx context.Context, exitNpub string, intent Intent, result Result) (bool, error)
+	Settled(ctx context.Context, exitNpub string, req BootstrapRequest, result Result) (bool, error)
 }
 
 // Bootstrapper performs the zero-float bootstrap. Every collaborator is an
@@ -134,7 +145,7 @@ func (b Bootstrapper) Run(ctx context.Context, req BootstrapRequest, credit Cred
 		return Credit{}, fmt.Errorf("%w: %s", ErrNotSettled, res.Said)
 	}
 	// 4. Settlement before access. The exit answering 200 is not settlement.
-	settled, err := b.Settlement.Settled(ctx, req.ExitNpub, req.Intent, res)
+	settled, err := b.Settlement.Settled(ctx, req.ExitNpub, req, res)
 	if err != nil {
 		return Credit{}, fmt.Errorf("fipspurchase: settlement check failed: %w", err)
 	}

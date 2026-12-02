@@ -15,7 +15,7 @@ type stubSettlement struct {
 	calls   int
 }
 
-func (s *stubSettlement) Settled(context.Context, string, Intent, Result) (bool, error) {
+func (s *stubSettlement) Settled(context.Context, string, BootstrapRequest, Result) (bool, error) {
 	s.calls++
 	return s.settled, s.err
 }
