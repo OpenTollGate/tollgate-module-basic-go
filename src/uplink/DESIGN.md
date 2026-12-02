@@ -110,7 +110,8 @@ journal (tested).
 ## How to change this later
 
 - **Add a probe**: emit an `Evidence` with a new `Name`, add that name to the
-  policy's `Required`. No schema change.
+  policy's `Required`. No schema change. Set `ExpectBody` and
+  `RequireBound` for any probe that decides a sale.
 - **Add a field**: additive JSON is readable by older readers
   (`TestParseRejectsNewerMajorAndKeepsAdditive`). A breaking change bumps
   `SchemaVersion`, and old readers refuse it rather than misread it.

@@ -1,6 +1,7 @@
 package uplink
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -21,6 +22,16 @@ type ProbeConfig struct {
 	// ExpectBytes is the minimum payload that must arrive. A probe that
 	// returns a short body is a failure, not a success.
 	ExpectBytes int64
+	// ExpectBody, when set, must appear in the first bytes of the response.
+	// Size alone does not prove the request reached the intended origin: a
+	// captive portal or an intercepting proxy can answer 200 with a large
+	// body. Empty means no content check, which is only safe for a probe
+	// whose origin cannot be substituted.
+	ExpectBody string
+	// RequireBound makes Dial mandatory. With no dialer the probe is
+	// unknown rather than measured on the default route, because the default
+	// route is not the path being sold.
+	RequireBound bool
 	// Timeout bounds the entire probe. Zero means the default.
 	Timeout time.Duration
 	// Dial, when set, selects the path (for example a bound interface or a
@@ -57,6 +68,11 @@ func (c ProbeConfig) run(ctx context.Context) Evidence {
 	if strings.TrimSpace(c.ProbeURL) == "" {
 		e.Outcome = OutcomeUnknown
 		e.Detail = "no probe URL configured"
+		return e
+	}
+	if c.RequireBound && c.Dial == nil {
+		e.Outcome = OutcomeUnknown
+		e.Detail = "probe unbound: path binding is required and no dialer is set"
 		return e
 	}
 
@@ -111,7 +127,8 @@ func (c ProbeConfig) run(ctx context.Context) Evidence {
 		limit = 1
 	}
 	limit += 4096 // allow the server's own padding without unbounded reads
-	n, err := io.Copy(io.Discard, io.LimitReader(resp.Body, limit))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit))
+	n := int64(len(body))
 	e.Bytes = n
 	e.LatencyMS = int(now().Sub(start) / time.Millisecond)
 	if err != nil && !errors.Is(err, io.EOF) {
@@ -123,6 +140,13 @@ func (c ProbeConfig) run(ctx context.Context) Evidence {
 		// The classic failure: something answered, little crossed.
 		e.Outcome = OutcomeDegraded
 		e.Detail = fmt.Sprintf("short body: %d of %d bytes", n, c.ExpectBytes)
+		return e
+	}
+	if c.ExpectBody != "" && !bytes.Contains(body, []byte(c.ExpectBody)) {
+		// A substitute origin answered. Size proves bytes crossed something,
+		// not that they crossed the path we sell.
+		e.Outcome = OutcomeDegraded
+		e.Detail = "response did not carry the expected marker"
 		return e
 	}
 	e.Outcome = OutcomeCarrying
