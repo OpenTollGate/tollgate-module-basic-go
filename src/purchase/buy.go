@@ -118,6 +118,10 @@ func Buy(ctx context.Context, j Journal, in Intent, token []byte, cmd Command, r
 	if now == nil {
 		now = time.Now
 	}
+	digest := DigestOf(token)
+	if len(token) == 0 || in.TokenDigest != digest || in.ID != digest[:16] {
+		return Result{}, fmt.Errorf("purchase: intent does not match token identity")
+	}
 	exists, settled, err := j.Check(token)
 	if err != nil {
 		return Result{Intent: in}, err
