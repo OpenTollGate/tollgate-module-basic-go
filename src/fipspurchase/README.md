@@ -58,8 +58,12 @@ users of the machine.
   shared mint compared with canonicalised URLs. It does not yet check the token's
   unit, its face value against the price, or the mint's fee; it does not consult
   the mint at all.
-- Whole-token bootstrap forwarding, its one-credit rule, and the mint-side
-  settlement check.
+- The bootstrap's RULES exist and are tested (`Bootstrapper`): replay refused
+  before any invocation, offer and token-mint compatibility checked before
+  forwarding, access granted only on a settlement verdict, exactly one credit.
+  What does NOT exist: a real `SettlementSource`. No mint is queried anywhere, so
+  the settlement verdict can only come from a test stub today. The credit ledger
+  is in-memory only; nothing persists a credit across a restart.
 - Any Rust adapter, and any change to the native client.
 - Reserve policy, pre-funding alarms, mint overlap inventory.
 - The physical bench matrix in `physical-router-test-automation`.
