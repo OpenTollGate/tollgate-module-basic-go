@@ -15,6 +15,7 @@
 package purchase
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -22,6 +23,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"time"
 )
 
@@ -71,14 +73,119 @@ type Intent struct {
 	SettledAt *time.Time `json:"settled_at,omitempty"`
 }
 
-// DigestOf returns the stable identity of a token: the SHA-256 of its bytes.
+// DigestOf returns the stable identity of a token.
 //
-// Identity, not content, is what must be durable. Two different encodings of
-// the same token would hash differently, which is why the caller must pass the
-// exact bytes it will hand to the tool.
+// It must not be a hash of the raw bytes. A Cashu token is JSON, and JSON key
+// order, whitespace and the order of a `proofs` array are not semantic: the
+// same money can arrive re-serialised by a different wallet and would then
+// look like a different token, defeating the double-spend guard. Instead the
+// document is canonicalised — keys sorted, whitespace removed, proofs sorted
+// by a stable key — and the hash is taken over that.
+//
+// A body that is not JSON is hashed as-is, which is still stable. Two
+// different non-JSON bodies do not collide, so the guard degrades to
+// byte identity rather than to nothing.
 func DigestOf(token []byte) string {
-	sum := sha256.Sum256(token)
+	sum := sha256.Sum256(canonicalBytes(token))
 	return hex.EncodeToString(sum[:])
+}
+
+// canonicalBytes returns a deterministic encoding of a JSON token, or the
+// input unchanged when it is not JSON.
+func canonicalBytes(token []byte) []byte {
+	trimmed := bytes.TrimSpace(token)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return token
+	}
+	var doc map[string]json.RawMessage
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec.UseNumber()
+	if err := dec.Decode(&doc); err != nil {
+		return token
+	}
+	// A trailing second document means this is not one token.
+	if dec.More() {
+		return token
+	}
+	for k, v := range doc {
+		if k == "proofs" {
+			doc[k] = canonicalProofs(v)
+			continue
+		}
+		doc[k] = canonicalValue(v)
+	}
+	out, err := json.Marshal(doc)
+	if err != nil {
+		return token
+	}
+	return out
+}
+
+// canonicalProofs sorts a proofs array so proof order cannot change identity.
+//
+// Each proof is canonicalised first, then the list is sorted by the canonical
+// bytes of the proof. Sorting after canonicalisation means the sort key is
+// itself stable across encoders.
+func canonicalProofs(raw json.RawMessage) json.RawMessage {
+	var proofs []json.RawMessage
+	if err := json.Unmarshal(raw, &proofs); err != nil {
+		return canonicalValue(raw)
+	}
+	canon := make([][]byte, len(proofs))
+	for i, p := range proofs {
+		canon[i] = canonicalObject(p)
+	}
+	sort.Slice(canon, func(i, j int) bool { return bytes.Compare(canon[i], canon[j]) < 0 })
+	var buf bytes.Buffer
+	buf.WriteByte('[')
+	for i, p := range canon {
+		if i > 0 {
+			buf.WriteByte(',')
+		}
+		buf.Write(p)
+	}
+	buf.WriteByte(']')
+	return json.RawMessage(buf.Bytes())
+}
+
+// canonicalValue re-encodes a nested JSON value with sorted keys, so that a
+// nested object cannot change identity by key order. Go's encoder already
+// sorts map keys, which is what makes this deterministic.
+func canonicalValue(raw json.RawMessage) json.RawMessage {
+	var v any
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(&v); err != nil {
+		return raw
+	}
+	out, err := json.Marshal(v)
+	if err != nil {
+		return raw
+	}
+	return json.RawMessage(out)
+}
+
+// canonicalObject canonicalises one object, returning raw bytes unchanged when
+// it is not an object.
+func canonicalObject(raw json.RawMessage) []byte {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return trimmed
+	}
+	var m map[string]json.RawMessage
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec.UseNumber()
+	if err := dec.Decode(&m); err != nil {
+		return trimmed
+	}
+	for k, v := range m {
+		m[k] = canonicalValue(v)
+	}
+	out, err := json.Marshal(m)
+	if err != nil {
+		return trimmed
+	}
+	return out
 }
 
 // NewIntent builds a reserved intent for a token and the terms it was quoted.
