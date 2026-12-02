@@ -38,13 +38,13 @@ var fipsExitDefaults = Set{
 
 func TestNormalise(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
-		{"https://mint.coinos.io", "mint.coinos.io"},
-		{"https://MINT.Coinos.IO", "mint.coinos.io"},
-		{"https://mint.coinos.io/", "mint.coinos.io"},
-		{"https://mint.coinos.io:443", "mint.coinos.io"},
-		{"https://mint.minibits.cash/Bitcoin", "mint.minibits.cash/Bitcoin"},
-		{"https://mint.minibits.cash/Bitcoin/", "mint.minibits.cash/Bitcoin"},
-		{"  https://mint.coinos.io  ", "mint.coinos.io"},
+		{"https://mint.coinos.io", "https://mint.coinos.io"},
+		{"https://MINT.Coinos.IO", "https://mint.coinos.io"},
+		{"https://mint.coinos.io/", "https://mint.coinos.io"},
+		{"https://mint.coinos.io:443", "https://mint.coinos.io"},
+		{"https://mint.minibits.cash/Bitcoin", "https://mint.minibits.cash/Bitcoin"},
+		{"https://mint.minibits.cash/Bitcoin/", "https://mint.minibits.cash/Bitcoin"},
+		{"  https://mint.coinos.io  ", "https://mint.coinos.io"},
 		// Not a mint transport: must not normalise into one.
 		{"ftp://mint.coinos.io", ""},
 		{"mint.coinos.io", ""},
@@ -65,7 +65,7 @@ func TestCompareFindsOverlapDespiteSpelling(t *testing.T) {
 	if !o.Comparable {
 		t.Fatal("two default-shipping sets reported as not comparable")
 	}
-	if o.Count() != 1 || o.Shared[0] != "mint.coinos.io" {
+	if o.Count() != 1 || o.Shared[0] != "https://mint.coinos.io" {
 		t.Fatalf("overlap = %v", o.Shared)
 	}
 	if len(o.OnlyA) != 1 || len(o.OnlyB) != 1 {

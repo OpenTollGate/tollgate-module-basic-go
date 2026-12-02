@@ -1,7 +1,9 @@
 package mintoverlap
 
 import (
+	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -13,33 +15,35 @@ import (
 // agree, which is the exact mistake this package exists to prevent. Trailing
 // slashes and the default port are dropped and the host is lowercased.
 func Normalise(raw string) string {
-	s := strings.TrimSpace(raw)
-	if s == "" {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
 		return ""
 	}
-	// Only https and http are mint transports; anything else is not a mint
-	// and must not silently normalise into one.
-	lower := strings.ToLower(s)
-	switch {
-	case strings.HasPrefix(lower, "https://"):
-		s = s[len("https://"):]
-	case strings.HasPrefix(lower, "http://"):
-		s = s[len("http://"):]
-	default:
+	u.Scheme = strings.ToLower(u.Scheme)
+	if u.Scheme != "https" && u.Scheme != "http" {
 		return ""
 	}
-	// Split host from any path, which is semantic (some mints live under one).
-	host, path, _ := strings.Cut(s, "/")
-	host = strings.ToLower(host)
-	host = strings.TrimSuffix(host, ":443")
-	path = strings.TrimSuffix(path, "/")
+	host := strings.ToLower(u.Hostname())
 	if host == "" {
 		return ""
 	}
-	if path == "" {
-		return host
+	port := u.Port()
+	if port != "" {
+		n, err := strconv.Atoi(port)
+		if err != nil || n < 1 || n > 65535 {
+			return ""
+		}
 	}
-	return host + "/" + path
+	if (u.Scheme == "https" && port == "443") || (u.Scheme == "http" && port == "80") {
+		port = ""
+	}
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	if port != "" {
+		host += ":" + port
+	}
+	return u.Scheme + "://" + host + strings.TrimSuffix(u.EscapedPath(), "/")
 }
 
 // Set is one implementation's default mints, with the acceptance rule it
