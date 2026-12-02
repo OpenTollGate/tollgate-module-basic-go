@@ -40,6 +40,9 @@ type Clock func() time.Time
 type Policy struct {
 	Source EvidenceSource
 	Now    Clock
+	// ExpectedPathID is seller-selected, never inferred from incoming evidence.
+	// An empty selection denies sales. Matching labels alone do not prove routing.
+	ExpectedPathID string
 	// ExpectedBootID and ExpectedConfigGeneration identify the producer the
 	// seller trusts. Evidence from any other process lifetime is ignored: a
 	// restarted producer inherits nothing.
@@ -74,6 +77,9 @@ func (p *Policy) AllowSale(ctx context.Context) Decision {
 	}
 	if err := env.Validate(); err != nil {
 		return Decision{Sell: false, State: StateUnknown, Reason: "unusable evidence: " + err.Error()}
+	}
+	if p.ExpectedPathID == "" || env.PathID != p.ExpectedPathID {
+		return Decision{Sell: false, State: StateUnknown, Reason: "evidence does not match selected customer path"}
 	}
 	if !env.SameIdentity(p.ExpectedBootID, p.ExpectedConfigGeneration) {
 		// A stale boot id or an older config generation means the evidence was

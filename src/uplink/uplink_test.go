@@ -151,6 +151,7 @@ func (s stubSource) Latest(context.Context) (Envelope, error) { return s.env, s.
 func newTestPolicy(t *testing.T, src EvidenceSource, now time.Time) *Policy {
 	t.Helper()
 	p, err := NewPolicy(Policy{
+		ExpectedPathID:           "br-lan",
 		Source:                   src,
 		Now:                      func() time.Time { return now },
 		ExpectedBootID:           "boot-a",
@@ -283,6 +284,7 @@ func TestPolicyRefusesEveryUnprovenCondition(t *testing.T) {
 func TestPolicyBootstrapWindowStillRequiresCarryingPath(t *testing.T) {
 	now := time.Now()
 	p, err := NewPolicy(Policy{
+		ExpectedPathID:           "br-lan",
 		Source:                   stubSource{env: baseEnvelope(now)},
 		Now:                      func() time.Time { return now },
 		ExpectedBootID:           "boot-a",
@@ -300,7 +302,8 @@ func TestPolicyBootstrapWindowStillRequiresCarryingPath(t *testing.T) {
 	broken.CustomerPath = CustomerPath{Attempts: 1}
 	broken.DeliveryState = StateDown
 	p2, _ := NewPolicy(Policy{
-		Source: stubSource{env: broken}, Now: func() time.Time { return now },
+		ExpectedPathID: "br-lan",
+		Source:         stubSource{env: broken}, Now: func() time.Time { return now },
 		ExpectedBootID: "boot-a", ExpectedConfigGeneration: 7,
 		RequireEntitlement: false,
 	})
@@ -310,7 +313,8 @@ func TestPolicyBootstrapWindowStillRequiresCarryingPath(t *testing.T) {
 }
 
 func TestNewPolicyRejectsNilSource(t *testing.T) {
-	if _, err := NewPolicy(Policy{}); !errors.Is(err, ErrNilSource) {
+	if _, err := NewPolicy(Policy{
+		ExpectedPathID: "br-lan"}); !errors.Is(err, ErrNilSource) {
 		t.Fatalf("err = %v want ErrNilSource", err)
 	}
 }
