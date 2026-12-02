@@ -122,6 +122,15 @@ func (e Envelope) Freshness(now time.Time) Freshness {
 	if err != nil {
 		return Freshness{State: StateStale, Reason: "observed_at unparseable"}
 	}
+	// Reject future evidence rather than extending validity after clock rollback.
+	if observed.After(now) {
+		return Freshness{State: StateStale, Reason: "observed_at is in the future"}
+	}
+	// Validate before multiplying: overflow can wrap to a positive duration.
+	const maxDurationMS = int64(1<<63-1) / int64(time.Millisecond)
+	if e.ValidForMS > maxDurationMS {
+		return Freshness{State: StateStale, Reason: "valid_for_ms overflows duration"}
+	}
 	deadline := observed.Add(time.Duration(e.ValidForMS) * time.Millisecond)
 	if now.After(deadline) {
 		return Freshness{

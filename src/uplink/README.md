@@ -9,8 +9,9 @@ Passing unit tests do not establish forwarding-path correctness or payment safet
 - Binding a socket source address does not prove customer forwarding-path traversal.
   The current BoundDialer interface is not trusted path attestation; its Source
   method can only report an address. DNS currently uses the host resolver.
-- Policy lacks expected-path matching, robust future-time and TTL-overflow
-  rejection, and validation of entitlement expiry and remaining allowance.
+- Policy still lacks expected-path matching and validation of entitlement expiry
+  and remaining allowance. Freshness now rejects future observations (including
+  clock rollback) and TTL values overflowing Go's duration representation.
 - A non-null entitlement is not authenticated entitlement or settlement evidence.
 - Bootstrap is not implemented. Requiring an already-working paid path for its
   first purchase would defeat zero-float bootstrap. A separate durable purchase
