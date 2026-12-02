@@ -25,7 +25,11 @@
   **Not verified:** nothing has run against a real exit, mint or mesh. Package
   ids and keys are checked against the tool's own shapes; token unit and face
   value are not, the mint is not consulted, bootstrap and its one-credit rule are
-  not implemented, and no hardware test exists. `docs/FIPS-PHONE-EXIT-SCOPE.md`
+  not implemented, and no hardware test exists. `merchant.PurchaseSession` now asks
+  the gate before it decodes a token, and a merchant with **no gate installed refuses
+  every sale** — an enforcement bug that only closes the shop is recoverable, one
+  that leaves it open takes money for nothing. A mutation that removes that call site
+  turns the test red. `docs/FIPS-PHONE-EXIT-SCOPE.md`
   records why a phone exit is an open feasibility question — the shipped
   `fips2go` exit node is a Docker container using `ipip6` tunnels and `ip_forward`,
   privileges a normal phone app does not have — and scopes one peer, one
