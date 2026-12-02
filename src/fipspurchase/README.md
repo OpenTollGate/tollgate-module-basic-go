@@ -146,7 +146,11 @@ with the intent. `Buyer` must come from trusted configuration and match the
 intended credit recipient, never from unauthenticated CLI output.
 
 This is a fail-closed integration seam, **not a receipt wire protocol**.
-No production receipt verifier exists. Test authorization is explicitly synthetic
+No production receipt verifier exists. The pinned-source
+[native reconciliation audit and proposed extension](NATIVE-RECONCILIATION.md)
+explain the mesh authentication the native source relies on, the missing
+bindings at this CLI seam, and why no adapter can safely infer them from stdout.
+Test authorization is explicitly synthetic
 and proves only local gating logic, not real purchase authentication.
 The bootstrap proof-derivation and file-ledger restart fixtures explicitly inject
 `syntheticReceiptVerifier{authorized: true}`, set the expected buyer, and bind the
