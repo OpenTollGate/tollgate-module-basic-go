@@ -1,0 +1,56 @@
+# salesgate — the enforcement that a notice is not
+
+Status: experimental. Nothing constructs a `Gate` in production code yet.
+
+## What it enforces
+
+A policy decision becomes three independent effects, in this order:
+
+1. **The payment path is closed** (`RefuseSale`) — because a purchase endpoint that
+   is still open takes money during the time an advert withdrawal takes to
+   propagate.
+2. **The advert is withdrawn** (`Withdraw`) — a lingering listing is a nuisance; a
+   lingering purchase endpoint is a loss.
+3. **The customer is told** (`Notify`) — last, and its failure changes nothing.
+
+On the selling side the order inverts, for the same reason: `AcceptSale` must succeed
+before `Publish`, so the router never advertises a sale it cannot complete.
+
+## The rule this package exists for
+
+**A customer notice is an output, never the mechanism.** `TestNoticeFailureCannotKeepTheShopOpen`
+delivers a notice to a sink that always fails and requires the sale to still be
+refused and the advert still withdrawn. If that test ever passes with `Sell=true`,
+a notice has quietly become enforcement.
+
+Two consequences are enforced structurally rather than by comment:
+
+- A **panicking** notice sink is recovered and reported (`NoticesPanicked`), because
+  the surfaces are already closed by then and a crash would replace a controlled
+  refusal with a process death in an unknown state.
+- A **panicking or erroring policy** is converted to `Sell=false`, and only an
+  explicit `Sell=true` opens the path. `TestPolicyThatCannotAnswerDoesNotPermitASale`
+  asserts the reason names the recovery branch specifically, so a "safe" zero value
+  cannot stand in for it.
+
+## Hysteresis is the seller's, not the spec's
+
+`Tracker` starts **closed** (nothing has been proven) and is asymmetric by design:
+one bad sample closes, several good ones reopen. `CloseAfter < 1` is clamped to 1 —
+there is no configuration that ignores a bad sample — and a test asserts that clamp.
+
+Keeping this out of the policy is deliberate: a shared spec should not have to agree
+on how many bad samples in a row close a shop.
+
+## What is not implemented
+
+- **No production wiring.** No `Payments` implementation that actually refuses a
+  purchase, no `Advertiser` that publishes a real kind-30078 listing, and no caller
+  that constructs the gate from `uplink.Policy`.
+- `Loop` re-asks the policy on a ticker; it does not itself own freshness, and
+  nothing here proves the process is running at all.
+- No notice text, no customer-facing copy, no delivery channel.
+- Nothing has been exercised on a router.
+
+The tests are about the gate's decisions and its ordering. They are not evidence
+that a router stops selling.
