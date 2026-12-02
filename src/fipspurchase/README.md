@@ -61,8 +61,8 @@ users of the machine.
 - The bootstrap's RULES exist and are tested (`Bootstrapper`): replay refused
   before any invocation, offer and token-mint compatibility checked before
   forwarding, access granted only on a settlement verdict, exactly one credit.
-  What does NOT exist: a real `SettlementSource`. No mint is queried anywhere, so
-  the settlement verdict can only come from a test stub today. The credit ledger
+  `MintSettlement` queries NUT-07 but requires an authenticated purchase-receipt
+  verifier. No production receipt adapter exists today. The credit ledger
   is `MemoryLedger` (in-memory) or `FileCreditLedger` (durable, one fsynced record per
   token identity, atomic). The file ledger is what makes "one downstream credit" a claim
   about the LEDGER rather than about one process lifetime: a crash after the mint settled
@@ -81,30 +81,26 @@ users of the machine.
 Tests exercise this package's decisions. They are not evidence that a purchase
 works.
 
-## Settlement is now asked of the mint, not assumed
+## Proof state is not purchase attribution
 
-`MintSettlement` + `VerifySpent` implement NUT-07 against the token's own mint: a fips
-exit redeems the customer's token, so each proof turns SPENT, and the router can verify
-the money moved without trusting the exit. No wallet and no authentication are involved.
+`VerifySpent` implements NUT-07 and requires every requested Y exactly once with
+state SPENT. Foreign, duplicate, missing, pending and unspent responses cannot
+establish complete spent state. This proves neither who redeemed the token nor
+which purchase received it. A buyer may have redeemed it elsewhere.
 
-The answer is only evidence about the Y values that were **asked about**. Four shapes
-are rejected, three of them because this repository has already paid for them (#834):
+`MintSettlement` requires **both** complete spent state and an injected
+`PurchaseReceiptVerifier`. Missing/rejecting/error verifiers deny credit, even
+with all proofs SPENT and `again: true`. CLI success, `Again`, and `Key` are not
+authentication. The verifier must authenticate the selected exit's receipt and
+bind the durable intent/token identity, package, and expected buyer, including
+binding proof material to that token. Request exit/package/mint must agree
+with the intent. `Buyer` must come from trusted configuration and match the
+intended credit recipient, never from unauthenticated CLI output.
 
-- an answer about a Y nobody asked about (padding a reply with foreign states);
-- the same Y answered twice;
-- a missing Y (a short reply is not "everything else is fine");
-- `PENDING` — undecided is not permission.
+This is a fail-closed integration seam, **not a receipt wire protocol**.
+No production receipt verifier exists. Test authorization is explicitly synthetic
+and proves only local gating logic, not real purchase authentication.
 
-Anything but "every asked-for proof is SPENT" leaves the customer uncredited.
-
-The Y values are derived **inside `Run`**, from the request's own proof secrets
-(`YsForProofSecrets`), so a caller cannot hand in Y values that came from a different
-token. The derivation is NUT-00 hash-to-curve in pure Go (`decred/dcrec`), and it matches
-the canonical cross-implementation vectors in `src/tollwallet/cross_vectors_test.go` —
-including the third vector, where a hex secret must be hashed as its 64 ASCII characters
-verbatim. A mutation that decodes the hex first produces a plausible-but-wrong Y and
-fails; that divergence has shipped in two independent implementations.
-
-**Still not covered:** nothing proves the exit redeemed *that* token rather than the
-buyer having spent it elsewhere. "Every proof is spent" is a true statement about the
-money; it is not an attribution to this exit.
+`Run` derives Ys with NUT-00 hash-to-curve when no Ys are supplied; it currently
+also accepts caller-supplied Ys. Neither path establishes authenticated purchase
+attribution. No real funds, exits, hardware or production receipt were exercised.

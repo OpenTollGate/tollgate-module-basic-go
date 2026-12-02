@@ -186,7 +186,7 @@ func TestVerifySpentRefusesEmptyInputs(t *testing.T) {
 // caller did not derive the proof values — settlement then cannot be established.
 func TestMintSettlementRequiresDerivedProofs(t *testing.T) {
 	m := &stubMint{status: 200, body: statesBody(yA, "SPENT")}
-	s := MintSettlement{Transport: m}
+	s := MintSettlement{Transport: m, Buyer: "npub1customer", ReceiptVerifier: syntheticReceiptVerifier{authorized: true}}
 
 	req := bootRequest()
 	req.TokenYs = nil
@@ -198,6 +198,7 @@ func TestMintSettlementRequiresDerivedProofs(t *testing.T) {
 	}
 
 	req.TokenYs = []string{yA}
+	req.Intent.ExitNpub, req.Intent.MintURL = req.ExitNpub, req.TokenMint
 	ok, err := s.Settled(context.Background(), "npub1exit", req, Result{})
 	if err != nil {
 		t.Fatalf("Settled: %v", err)
@@ -243,10 +244,11 @@ func TestBootstrapGrantsOnlyOnMintSettlement(t *testing.T) {
 			b := Bootstrapper{
 				Store:      FileIntentStore{Dir: dir},
 				Purchase:   Purchase{Store: FileIntentStore{Dir: dir}, Runner: f},
-				Settlement: MintSettlement{Transport: mint},
+				Settlement: MintSettlement{Transport: mint, Buyer: "npub1customer", ReceiptVerifier: syntheticReceiptVerifier{authorized: true}},
 				Ledger:     ledger,
 			}
 			req := bootRequest()
+			req.Intent.ExitNpub, req.Intent.MintURL = req.ExitNpub, req.TokenMint
 			req.TokenYs = []string{yA}
 			_, err := b.Run(context.Background(), req, credit())
 			if tc.want && err != nil {
@@ -329,5 +331,98 @@ func TestVerifySpentOverHTTP(t *testing.T) {
 	}
 	if !spent {
 		t.Fatalf("not settled: %s", why)
+	}
+}
+
+// SPENT can result from another party redeeming the token; even again=true
+// is not an authenticated receipt for this purchase.
+func TestBootstrapSpentWithoutReceiptDoesNotCredit(t *testing.T) {
+	for _, again := range []bool{false, true} {
+		mint := &stubMint{status: 200, body: statesBody(yA, "SPENT")}
+		runner := &fakeRunner{codes: []int{0}, stdouts: []string{boughtJSON(again)}}
+		b, ledger := newBootstrapper(t, runner, MintSettlement{Transport: mint})
+		req := bootRequest()
+		req.TokenYs = []string{yA}
+		_, err := b.Run(context.Background(), req, credit())
+		if err == nil {
+			t.Error("SPENT alone authorized purchase")
+		}
+		_, credited, _ := ledger.Credited(context.Background(), req.Intent.TokenID)
+		if credited {
+			t.Errorf("credited without authenticated receipt (again=%v)", again)
+		}
+	}
+}
+
+// Synthetic authorization only: this is NOT signature/receipt verification.
+type syntheticReceiptVerifier struct {
+	authorized bool
+	err        error
+}
+
+func (v syntheticReceiptVerifier) VerifyPurchase(_ context.Context, buyer string, req BootstrapRequest, _ Result) (bool, error) {
+	if buyer != "npub1customer" || req.Intent.TokenID != "tok-0001" {
+		return false, nil
+	}
+	return v.authorized, v.err
+}
+
+func TestBootstrapReceiptAuthorization(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		verifier syntheticReceiptVerifier
+		want     bool
+	}{
+		{"reject", syntheticReceiptVerifier{}, false},
+		{"error", syntheticReceiptVerifier{authorized: true, err: errors.New("receipt unavailable")}, false},
+		{"synthetic authorization", syntheticReceiptVerifier{authorized: true}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mint := &stubMint{status: 200, body: statesBody(yA, "SPENT")}
+			runner := &fakeRunner{codes: []int{0}, stdouts: []string{boughtJSON(true)}}
+			b, ledger := newBootstrapper(t, runner, MintSettlement{Transport: mint, Buyer: "npub1customer", ReceiptVerifier: tc.verifier})
+			req := bootRequest()
+			req.Intent.ExitNpub, req.Intent.MintURL = req.ExitNpub, req.TokenMint
+			req.TokenYs = []string{yA}
+			_, err := b.Run(context.Background(), req, credit())
+			if (err == nil) != tc.want {
+				t.Fatalf("err=%v, want credit=%v", err, tc.want)
+			}
+			_, credited, _ := ledger.Credited(context.Background(), req.Intent.TokenID)
+			if credited != tc.want {
+				t.Fatalf("credited=%v want=%v", credited, tc.want)
+			}
+		})
+	}
+}
+
+func TestMintSettlementRejectsUnboundPurchase(t *testing.T) {
+	for _, field := range []string{"exit", "selected exit", "package", "mint", "token", "buyer", "missing buyer"} {
+		t.Run(field, func(t *testing.T) {
+			req := bootRequest()
+			req.Intent.ExitNpub, req.Intent.MintURL = req.ExitNpub, req.TokenMint
+			req.TokenYs = []string{yA}
+			s := MintSettlement{Transport: &stubMint{status: 200, body: statesBody(yA, "SPENT")}, Buyer: "npub1customer", ReceiptVerifier: syntheticReceiptVerifier{authorized: true}}
+			switch field {
+			case "exit":
+				req.Intent.ExitNpub = "other"
+			case "selected exit":
+				req.ExitNpub = "other"
+			case "package":
+				req.Intent.Package = "other"
+			case "mint":
+				req.Intent.MintURL = "other"
+			case "token":
+				req.Intent.TokenID = ""
+			case "buyer":
+				s.Buyer = "other"
+			case "missing buyer":
+				s.Buyer = ""
+			}
+			ok, _ := s.Settled(context.Background(), "npub1exit", req, Result{})
+			if ok {
+				t.Fatal("unbound purchase authorized")
+			}
+		})
 	}
 }

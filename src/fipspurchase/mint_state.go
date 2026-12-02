@@ -1,11 +1,7 @@
 package fipspurchase
 
-// Asking the authority whether the money moved.
-//
-// A fips exit redeems the customer's token at the mint, which turns each proof
-// SPENT. So a router can verify settlement without trusting the exit: it asks the
-// mint directly (NUT-07) whether the Y values of those proofs are spent. No
-// authentication is needed, and no wallet is involved.
+// NUT-07 establishes proof state, NOT who redeemed a token or for which order.
+// MintSettlement also requires authenticated purchase attribution.
 //
 // Two rules make this safe, and both come from an incident this repository already
 // has (#834): a mint's answer is only evidence about the Y values that were ASKED
@@ -192,19 +188,27 @@ func VerifySpent(ctx context.Context, transport MintTransport, mintURL string, y
 	return true, "every proof is spent at the mint", nil
 }
 
-// MintSettlement implements SettlementSource against the mint itself, using the Y
-// values the caller derived from the customer's token.
-//
-// It replaces the test stub that used to stand here. What it still cannot do: it does
-// not verify that the proofs belong to the token the exit was given (the caller
-// derived them from that token), and it does not prove the exit — only that the money
-// moved.
+// PurchaseReceiptVerifier is a trusted integration boundary, not a receipt wire
+// format. An implementation must authenticate a receipt from the selected exit
+// and bind it to the exact durable intent/token identity, package and expected
+// buyer. It must establish the token/proof binding too; caller-supplied Ys and
+// CLI output (including Again and Key) are not authentication. No production
+// adapter exists yet. False or an error must never authorize credit.
+type PurchaseReceiptVerifier interface {
+	VerifyPurchase(ctx context.Context, buyer string, req BootstrapRequest, result Result) (bool, error)
+}
+
+// MintSettlement requires BOTH complete spent-state evidence and authenticated
+// purchase attribution. Buyer is the expected buyer from trusted configuration,
+// never a value copied from the unauthenticated CLI response.
 type MintSettlement struct {
-	Transport MintTransport
+	Transport       MintTransport
+	ReceiptVerifier PurchaseReceiptVerifier
+	Buyer           string
 }
 
 // Settled implements SettlementSource. It asks the mint about req.TokenYs at
-// req.TokenMint, and reports settled only when every proof is spent.
+// req.TokenMint. SPENT alone never authorizes settlement.
 func (m MintSettlement) Settled(ctx context.Context, exitNpub string, req BootstrapRequest, result Result) (bool, error) {
 	if exitNpub == "" {
 		return false, fmt.Errorf("fipspurchase: settlement needs the exit that was paid")
@@ -222,5 +226,19 @@ func (m MintSettlement) Settled(ctx context.Context, exitNpub string, req Bootst
 		_ = why
 		return false, nil
 	}
-	return true, nil
+	if m.ReceiptVerifier == nil || m.Buyer == "" {
+		return false, fmt.Errorf("fipspurchase: authenticated purchase receipt verifier and expected buyer required")
+	}
+	if err := req.Intent.Validate(); err != nil {
+		return false, err
+	}
+	if exitNpub != req.ExitNpub || exitNpub != req.Intent.ExitNpub ||
+		req.Package != req.Intent.Package || req.TokenMint != req.Intent.MintURL {
+		return false, fmt.Errorf("fipspurchase: purchase receipt binding disagrees with durable intent")
+	}
+	authorized, err := m.ReceiptVerifier.VerifyPurchase(ctx, m.Buyer, req, result)
+	if err != nil {
+		return false, err
+	}
+	return authorized, nil
 }
