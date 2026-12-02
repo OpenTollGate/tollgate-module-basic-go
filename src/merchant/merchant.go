@@ -87,6 +87,11 @@ const (
 var (
 	ErrSessionNotFound = errors.New("session not found")
 	ErrSessionExpired  = errors.New("session expired")
+	// ErrSaleRefused means a new sale was refused before any money moved,
+	// because the router had not measured that it is delivering traffic.
+	// It is exposed so a caller can distinguish "we refused you" from "the
+	// payment failed".
+	ErrSaleRefused = errors.New("sale refused")
 )
 
 // sessionHistoryTTL bounds how long an observed expiry is remembered. The
@@ -440,6 +445,12 @@ type Merchant struct {
 	owedGrantsMu   sync.Mutex
 	owedGrants     map[string]*owedGrantRecord
 	owedGrantStore *owedGrantStore
+	// saleAdmission decides whether a new ordinary sale may start on the
+	// path being sold. Nil means nothing has measured the path, and FIPS
+	// sales are then refused rather than assumed healthy. Guarded by
+	// saleAdmissionMu; lazily set, so `&Merchant{}` literals keep working.
+	saleAdmissionMu sync.RWMutex
+	saleAdmission   SaleAdmission
 	// The receive-intent journal (#502): one durable record per
 	// money-moving Receive attempt, keyed by the receive reference,
 	// written before the call and resolved only on evidence. See
@@ -1677,6 +1688,24 @@ type PurchaseSessionResult struct {
 // Spec (NUT 00) verification quote lives above TollWallet.Receive — single source; duplicate quotes flag in speccheck.
 func (m *Merchant) PurchaseSession(cashuToken string, macAddress string) (*nostr.Event, error) {
 	macAddress = NormalizeMACAddress(macAddress)
+
+	// Refuse before any money moves when this router has opted into measuring
+	// its uplink and the measurement does not say it is delivering. This is
+	// the fail-closed point: a failed probe, stale evidence and an unresolved
+	// purchase outcome all land here, and all of them refuse.
+	//
+	// The notice below is an OUTPUT of this refusal. It is not what makes the
+	// refusal happen — a client that never reads it has still not been
+	// charged, because the refusal is decided here, before the token is
+	// touched.
+	if refused, reason := m.saleRefused(); refused {
+		code, msg := refusalNotice(reason)
+		noticeEvent, noticeErr := m.CreateNoticeEvent("error", code, msg, "")
+		if noticeErr != nil {
+			return nil, fmt.Errorf("%w: %s (failed to create notice: %v)", ErrSaleRefused, describeRefusal(reason), noticeErr)
+		}
+		return noticeEvent, nil
+	}
 
 	// Validate MAC address
 	if !utils.ValidateMACAddress(macAddress) {
