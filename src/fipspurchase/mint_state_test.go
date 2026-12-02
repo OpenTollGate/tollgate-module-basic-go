@@ -243,7 +243,7 @@ func TestBootstrapGrantsOnlyOnMintSettlement(t *testing.T) {
 			ledger := NewMemoryLedger()
 			b := Bootstrapper{
 				Store:      FileIntentStore{Dir: dir},
-				Purchase:   Purchase{Store: FileIntentStore{Dir: dir}, Runner: f},
+				Purchase:   Purchase{TokenSource: testTokenSource, Store: FileIntentStore{Dir: dir}, Runner: f},
 				Settlement: MintSettlement{Transport: mint, Buyer: "npub1customer", ReceiptVerifier: syntheticReceiptVerifier{authorized: true}},
 				Ledger:     ledger,
 			}

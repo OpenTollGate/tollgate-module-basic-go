@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // Purchase is the one entry point a caller should use. Its ordering is the
@@ -19,6 +20,10 @@ import (
 type Purchase struct {
 	Store  IntentStore
 	Runner Runner
+	// TokenSource resolves the exact whole token for this durable intent. It must
+	// use trusted custody storage, returning the same bytes on recovery. It must
+	// not log tokens. The journal's legacy TokenID is not a token commitment.
+	TokenSource func(context.Context, Intent) (string, error)
 	// Args builds the tool arguments for an intent. Injectable so a different
 	// buyer binary can be swapped in without touching this file.
 	Args func(Intent) []string
@@ -38,6 +43,10 @@ func (p Purchase) Execute(ctx context.Context, intent Intent) (Result, error) {
 	if err := intent.Validate(); err != nil {
 		return Result{}, err
 	}
+	token, err := p.token(ctx, intent)
+	if err != nil {
+		return Result{Outcome: OutcomeUnknown}, err
+	}
 	if err := p.Store.Put(ctx, intent); err != nil {
 		return Result{}, fmt.Errorf("fipspurchase: refusing to invoke without a durable intent: %w", err)
 	}
@@ -45,12 +54,11 @@ func (p Purchase) Execute(ctx context.Context, intent Intent) (Result, error) {
 	if p.Args != nil {
 		args = p.Args(intent)
 	}
-	code, stdout, stderr, err := p.Runner.Buy(ctx, args)
+	code, stdout, stderr, err := p.Runner.Buy(ctx, args, token)
 	if err != nil {
-		// The process never started, so nothing was sent and no reconciliation
-		// is needed. The intent stays open only if the caller could not observe
-		// this; it is reported explicitly, not assumed.
-		return Result{Outcome: OutcomeUsage, Said: err.Error()}, fmt.Errorf("fipspurchase: tool did not start: %w", err)
+		// An arbitrary runner error cannot prove that nothing was sent.
+		// Do not surface runner diagnostics: they may contain bearer material.
+		return Result{Outcome: OutcomeUnknown}, errors.New("fipspurchase: invocation uncertain; reconcile the recorded intent")
 	}
 	res, parseErr := ClassifyOutput(code, stdout, stderr)
 	if parseErr != nil {
@@ -71,6 +79,19 @@ func (p Purchase) Execute(ctx context.Context, intent Intent) (Result, error) {
 	return res, nil
 }
 
+// token resolves custody input before invoking; source errors are deliberately
+// opaque because a source may include the bearer token in its diagnostics.
+func (p Purchase) token(ctx context.Context, intent Intent) (string, error) {
+	if p.TokenSource == nil {
+		return "", errors.New("fipspurchase: no token source")
+	}
+	token, err := p.TokenSource(ctx, intent)
+	if err != nil || strings.TrimSpace(token) == "" {
+		return "", errors.New("fipspurchase: token unavailable")
+	}
+	return token, nil
+}
+
 // Recover asks again about an intent that is still open. It refuses a token whose
 // intent was never recorded, and it closes the intent on a terminal answer.
 //
@@ -89,13 +110,17 @@ func (p Purchase) Recover(ctx context.Context, tokenID string) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	token, err := p.token(ctx, intent)
+	if err != nil {
+		return Result{Outcome: OutcomeUnknown}, err
+	}
 	args := []string{"buy", intent.ExitNpub, intent.Package, "--token-file", "-", "--json"}
 	if p.Args != nil {
 		args = p.Args(intent)
 	}
-	code, stdout, stderr, err := p.Runner.Buy(ctx, args)
+	code, stdout, stderr, err := p.Runner.Buy(ctx, args, token)
 	if err != nil {
-		return Result{Outcome: OutcomeUnknown, Said: err.Error()}, fmt.Errorf("fipspurchase: tool did not start: %w", err)
+		return Result{Outcome: OutcomeUnknown}, errors.New("fipspurchase: recovery uncertain; reconcile the recorded intent")
 	}
 	res, parseErr := ClassifyOutput(code, stdout, stderr)
 	if parseErr != nil {

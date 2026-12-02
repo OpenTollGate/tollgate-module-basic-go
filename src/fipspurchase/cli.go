@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 // ErrUnexpectedOutput is returned when the tool's answer cannot be read as the
@@ -65,28 +66,40 @@ type Runner interface {
 	// Buy runs one purchase attempt and returns its raw exit code, stdout and
 	// stderr. It must not retry: retrying is Reconcile's decision, not the
 	// transport's.
-	Buy(ctx context.Context, args []string) (exitCode int, stdout, stderr string, err error)
+	Buy(ctx context.Context, args []string, token string) (exitCode int, stdout, stderr string, err error)
 }
 
 // ExecRunner runs the real binary.
 type ExecRunner struct {
 	Path string
-	// TokenFile is passed to the tool; the token is never put in argv.
-	TokenFile string
 }
 
-// Buy implements Runner. The token travels by file because the tool documents
-// that argv is readable by other users of the machine.
-func (r ExecRunner) Buy(ctx context.Context, args []string) (int, string, string, error) {
+// Buy implements Runner. The exact token bytes travel on stdin, never argv.
+// Diagnostics are redacted: a child can echo its bearer input on either stream.
+func (r ExecRunner) Buy(ctx context.Context, args []string, token string) (int, string, string, error) {
 	if r.Path == "" {
 		return 0, "", "", fmt.Errorf("fipspurchase: no tool path")
 	}
+	if strings.TrimSpace(token) == "" {
+		return -1, "", "", errors.New("fipspurchase: token unavailable")
+	}
+	for _, arg := range args {
+		if strings.Contains(arg, token) {
+			return -1, "", "", errors.New("fipspurchase: token forbidden in argv")
+		}
+	}
 	cmd := exec.CommandContext(ctx, r.Path, args...)
+	cmd.Stdin = strings.NewReader(token)
+	// Bound waiting for inherited pipes after the direct child exits or is killed.
+	cmd.WaitDelay = time.Second
 	var out, errb bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &errb
 	err := cmd.Run()
-	stdout, stderr := out.String(), errb.String()
+	stdout, stderr := strings.ReplaceAll(out.String(), token, "[redacted]"), strings.ReplaceAll(errb.String(), token, "[redacted]")
+	if ctx.Err() != nil {
+		return -1, "", "", ctx.Err()
+	}
 	if err == nil {
 		return 0, stdout, stderr, nil
 	}
@@ -95,7 +108,7 @@ func (r ExecRunner) Buy(ctx context.Context, args []string) (int, string, string
 		// A real exit code is the contract, not an error: the caller classifies it.
 		return exitErr.ExitCode(), stdout, stderr, nil
 	}
-	// The process could not be started at all. Nothing was sent.
+	// Start, I/O, and WaitDelay errors do not establish whether payment occurred.
 	return -1, stdout, stderr, err
 }
 

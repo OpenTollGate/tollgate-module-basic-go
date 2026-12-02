@@ -45,9 +45,29 @@ reason — without a record we cannot tell whether it was already sent, so
 reconciling would be guesswork and paying again would be unsafe.
 
 The intent stores a **token identity**, never the token: the state file is
-long-lived and a token is a bearer instrument. The token reaches the tool by file
-(`--token-file -`), never in argv, which the tool documents as readable by other
-users of the machine.
+long-lived and a token is a bearer instrument. `Purchase.TokenSource` is an
+explicit trusted-custody callback receiving the complete durable intent (also on
+recovery). It must resolve the same exact whole token for that identity, without
+logging it. Missing sources, empty input, and source errors refuse before any
+subprocess. `Runner.Buy` receives token input separately from argv; `ExecRunner`
+attaches those exact bytes to stdin for `--token-file -`. No newline is added.
+The obsolete, unused `ExecRunner.TokenFile` field has been removed. Custom runners
+must preserve the same secrecy and no-retry contract. Custom `Args` must retain
+stdin token selection and never put bearer material in arguments.
+
+Runner errors, context deadlines/cancellation, and killed processes leave an
+unknown result and the intent open for reconciliation, never an abort or automatic
+second invocation. Runner errors are not exposed as diagnostics, and ExecRunner
+redacts exact whole-token echoes; a hostile child could still transform or split
+secrets, so its output is not a safe general-purpose log stream.
+
+**Binding limit:** legacy `Intent.TokenID` is caller-derived, not a stored hash
+commitment to these bytes. Passing the recorded intent to a trusted custody source
+prevents an accidental fixed-token runner, but does not detect a malicious or
+changing source. Enforcing identical bytes across restarts requires a versioned
+journal commitment/migration and custody lifecycle, outside this transport fix.
+Neither this seam nor separately supplied proof Ys cryptographically binds token
+bytes to a receipt. The receipt adapter remains absent and credit remains gated.
 
 ## What is not implemented
 

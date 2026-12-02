@@ -43,7 +43,7 @@ func newBootstrapper(t *testing.T, f *fakeRunner, settlement SettlementSource) (
 	ledger := NewMemoryLedger()
 	return Bootstrapper{
 		Store:      FileIntentStore{Dir: t.TempDir()},
-		Purchase:   Purchase{Store: FileIntentStore{Dir: t.TempDir()}, Runner: f},
+		Purchase:   Purchase{TokenSource: testTokenSource, Store: FileIntentStore{Dir: t.TempDir()}, Runner: f},
 		Settlement: settlement,
 		Ledger:     ledger,
 	}, ledger
@@ -56,7 +56,7 @@ func TestBootstrapCreditsOnceAfterSettlement(t *testing.T) {
 	dir := t.TempDir()
 	b := Bootstrapper{
 		Store:      FileIntentStore{Dir: dir},
-		Purchase:   Purchase{Store: FileIntentStore{Dir: dir}, Runner: f},
+		Purchase:   Purchase{TokenSource: testTokenSource, Store: FileIntentStore{Dir: dir}, Runner: f},
 		Settlement: s,
 		Ledger:     NewMemoryLedger(),
 	}
@@ -91,7 +91,7 @@ func TestBootstrapReplayIsRefusedBeforeAnyInvocation(t *testing.T) {
 	ledger := NewMemoryLedger()
 	b := Bootstrapper{
 		Store:      FileIntentStore{Dir: dir},
-		Purchase:   Purchase{Store: FileIntentStore{Dir: dir}, Runner: f},
+		Purchase:   Purchase{TokenSource: testTokenSource, Store: FileIntentStore{Dir: dir}, Runner: f},
 		Settlement: s, Ledger: ledger,
 	}
 	if _, err := b.Run(context.Background(), bootRequest(), credit()); err != nil {
@@ -116,7 +116,7 @@ func TestBootstrapGrantsNothingWhenSettlementIsUnproven(t *testing.T) {
 	ledger := NewMemoryLedger()
 	b := Bootstrapper{
 		Store:      FileIntentStore{Dir: dir},
-		Purchase:   Purchase{Store: FileIntentStore{Dir: dir}, Runner: f},
+		Purchase:   Purchase{TokenSource: testTokenSource, Store: FileIntentStore{Dir: dir}, Runner: f},
 		Settlement: s, Ledger: ledger,
 	}
 	_, err := b.Run(context.Background(), bootRequest(), credit())
@@ -135,7 +135,7 @@ func TestBootstrapTreatsSettlementErrorAsNoAccess(t *testing.T) {
 	dir := t.TempDir()
 	b := Bootstrapper{
 		Store:      FileIntentStore{Dir: dir},
-		Purchase:   Purchase{Store: FileIntentStore{Dir: dir}, Runner: f},
+		Purchase:   Purchase{TokenSource: testTokenSource, Store: FileIntentStore{Dir: dir}, Runner: f},
 		Settlement: s, Ledger: NewMemoryLedger(),
 	}
 	if _, err := b.Run(context.Background(), bootRequest(), credit()); err == nil {
@@ -164,7 +164,7 @@ func TestBootstrapRefusesIncompatibleOfferBeforeForwarding(t *testing.T) {
 			dir := t.TempDir()
 			b := Bootstrapper{
 				Store:      FileIntentStore{Dir: dir},
-				Purchase:   Purchase{Store: FileIntentStore{Dir: dir}, Runner: f},
+				Purchase:   Purchase{TokenSource: testTokenSource, Store: FileIntentStore{Dir: dir}, Runner: f},
 				Settlement: s, Ledger: NewMemoryLedger(),
 			}
 			req := bootRequest()
@@ -192,7 +192,7 @@ func TestBootstrapDoesNotCreditAnUndecidedPurchase(t *testing.T) {
 	ledger := NewMemoryLedger()
 	b := Bootstrapper{
 		Store:      FileIntentStore{Dir: dir},
-		Purchase:   Purchase{Store: FileIntentStore{Dir: dir}, Runner: f},
+		Purchase:   Purchase{TokenSource: testTokenSource, Store: FileIntentStore{Dir: dir}, Runner: f},
 		Settlement: s, Ledger: ledger,
 	}
 	_, err := b.Run(context.Background(), bootRequest(), credit())
@@ -220,7 +220,7 @@ func TestBootstrapNeedsNoFundedWallet(t *testing.T) {
 	dir := t.TempDir()
 	b := Bootstrapper{
 		Store:      FileIntentStore{Dir: dir},
-		Purchase:   Purchase{Store: FileIntentStore{Dir: dir}, Runner: f},
+		Purchase:   Purchase{TokenSource: testTokenSource, Store: FileIntentStore{Dir: dir}, Runner: f},
 		Settlement: s, Ledger: NewMemoryLedger(),
 	}
 	// No balance, no pre-existing package, no float: only the request and the token.
@@ -248,7 +248,7 @@ func TestBootstrapDerivesSettlementYFromTheTokensOwnSecrets(t *testing.T) {
 	ledger := NewMemoryLedger()
 	b := Bootstrapper{
 		Store:    FileIntentStore{Dir: dir},
-		Purchase: Purchase{Store: FileIntentStore{Dir: dir}, Runner: f},
+		Purchase: Purchase{TokenSource: testTokenSource, Store: FileIntentStore{Dir: dir}, Runner: f},
 		// Synthetic authorization isolates proof derivation, not real receipt authentication.
 		Settlement: MintSettlement{Transport: mint, Buyer: "npub1customer", ReceiptVerifier: syntheticReceiptVerifier{authorized: true}},
 		Ledger:     ledger,
@@ -275,7 +275,7 @@ func TestBootstrapRefusesWhenSettlementCannotBeEstablished(t *testing.T) {
 	dir := t.TempDir()
 	b := Bootstrapper{
 		Store:      FileIntentStore{Dir: dir},
-		Purchase:   Purchase{Store: FileIntentStore{Dir: dir}, Runner: f},
+		Purchase:   Purchase{TokenSource: testTokenSource, Store: FileIntentStore{Dir: dir}, Runner: f},
 		Settlement: MintSettlement{Transport: mint},
 		Ledger:     NewMemoryLedger(),
 	}
