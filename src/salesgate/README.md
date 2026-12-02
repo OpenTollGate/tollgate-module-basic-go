@@ -76,9 +76,18 @@ on how many bad samples in a row close a shop.
 - `PoolLister` reads back which relays serve an event id, because a kind-5 deletion is
   a request and relays honour them inconsistently.
 
+- `Build` connects a merchant to the chain: the advertisement builder, the relay
+  list, the signing key, a policy and a pool. It **asks the merchant for its
+  advertisement on every publish** rather than capturing one string, because the
+  advertised mint set changes as mints go unhealthy. A test drives a full
+  close/reopen cycle to prove it; capturing at construction time fails it.
+- `Unwired` enumerates what still has no call site, so a startup log cannot imply a
+  gate is protecting something it is not.
+
 ## What is not implemented
 
-- **The advertiser is not constructed anywhere in production.** `PoolPublisher`
+- **`Build` has no caller.** No startup path constructs it, so the merchant's
+  kind-10021 is still created, signed and logged only. `PoolPublisher`
   exists and is tested against a witness relay, but nothing builds a
   `RelayAdvertiser` from `merchant.CreateAdvertisement` and a relay list, so the
   merchant's kind-10021 is still created, signed and logged only. `StaticAdvertiser`
