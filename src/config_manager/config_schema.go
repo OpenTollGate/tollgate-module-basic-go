@@ -86,6 +86,21 @@ func GetConfigSchema() []FieldSchema {
 			Default:     "", Required: false, Editable: true,
 		},
 		{
+			Name: "ReserveAlarmBelowSat", JSONKey: "reserve_alarm_below_sat", Type: "int",
+			Description: "Warn the operator when the local wallet falls below this many sat. 0 disables it. This is an alarm only: selling is unaffected, because the customer's whole token is forwarded upstream.",
+			Default:     0, Required: false, Editable: true, Min: 0,
+		},
+		{
+			Name: "ReserveTargetSat", JSONKey: "reserve_target_sat", Type: "int",
+			Description: "Balance the operator would like to hold, reported as headroom. Advisory only; nothing refuses a sale because of it.",
+			Default:     0, Required: false, Editable: true, Min: 0,
+		},
+		{
+			Name: "ReservePrefund", JSONKey: "reserve_prefund", Type: "bool",
+			Description: "The operator has opted into keeping a funded wallet. Off by default and not a failure: the first sale works with no funds by forwarding the customer's token.",
+			Default:     false, Required: false, Editable: true,
+		},
+		{
 			Name: "AcceptedMints", JSONKey: "accepted_mints", Type: "array",
 			Description: "List of accepted Cashu mints", Required: true, Editable: true,
 			Children: []FieldSchema{

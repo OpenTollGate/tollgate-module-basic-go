@@ -741,6 +741,7 @@ func bindAndServeAPI(addr string) error {
 func installMerchant(merchantInstance merchant.MerchantInterface) {
 	swapMerchant(merchantInstance)
 	installSaleGate(merchantInstance)
+	installReserveAlarm(merchantInstance)
 
 	if deg, ok := merchantInstance.(*merchant.MerchantDegraded); ok {
 		if deg.StorageIncompatible() {

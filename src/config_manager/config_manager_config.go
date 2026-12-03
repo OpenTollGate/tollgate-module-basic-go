@@ -43,6 +43,18 @@ type Config struct {
 	// UplinkGateProbeBody, when set, must appear in the response body so that
 	// a substituted origin is detected rather than counted as success.
 	UplinkGateProbeBody string `json:"uplink_gate_probe_body,omitempty"`
+	// ReserveAlarmBelowSat raises an operator alarm when the local wallet falls
+	// below this many sat. Zero disables it. It never refuses a sale: the
+	// customer's whole token is forwarded upstream whether or not the router
+	// holds a reserve.
+	ReserveAlarmBelowSat int64 `json:"reserve_alarm_below_sat,omitempty"`
+	// ReserveTargetSat is the balance the operator would like to hold. Advisory
+	// only; reported as headroom and never enforced.
+	ReserveTargetSat int64 `json:"reserve_target_sat,omitempty"`
+	// ReservePrefund reports that the operator has opted into keeping a funded
+	// wallet. False is the default and is not a failure: the zero-float
+	// bootstrap does not depend on it.
+	ReservePrefund bool `json:"reserve_prefund,omitempty"`
 	// Wallet selects the Cashu backend the merchant service runs on
 	// (#1139): "" or "default" = the in-process gonuts wallet (identical
 	// to the pre-selection behavior for legacy configs without the
