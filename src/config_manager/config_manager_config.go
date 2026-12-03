@@ -498,6 +498,13 @@ func NewDefaultConfig() *Config {
 		Metric:       "bytes",
 		ShowSetup:    true,
 		ResellerMode: true,
+		// The uplink gate and the reserve alarm are both off by default: a
+		// router that has configured neither measures nothing and alarms about
+		// nothing, which is the behaviour every existing deployment has.
+		UplinkGate:           "off",
+		ReserveAlarmBelowSat: 0,
+		ReserveTargetSat:     0,
+		ReservePrefund:       false,
 		UpstreamDetector: UpstreamDetectorConfig{
 			ProbeTimeout:          10 * time.Second,
 			ProbeRetryCount:       3,

@@ -68,7 +68,7 @@ func GetConfigSchema() []FieldSchema {
 		{
 			Name: "UplinkGate", JSONKey: "uplink_gate", Type: "string",
 			Description: "Whether to refuse sales this router cannot justify with its own path measurement: off (default, no gate), observe (log the decision, never refuse), or enforce (refuse before any money moves when a path probe has not reported carrying). An unknown value is treated as off.",
-			Default:     "", Required: false, Editable: true,
+			Default:     "off", Required: false, Editable: true,
 		},
 		{
 			Name: "UplinkGateProbeURL", JSONKey: "uplink_gate_probe_url", Type: "string",

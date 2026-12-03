@@ -15,6 +15,7 @@ package main
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/OpenTollGate/tollgate-module-basic-go/reserve"
@@ -50,6 +51,12 @@ func reservePolicyFrom(alarmBelowSat, targetSat int64, prefunding bool) reserve.
 // The alarm is logged and repeated only when it changes level: a warning every
 // five minutes forever is how operators learn to ignore warnings.
 func runReserveLoop(ctx context.Context, policy reserve.Policy, src balanceSource, every time.Duration) {
+	runReserveLoopWith(ctx, policy, src, every, &alarmState{})
+}
+
+// runReserveLoopWith is runReserveLoop with the state supplied, so a test can
+// observe what was reported without reaching into a global.
+func runReserveLoopWith(ctx context.Context, policy reserve.Policy, src balanceSource, every time.Duration, st *alarmState) {
 	if policy.AlarmBelowSat <= 0 || src == nil {
 		// Nothing configured, or nothing to read: silence is correct.
 		return
@@ -64,19 +71,17 @@ func runReserveLoop(ctx context.Context, policy reserve.Policy, src balanceSourc
 			ObservedAt: time.Now().UTC(),
 		})
 		if !raised {
-			if lastAlarmLevel != "" {
+			if st.setIfChanged("") {
 				// Say recovery once, so a resolved alarm does not linger as
 				// the last thing an operator read.
 				mainLogger.Infof("reserve: balance is %d sat, above the %d sat alarm (resolved)",
 					bal, policy.AlarmBelowSat)
-				lastAlarmLevel = ""
 			}
 			return
 		}
-		if alarm.Level == lastAlarmLevel {
+		if !st.setIfChanged(alarm.Level) {
 			return // same level, already reported
 		}
-		lastAlarmLevel = alarm.Level
 		if alarm.Level == "critical" {
 			mainLogger.Errorf("reserve: %s", alarm.Message)
 			return
@@ -95,9 +100,34 @@ func runReserveLoop(ctx context.Context, policy reserve.Policy, src balanceSourc
 	}
 }
 
-// lastAlarmLevel is the previously reported alarm level, so a repeating check
-// reports only changes. Empty means no alarm is standing.
-var lastAlarmLevel string
+// alarmState remembers what was last reported.
+//
+// It is a value with a mutex rather than a package global: two merchants in one
+// process (a degraded one replaced by a full one) must not share alarm state,
+// and a global also means the loop races any test that inspects it.
+type alarmState struct {
+	mu  sync.Mutex
+	lev string
+}
+
+// setIfChanged returns true when the level is new, i.e. when this report should
+// be emitted.
+func (a *alarmState) setIfChanged(level string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.lev == level {
+		return false
+	}
+	a.lev = level
+	return true
+}
+
+// get reports the standing level, for tests.
+func (a *alarmState) get() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.lev
+}
 
 // installReserveAlarm starts the low-budget alarm loop if the operator set a
 // threshold.
