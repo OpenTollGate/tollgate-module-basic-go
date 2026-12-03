@@ -72,6 +72,22 @@ packages: 1     members: 1
 So the integration gate's purchase half — router, exit, compatible mint, first-token purchase,
 settled before access — **passes on real hardware**.
 
+**Corroborated by a third, independent source: the exit daemon's own startup and settlement log.**
+It reported `0 package(s) kept` at start, then, on its own initiative:
+
+```
+fips-exit-payd: https://testnut.cashu.space: reached, tokens of this mint are taken
+fips-exit-payd: order of0389c90855df716: 20 sat arrived at https://testnut.cashu.space;
+                it is package p3bd9eb99d8946f29
+fips-exit-payd: p3bd9eb99d8946f29 put: 1 member(s), 1000000000 bytes left
+fips-exit-payd: order o47472a59ab0e22dc: 20 sat arrived at https://testnut.cashu.space;
+                it is package p927df126cf48dd31
+fips-exit-payd: p927df126cf48dd31 put: 1 member(s), 1000000000 bytes left
+```
+
+Two orders, two packages, each with one member — and **no third settlement line** after the replay,
+which is the daemon agreeing with the database that the replay granted no credit.
+
 ## Two behaviours confirmed by accident, both correct
 
 **A token worth more than the price is refused, not short-changed.** A 25-sat token against a
