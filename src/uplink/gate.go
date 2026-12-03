@@ -91,6 +91,15 @@ func (g *Gate) MaySell() (bool, string) {
 	return g.verdict.Allowed, g.verdict.Reason
 }
 
+// AdmitSale makes Gate satisfy merchant.SaleAdmission, so the merchant can be
+// given a Gate directly with no adapter type in between.
+//
+// It is the same question as MaySell and delegates to it: two spellings of one
+// decision would be a way for the two to drift. Kept as a named method rather
+// than changing MaySell, because MaySell reads naturally at the call sites
+// that already use it and this name is fixed by the merchant's contract.
+func (g *Gate) AdmitSale() (bool, string) { return g.MaySell() }
+
 // refreshLocked checks age at admission time even when the producer stopped.
 func (g *Gate) refreshLocked() {
 	if g.required == nil && g.snapshot.SchemaVersion == 0 {

@@ -27,6 +27,12 @@ type Config struct {
 	ResellerMode     bool                `json:"reseller_mode"`
 	RedirectURL      string              `json:"redirect_url,omitempty"`
 	AuthDelaySeconds int                 `json:"auth_delay_seconds,omitempty"`
+	// UplinkGate selects whether this router refuses sales it cannot justify
+	// with its own path measurement: "off" (default, no gate installed),
+	// "observe" (decisions logged, sales never refused) or "enforce" (a
+	// denial refuses the sale before any money moves). An unknown value is
+	// treated as off and logged; it is never silently treated as enforce.
+	UplinkGate string `json:"uplink_gate,omitempty"`
 	// Wallet selects the Cashu backend the merchant service runs on
 	// (#1139): "" or "default" = the in-process gonuts wallet (identical
 	// to the pre-selection behavior for legacy configs without the

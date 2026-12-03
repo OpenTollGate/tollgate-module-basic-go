@@ -66,6 +66,11 @@ func GetConfigSchema() []FieldSchema {
 			Description: "URL to redirect clients to after payment (empty = no redirect)", Default: "", Required: false, Editable: true,
 		},
 		{
+			Name: "UplinkGate", JSONKey: "uplink_gate", Type: "string",
+			Description: "Whether to refuse sales this router cannot justify with its own path measurement: off (default, no gate), observe (log the decision, never refuse), or enforce (refuse before any money moves when a path probe has not reported carrying). An unknown value is treated as off.",
+			Default:     "", Required: false, Editable: true,
+		},
+		{
 			Name: "AcceptedMints", JSONKey: "accepted_mints", Type: "array",
 			Description: "List of accepted Cashu mints", Required: true, Editable: true,
 			Children: []FieldSchema{
