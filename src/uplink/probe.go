@@ -54,7 +54,7 @@ func (c ProbeConfig) run(ctx context.Context) Evidence {
 	}
 	e := Evidence{
 		Source:     "probe",
-		Name:       "https-payload",
+		Name:       ProbeEvidenceName,
 		Measured:   true,
 		ObservedAt: now().UTC(),
 		// A probe result is only usable for as long as another probe would

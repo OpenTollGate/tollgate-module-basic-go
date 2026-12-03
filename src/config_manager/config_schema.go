@@ -71,6 +71,21 @@ func GetConfigSchema() []FieldSchema {
 			Default:     "", Required: false, Editable: true,
 		},
 		{
+			Name: "UplinkGateProbeURL", JSONKey: "uplink_gate_probe_url", Type: "string",
+			Description: "URL fetched through the path this router sells to decide whether it is carrying. Must return 200. Required for enforce: without it the gate would deny forever, so enforce refuses to arm.",
+			Default:     "", Required: false, Editable: true,
+		},
+		{
+			Name: "UplinkGateProbeBytes", JSONKey: "uplink_gate_probe_bytes", Type: "int",
+			Description: "Minimum payload in bytes the probe must receive. A short body counts as failure, because a captive portal can answer 200 with a page. 0 means no size requirement, which is weaker than the probe is meant to be.",
+			Default:     0, Required: false, Editable: true, Min: 0,
+		},
+		{
+			Name: "UplinkGateProbeBody", JSONKey: "uplink_gate_probe_body", Type: "string",
+			Description: "Optional string that must appear in the probe response, so a substituted origin is detected rather than counted as success.",
+			Default:     "", Required: false, Editable: true,
+		},
+		{
 			Name: "AcceptedMints", JSONKey: "accepted_mints", Type: "array",
 			Description: "List of accepted Cashu mints", Required: true, Editable: true,
 			Children: []FieldSchema{

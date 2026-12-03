@@ -9,6 +9,7 @@ package main
 // wallet comes up.
 
 import (
+	"context"
 	"time"
 
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/merchant"
@@ -23,6 +24,23 @@ import (
 // sale. That is the fail-closed direction: forgetting to measure refuses
 // rather than permits.
 var saleGate *uplink.Gate
+
+// ProbeConfigFor builds the probe the gate is driven by, from config.
+//
+// A zero-value probe measures nothing and always returns Unknown, so a
+// configured mode with no URL would leave the gate denying forever. Callers
+// must check Configured() before arming enforce.
+func ProbeConfigFor(probeURL string, expectBytes int64, expectBody string) uplink.ProbeConfig {
+	return uplink.ProbeConfig{
+		ProbeURL:     probeURL,
+		ExpectBytes:  expectBytes,
+		ExpectBody:   expectBody,
+		RequireBound: false, // this process's own route is the path we sell
+	}
+}
+
+// probeConfigured reports whether a probe was configured at all.
+func probeConfigured(p uplink.ProbeConfig) bool { return p.ProbeURL != "" }
 
 // installedGate returns the process-wide sale gate, or nil when the operator
 // has not opted in.
@@ -39,6 +57,11 @@ func installSaleGate(m merchant.MerchantInterface) {
 		mainLogger.Errorf("uplink_gate=%q is not one of off/observe/enforce; treating it as off",
 			configManager.GetConfig().UplinkGate)
 	}
+	probe := ProbeConfigFor(
+		configManager.GetConfig().UplinkGateProbeURL,
+		configManager.GetConfig().UplinkGateProbeBytes,
+		configManager.GetConfig().UplinkGateProbeBody,
+	)
 	if mode == "off" {
 		saleGate = nil
 		mainLogger.Info("uplink sale gate: off (no path measurement; sales behave as before)")
@@ -46,6 +69,22 @@ func installSaleGate(m merchant.MerchantInterface) {
 	}
 
 	saleGate = uplink.NewGate(time.Now)
+
+	// An armed gate with no probe would deny every sale forever: the gate
+	// starts denying and only a measurement can allow. Refusing to arm is the
+	// only safe answer — the alternative is a router that silently stops
+	// selling and looks broken. Configuring enforce without a probe is a
+	// configuration error, so say so and stay off.
+	if mode == "enforce" && !probeConfigured(probe) {
+		mainLogger.Errorf("uplink sale gate: enforce requires a probe URL; no uplink_gate.probe_url configured — staying off, sales behave as before")
+		saleGate = nil
+		return
+	}
+
+	// Required must name the evidence the probe actually produces. Requiring a
+	// name nothing emits is a silent fail-closed loop that refuses every sale,
+	// so the name comes from the probe package rather than a literal here.
+	required := uplink.Required{uplink.ProbeEvidenceName}
 
 	// The merchant exposes the setter through its own concrete type: the
 	// interface MerchantInterface deliberately does not carry it, so that a
@@ -81,7 +120,9 @@ func installSaleGate(m merchant.MerchantInterface) {
 		// router that sells and one that does not: until a probe evaluates the
 		// gate, every sale is refused.
 		mainLogger.Info("uplink sale gate: enforce — new sales are refused until a path probe reports carrying")
+		go runProbeLoop(context.Background(), saleGate, probe, required)
 		return
 	}
 	mainLogger.Info("uplink sale gate: observe — decisions are logged, sales are not refused")
+	go runProbeLoop(context.Background(), saleGate, probe, required)
 }

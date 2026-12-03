@@ -55,6 +55,13 @@ const (
 	OutcomeUnknown Outcome = "unknown"
 )
 
+// ProbeEvidenceName is the evidence name a ProbeConfig run reports.
+//
+// It is exported so the caller's Required list names the same evidence the
+// probe produces: naming it differently is a silent failure, because the gate
+// then finds no evidence for what it required and denies forever.
+const ProbeEvidenceName = "https-payload"
+
 // ProbeResult is one measurement of the customer path.
 type ProbeResult struct {
 	// Name identifies the probe, e.g. "https-payload", "dns", "ipv4", "ipv6".

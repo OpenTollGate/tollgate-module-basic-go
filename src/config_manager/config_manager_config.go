@@ -33,6 +33,16 @@ type Config struct {
 	// denial refuses the sale before any money moves). An unknown value is
 	// treated as off and logged; it is never silently treated as enforce.
 	UplinkGate string `json:"uplink_gate,omitempty"`
+	// UplinkGateProbeURL is fetched through the path this router sells. It must
+	// return 200 with at least UplinkGateProbeBytes. Empty means no probe, and
+	// enforce refuses to arm without it.
+	UplinkGateProbeURL string `json:"uplink_gate_probe_url,omitempty"`
+	// UplinkGateProbeBytes is the minimum payload the probe must receive.
+	// A short body is a failure: a captive portal can answer 200 with a page.
+	UplinkGateProbeBytes int64 `json:"uplink_gate_probe_bytes,omitempty"`
+	// UplinkGateProbeBody, when set, must appear in the response body so that
+	// a substituted origin is detected rather than counted as success.
+	UplinkGateProbeBody string `json:"uplink_gate_probe_body,omitempty"`
 	// Wallet selects the Cashu backend the merchant service runs on
 	// (#1139): "" or "default" = the in-process gonuts wallet (identical
 	// to the pre-selection behavior for legacy configs without the
