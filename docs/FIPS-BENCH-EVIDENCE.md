@@ -153,6 +153,35 @@ broken. It is also the single most useful thing this bench run produced for the 
 integration gate needs a customer device whose userland can create a namespace**, or a client
 release with whole-network mode. Enumerating that requirement is cheaper than discovering it again.
 
+## Restart: the exit's state survives, and it re-reads the replay's damage
+
+Stopping and restarting `fips-exit-payd` (not the first run — this is the daemon coming back on its
+existing state) printed:
+
+```
+fips-exit-payd: 2 package(s) kept in …/state
+fips-exit-payd: p927df126cf48dd31 put: 1 member(s), 1000000000 bytes left
+fips-exit-payd: p3bd9eb99d8946f29 put: 0 member(s), 1000000000 bytes left
+fips-exit-payd: https://testnut.cashu.space: reached, tokens of this mint are taken
+```
+
+Two things worth recording:
+
+**Durability is real.** Both packages, their byte allowances and their membership were restored
+from disk without re-minting, re-redeeming or re-crediting. The database confirms it independently:
+2 orders, 2 packages, and `members` holds exactly one row
+(`fd8b:ebe:…b3a6 → p927df126cf48dd31`).
+
+**The replay's damage is durable too.** `p3bd9eb99d8946f29` now reports **0 members** on a fresh
+start — the original payer was removed earlier by the replay of the *other* package's token, and the
+loss persisted across the restart. So the defect recorded above is not a transient in-memory
+artefact that a restart would repair.
+
+Also noted honestly: the daemon logged `the daemon's accounts cannot be kept: …/run/control.sock:
+Connection refused`. That is expected here — `fips-exitd` had already been stopped, so the payment
+daemon could not push byte usage to it. It is a shutdown-ordering artefact of this bench teardown,
+not a settlement failure, and it did not disturb the stored state.
+
 ## Two behaviours confirmed by accident, both correct
 
 **A token worth more than the price is refused, not short-changed.** A 25-sat token against a
