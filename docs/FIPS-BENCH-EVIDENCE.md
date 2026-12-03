@@ -1,0 +1,162 @@
+# Bench evidence: a real two-node FIPS sale, and a replay defect it exposed
+
+Status: **measured on hardware, 2026-12-03**. This is not a lab simulation and not a
+reconstruction from source. Every value below was read from a running exit's database or
+from the client's own output.
+
+## Setup
+
+| Part | What actually ran |
+| --- | --- |
+| Exit | `fips-exitd` + `fips-exit-payd` from the 0.3.0 release, on `x280`, isolated state in `~/runs/fips-exit-host`, control socket `run/control.sock` |
+| Mesh | Host is a live FIPS node (`fips0`, `fd36:3c0f:d6f:8029:ea50:958b:672e:bb0`); the customer is a GL.iNet GL-MT3000 (`comfast`, `fd8b:ebe:1dc8:1975:5d2c:1851:12fe:b3a6`) |
+| Mint | `https://testnut.cashu.space` (cdk-mintd 0.18.1, FakeWallet) |
+| Client | `fips-exit-pay` 0.3.0, cross-built `aarch64-unknown-linux-musl`, statically linked — sha256 `dcca9e801250a6e945ee4ce524f423882050ea9579ef0b4baeb00d1e8e72d975`, verified on the router before use |
+
+## What had to be fixed first (and why it looked like a hardware fault)
+
+The customer could not reach the exit, and the router logged
+`no transport available for any of … addresses` while `ping6` silently lost 100 %.
+
+Root cause, found in the exit's own ACL log rather than guessed:
+
+```
+WARN fips::node::acl: Rejected peer by ACL npub=npub158n0…yrzk
+     transport_id=transport:2 remote_addr=192.168.63.1:36678
+     context=inbound_handshake decision=denylist match
+```
+
+`/etc/fips/peers.deny` on the host contains `ALL` (strict allowlist), and the router's npub was
+**not** in `/etc/fips/peers.allow`. Adding it (backup kept) produced
+`Peer promoted to active peer=npub158n0…yrzk`, then `ping6` 3/3, 0 % loss.
+
+Two lessons worth keeping:
+
+- A denied peer is indistinguishable from an unreachable one at the ICMP layer. Read the ACL log.
+- A host firewall rule scoped to one bench subnet (`192.168.2.0/24`) does not cover a second
+  bench subnet (`192.168.63.0/24`) — both needed the UDP 2121 / TCP 8443 ports.
+
+## The purchase
+
+`terms`, from the router, over the mesh:
+
+```
+price: 2000 sat for a GB
+packages:
+  1gb    1 GB    30 days    20 sat
+paid with: a Cashu token (--token-file); …
+  tokens of https://testnut.cashu.space
+this node (fd8b:ebe:1dc8:1975:5d2c:1851:12fe:b3a6): in no package here
+```
+
+Buy #1, paying with a 20-sat testnut token:
+
+```
+paid: 20 sat arrived, after the mint's fee of 1 sat
+package p3bd9eb99d8946f29
+  live: 1 GB left, until 2027-01-02 18:41 UTC
+  in it: fd8b:ebe:1dc8:1975:5d2c:1851:12fe:b3a6
+  this node is in it
+```
+
+Exit-side database (not the client's self-report):
+
+```
+orders:  1
+ORDER ('of0389c90855df716', 'fd8b:ebe:1dc8:1975:5d2c:1851:12fe:b3a6',
+       '1gb', 1000000000, 20, 1, 20, 1796323317, 'p3bd9eb99d8946f29')
+   id, buyer, offer, bytes, sat, fee, paid_sat, settled, package
+packages: 1     members: 1
+```
+
+So the integration gate's purchase half — router, exit, compatible mint, first-token purchase,
+settled before access — **passes on real hardware**.
+
+## Two behaviours confirmed by accident, both correct
+
+**A token worth more than the price is refused, not short-changed.** A 25-sat token against a
+20-sat package:
+
+```
+fips-exit-pay: The token is worth 25 sat after its mint's fee, and the price is 20 sat:
+what is over is not given back, so one that is worth this much more is not taken.
+The token was not touched. (too-much)
+```
+
+That is the whole/unspent rule from the roadmap, enforced by the exit rather than by our client.
+
+**A second, distinct purchase creates a separate package** and keeps the first package's key:
+
+```
+paid: 20 sat arrived, after the mint's fee of 1 sat
+package p927df126cf48dd31
+fips-exit-pay: package p927df126cf48dd31 is the one used here from now on.
+The key of p3bd9eb99d8946f29 is kept still: --package p3bd9eb99d8946f29
+```
+
+## The defect: replaying a spent token rotates the package key
+
+Replaying the *same* token a third time:
+
+```
+paid: 20 sat arrived, after the mint's fee of 1 sat (this token bought it before)
+package p927df126cf48dd31
+its key: 8f8593f40888761027056b4fb21cc8950815a1b9bf953e8e221e80ea0a36ccb0
+```
+
+Good: no new order was created and no second credit was granted — the database still holds
+exactly two orders for two genuine purchases, and the reply names the *original* package.
+
+Bad, and this is the finding: the reply hands out a **new key**, and that key works. Verified by
+using it directly against the exit:
+
+```
+FIPS_EXIT_KEY=8f8593f4…e80ea0a36ccb0 fips-exit-pay package <exit> --port 3001
+package p927df126cf48dd31
+  live: 1 GB left, until 2027-01-02 18:42 UTC
+  this node is in it
+```
+
+And the consequence, using the **first** purchase's original key afterwards:
+
+```
+FIPS_EXIT_KEY=242679b85009293401953a66aa6140f7fc14f5d8924437d26f12ac5a14724265 …
+package p3bd9eb99d8946f29
+  live: 1 GB left, until 2027-01-02 18:41 UTC
+  nobody is in it
+  this node is not in it: `join` puts it in
+```
+
+The payer of the first package was removed from it by a replay of the *second* purchase's token.
+
+### Why this matters for our side
+
+- A Cashu token is a bearer instrument. Anyone who observes it — a proxy, a log, a failed
+  delivery — can replay it and obtain administrative control of the buyer's package, including
+  the power to remove the buyer.
+- It confirms, from hardware rather than from source reading, why `MintSettlement` in
+  `fipspurchase` must not treat an exit's reply as authenticated purchase attribution. The reply
+  is honest about *money* and still hands out an authority it should not.
+- The safe direction is the one `NATIVE-RECONCILIATION.md` proposes: a read-only lookup by proof-set
+  identity with no key rotation, or a signed versioned binding. Rotating a key as a side effect of
+  a retry is exactly the class the trusted-transport adapter must refuse to perform.
+
+### What I did not do
+
+No patch to `fr34aky/fips-exit` or `fips2go` — those repositories are read-only for this team. This
+note is the report; the reproduction is four commands and a token.
+
+## Reproducing
+
+1. Run the exit with `ACCESS=paid`, `MINTS="https://testnut.cashu.space"`,
+   `PACKAGES="1gb:1GB:20:30"`.
+2. Mint a 20-sat testnut token; `fips-exit-pay buy <exit> 1gb --token-file -`.
+3. Buy again with a *second* token to create a second package.
+4. Replay the second token a third time and read the key it returns.
+5. Call `fips-exit-pay package <exit>` twice: once with that key, once with the first package's key.
+
+## Cleanup performed
+
+Exit and payment daemons stopped; temporary router `/tmp` state and the throwaway token helper
+removed; the extra bench-subnet firewall rule deleted; the added `peers.allow` line kept
+deliberately (it is the correct fleet membership) with a timestamped backup beside it.
