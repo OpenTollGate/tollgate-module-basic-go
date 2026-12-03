@@ -64,7 +64,10 @@ func runProbeLoopEvery(ctx context.Context, g *uplink.Gate, probe uplink.ProbeCo
 		}, required)
 
 		if verdict.Allowed {
-			mainLogger.Debugf("uplink probe: path carrying (%d bytes)", ev.Bytes)
+			// Log at Info, not Debug: "the router is selling because its path
+			// measured fine" is exactly what an operator needs when a sale is
+			// refused elsewhere, and a silent allow makes the gate look dead.
+			mainLogger.Infof("uplink probe: path carrying (%d bytes)", ev.Bytes)
 			return
 		}
 		// Log denials loudly: this is the router declining to sell, and an
