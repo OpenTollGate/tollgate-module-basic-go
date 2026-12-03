@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -66,9 +67,9 @@ func TestProbeLoopRefusesSubstitutedOrigin(t *testing.T) {
 // A path that dies must remove the ability to sell, not linger on the last
 // good measurement forever.
 func TestProbeLoopRevokesWhenThePathDies(t *testing.T) {
-	var broken bool
+	var broken atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if broken {
+		if broken.Load() {
 			// Answer, but with nothing the probe accepts.
 			w.WriteHeader(http.StatusBadGateway)
 			return
@@ -98,7 +99,7 @@ func TestProbeLoopRevokesWhenThePathDies(t *testing.T) {
 	if !waitAllowed(true) {
 		t.Fatal("loop never allowed a carrying path")
 	}
-	broken = true
+	broken.Store(true)
 	// The next measurement must revoke. probeInterval is 30s, so this asserts
 	// the loop re-measures rather than trusting the first result forever; the
 	// test allows for the evidence's own validity window as well.
