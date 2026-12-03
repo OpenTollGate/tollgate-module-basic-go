@@ -118,6 +118,41 @@ reported that it carried nothing.
 This is exactly the distinction the roadmap draws: a successful purchase is not a tested path.
 Recording the sale as a pass without these counters would have been the false green.
 
+## Why the traffic half could not be run: the client's prerequisites are absent on this router
+
+An attempt was made to satisfy the missing half directly, and it stopped at a hard prerequisite
+rather than at a misconfiguration:
+
+```
+fips-exit-client: /tmp/cfg/client.conf: MODE=network: not yet;
+                  it comes with a later phase (docs/client.md)
+```
+
+So 0.3.0 offers only `MODE=apps`. That mode needs a network namespace:
+
+```
+fips-exit-client: ip netns add fips-exit: BusyBox v1.37.0 … multi-call binary.
+Usage: ip [OPTIONS] address|route|link|neigh|rule [ARGS]
+```
+
+`/sbin/ip` on this router is a symlink to BusyBox, which has no `netns` applet; `ip-full` is not
+installed, and the package indexes were not reachable from the router to install it:
+
+```
+apk info | grep -c ip-full          → 0
+APKINDEX.tar.gz: No such file or directory   (base, packages, and target indexes)
+```
+
+`unshare` is absent too, and `/var/run/netns` does not exist. So on this device:
+
+- `MODE=network` — **does not exist yet** in 0.3.0.
+- `MODE=apps` — **cannot start** without `ip-full` (or any `ip netns` capable tool).
+
+That is a deployment prerequisite, not a defect in our Go code, and not evidence that the exit is
+broken. It is also the single most useful thing this bench run produced for the roadmap: **the
+integration gate needs a customer device whose userland can create a namespace**, or a client
+release with whole-network mode. Enumerating that requirement is cheaper than discovering it again.
+
 ## Two behaviours confirmed by accident, both correct
 
 **A token worth more than the price is refused, not short-changed.** A 25-sat token against a
