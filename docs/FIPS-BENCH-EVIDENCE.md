@@ -69,8 +69,9 @@ ORDER ('of0389c90855df716', 'fd8b:ebe:1dc8:1975:5d2c:1851:12fe:b3a6',
 packages: 1     members: 1
 ```
 
-So the integration gate's purchase half — router, exit, compatible mint, first-token purchase,
-settled before access — **passes on real hardware**.
+So the settlement half — router, exit, compatible mint, first-token purchase, settled before access —
+**is proven on real hardware**. The traffic half is not; see the counters further down, which
+qualify this sentence rather than contradict it.
 
 **Corroborated by a third, independent source: the exit daemon's own startup and settlement log.**
 It reported `0 package(s) kept` at start, then, on its own initiative:
@@ -87,6 +88,35 @@ fips-exit-payd: p927df126cf48dd31 put: 1 member(s), 1000000000 bytes left
 
 Two orders, two packages, each with one member — and **no third settlement line** after the replay,
 which is the daemon agreeing with the database that the replay granted no credit.
+
+## What was NOT proven: no customer traffic crossed the path
+
+The exit daemon's final counters are unambiguous, and they qualify everything above:
+
+```
+fips-exitd: fips0 ⇄ fipsexitl0 as fd36:3c0f:d6f:8029:ea50:958b:672e:bb0, 0 client(s)
+fips-exitd: packets to internet 0, to clients 0, refused 0,
+            out of bytes or time 0, unrouted 5   (then 6, 7, 8 …)
+```
+
+**Zero clients, zero packets to the internet, zero packets to clients, zero refused.** The
+`unrouted` counter climbing by one per interval is the exit reporting that it had nothing to
+carry, not that it carried something badly.
+
+So the integration gate is **half satisfied**:
+
+- ✅ router, exit, compatible mint, first-token purchase, settlement before access
+- ❌ **customer traffic through the selected path**
+- ❌ cutoff when delivery or entitlement fails
+
+The reason is mechanical, not mysterious: `fips-exit-client` was never started on the router.
+The package exists there (`1 GB left`, `this node is in it`) and the customer was granted
+entitlement — but entitlement is permission, not a tunnel. With no client daemon there was no TUN
+on the customer side, so nothing was ever routed into `fipsexitl0`, and the exit correctly
+reported that it carried nothing.
+
+This is exactly the distinction the roadmap draws: a successful purchase is not a tested path.
+Recording the sale as a pass without these counters would have been the false green.
 
 ## Two behaviours confirmed by accident, both correct
 
