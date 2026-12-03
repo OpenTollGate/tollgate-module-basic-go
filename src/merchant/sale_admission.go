@@ -36,6 +36,14 @@ func (m *Merchant) saleAdmissionConfigured() bool {
 	return m.saleAdmission != nil
 }
 
+// SaleRefused reports whether a new sale would be refused right now, and why.
+//
+// It is the same decision PurchaseSession makes, exposed so an operator (or a
+// status page) can see why the router is not selling without reading logs and
+// without attempting a purchase. It has no side effects: nothing is charged,
+// no notice is created.
+func (m *Merchant) SaleRefused() (bool, string) { return m.saleRefused() }
+
 // saleRefused reports whether a new sale must be refused before any money
 // moves, and the refusal reason.
 //
