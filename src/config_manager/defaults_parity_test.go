@@ -47,7 +47,9 @@ func TestSchemaDefaultsMatchNewDefaultConfig(t *testing.T) {
 			if !ok {
 				// omitempty round-trip: an absent key is consistent with a
 				// zero-valued declared default; anything else is drift.
-				if normalize(t, want) == "0" || normalize(t, want) == "" {
+				// bool is included because omitempty drops a false bool from
+				// the JSON, so an absent key IS the zero value for that type.
+				if normalize(t, want) == "0" || normalize(t, want) == "" || normalize(t, want) == "false" {
 					continue
 				}
 				t.Errorf("%s%s: schema declares default %v for %q, but NewDefaultConfig omits the key", prefix, f.Name, f.Default, f.JSONKey)
