@@ -1678,6 +1678,18 @@ type PurchaseSessionResult struct {
 func (m *Merchant) PurchaseSession(cashuToken string, macAddress string) (*nostr.Event, error) {
 	macAddress = NormalizeMACAddress(macAddress)
 
+	// The sale gate comes first, before the token is decoded and long before
+	// anything is received. A customer's e-cash is already on this router by the
+	// time the decode below runs, and money that arrived after a decision not to
+	// sell is money taken for nothing.
+	if allowed, reason := saleAllowed(); !allowed {
+		noticeEvent, noticeErr := m.CreateNoticeEvent("error", "not-selling", reason, "")
+		if noticeErr != nil {
+			return nil, fmt.Errorf("%w: %s (and failed to create notice: %v)", ErrNotSelling, reason, noticeErr)
+		}
+		return noticeEvent, nil
+	}
+
 	// Validate MAC address
 	if !utils.ValidateMACAddress(macAddress) {
 		noticeEvent, noticeErr := m.CreateNoticeEvent("error", "invalid-mac-address",

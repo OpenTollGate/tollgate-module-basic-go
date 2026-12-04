@@ -1,0 +1,145 @@
+{
+  "schema_version": "1",
+  "about": "Conformance vectors for UPLINK-01 (OpenTollGate/tollgate PR 59). Each case is one local envelope plus the sale decision any conforming seller must reach. An implementation is conforming only if it reaches every 'expect_sell' verdict AND every 'must_mention' reason fragment. Implementations in other languages are expected to read this file directly; it is the contract, not a Go test fixture.",
+  "envelope_defaults": {
+    "schema_version": "1",
+    "source": {"implementation": "conformance", "version": "0"},
+    "path_id": "br-lan",
+    "boot_id": "boot-a",
+    "config_generation": 7,
+    "observed_at_offset_ms": -1000,
+    "valid_for_ms": 30000,
+    "delivery_state": "up",
+    "customer_path": {
+      "endpoint_class": "public-http",
+      "address_family": "ipv4",
+      "dns": {"ok": true, "time_ms": 3},
+      "tcp": {"ok": true, "time_ms": 5},
+      "http": {"ok": true, "time_ms": 9, "bytes": 512},
+      "attempts": 1
+    },
+    "native_diagnostics": {"link_up": true, "carrier": true, "default_route": true},
+    "entitlement": {"package": "1gb", "bytes": 1000000000},
+    "settlement": null
+  },
+  "seller_expectations": {
+    "path_id": "br-lan",
+    "boot_id": "boot-a",
+    "config_generation": 7,
+    "require_entitlement": true
+  },
+  "cases": [
+    {
+      "name": "fresh-and-carrying",
+      "note": "The only case that may sell.",
+      "expect_sell": true,
+      "expect_state": "up"
+    },
+    {
+      "name": "stale-while-process-alive",
+      "note": "A running process is not fresh evidence. Clock advanced past the window.",
+      "advance_clock_ms": 120000,
+      "expect_sell": false,
+      "expect_state": "unknown",
+      "must_mention": "stale"
+    },
+    {
+      "name": "future-observation",
+      "note": "A clock rollback must not extend validity.",
+      "observed_at_offset_ms": 5000,
+      "expect_sell": false,
+      "expect_state": "unknown",
+      "must_mention": "future"
+    },
+    {
+      "name": "ttl-overflows-duration",
+      "note": "A positive uint64 that wraps a signed nanosecond duration must not look fresh.",
+      "valid_for_ms": 9223372036854775807,
+      "expect_sell": false,
+      "expect_state": "unknown"
+    },
+    {
+      "name": "zero-validity",
+      "valid_for_ms": 0,
+      "expect_sell": false,
+      "expect_state": "unknown"
+    },
+    {
+      "name": "wrong-path",
+      "note": "Evidence measured on another path must not authorize this one.",
+      "path_id": "router-wan",
+      "expect_sell": false,
+      "expect_state": "unknown",
+      "must_mention": "path"
+    },
+    {
+      "name": "previous-boot",
+      "boot_id": "boot-old",
+      "expect_sell": false,
+      "expect_state": "unknown"
+    },
+    {
+      "name": "older-config-generation",
+      "config_generation": 3,
+      "expect_sell": false,
+      "expect_state": "unknown"
+    },
+    {
+      "name": "path-down",
+      "delivery_state": "down",
+      "customer_path": {"endpoint_class": "public-http", "address_family": "ipv4", "attempts": 1},
+      "expect_sell": false,
+      "expect_state": "down"
+    },
+    {
+      "name": "path-degraded",
+      "note": "Degraded is seller policy; it is never up.",
+      "delivery_state": "degraded",
+      "customer_path": {
+        "endpoint_class": "public-http", "address_family": "ipv4", "attempts": 1,
+        "dns": {"ok": true, "time_ms": 3},
+        "tcp": {"ok": true, "time_ms": 5},
+        "http": {"ok": false, "time_ms": 0}
+      },
+      "expect_sell": false,
+      "expect_state": "degraded"
+    },
+    {
+      "name": "native-diagnostics-only",
+      "note": "THE anti-substitution case: link up, carrier present, default route installed, and not one byte delivered. Must never be up.",
+      "delivery_state": "down",
+      "customer_path": {"endpoint_class": "public-http", "address_family": "ipv4", "attempts": 1},
+      "native_diagnostics": {"link_up": true, "carrier": true, "default_route": true, "note": "handshake fine"},
+      "expect_sell": false,
+      "expect_state": "down"
+    },
+    {
+      "name": "no-observation-at-all",
+      "delivery_state": "unknown",
+      "customer_path": {"endpoint_class": "public-http", "address_family": "ipv4"},
+      "expect_sell": false,
+      "expect_state": "unknown"
+    },
+    {
+      "name": "state-disagrees-with-evidence",
+      "note": "An envelope claiming up with no successful payload is rejected, not trusted.",
+      "delivery_state": "up",
+      "customer_path": {"endpoint_class": "public-http", "address_family": "ipv4", "attempts": 1},
+      "expect_sell": false,
+      "expect_state": "unknown",
+      "must_mention": "disagree"
+    },
+    {
+      "name": "no-entitlement",
+      "entitlement": null,
+      "expect_sell": false,
+      "must_mention": "entitlement"
+    },
+    {
+      "name": "unparsable-observed-at",
+      "observed_at": "yesterday",
+      "expect_sell": false,
+      "expect_state": "unknown"
+    }
+  ]
+}
