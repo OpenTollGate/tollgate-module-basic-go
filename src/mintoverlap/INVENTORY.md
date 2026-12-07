@@ -47,6 +47,39 @@ Until both exist, `Substantial` returns false and the roadmap item is open.
 This package makes the question checkable; it does not answer it, and nothing
 here should be read as claiming the overlap has been achieved.
 
+## The proposed shared list
+
+The decision taken was to publish a shared default list both sides can adopt,
+rather than wait on either project to change its own defaults. It is
+`SharedDefaults()` in `shared_defaults.go`, and it is deliberately one entry:
+
+```
+https://mint.coinos.io
+```
+
+The reasoning, stated so it can be argued with:
+
+- It is already first in TollGate's shipped defaults, so adopting it produces a
+  non-empty intersection with TollGate **without asking TollGate to change
+  anything**. The tests assert exactly that, against the real list.
+- fips-exit ships no defaults, so it can adopt the list wholesale with no
+  conflict — there is nothing for it to override.
+- One entry is the point. A longer list would be the union of two projects'
+  preferences and would ask every operator to trust issuers they never chose.
+  One common mint is enough for a payment to exist, which is the objective.
+
+What this does **not** claim: that either project has agreed, that any operator
+accepts the mint, or that agreeing on a URL settles terms, fees, unit or
+issuer trust. A shared string prevents an avoidable mismatch; it does not
+constitute settlement.
+
+`shared_defaults_test.go` pins the properties rather than the membership —
+well-formed and normalised, no duplicates, intersects TollGate, substantial at a
+0.5 threshold, complete when adopted wholesale by a project that ships nothing,
+and short. Membership may change; the properties may not. The intersection test
+was verified to fail when the entry is replaced with a non-TollGate mint, so it
+is a working fence rather than decoration.
+
 ## Normalisation matters
 
 The same mint is written many ways: `https://Mint.Example`,
