@@ -1,0 +1,61 @@
+# tollgate-module-basic-go: gitleaks fingerprint exemptions.
+#
+# Format: one fingerprint per line, `commit:file:rule:start-line`, exactly as
+# gitleaks prints it (gitleaks 8.30.1). A fingerprint exempts ONE finding at ONE
+# commit; the same value in a new commit, at another line or under another
+# rule is still reported. The file is read from the repository root, which is
+# where both scan lanes run gitleaks.
+#
+# The 28 lines below are newer than the triage that .gitleaks.toml carries over
+# from #764 (its baseline is of 2026-10-08): 27 were committed after that day,
+# one on it. All are test material by the files' own words. No value is
+# repeated here, on purpose.
+
+
+# ---- cross-vectors/generate/main.go: `fixtureSecretHex`, the key that signs the
+# canonical cross-vectors. The file says of it: "Throwaway key, minted for
+# these vectors, never used anywhere else." The file has since left the tree.
+0ad050cf9cbd49677107d39db41a4933b219eea9:cross-vectors/generate/main.go:generic-api-key:33
+
+# ---- src/mptcp_bonding/tunnel_test.go: `PrivateKey` of the two tunnel configs
+# made up for the bonding test. The peer is 203.0.113.10 (TEST-NET-3, never
+# routable) and the tunnel addresses are in 10.99.99.0/24; one key, on four
+# lines, each seen again at the commits that moved it.
+00f976846b5ba1cb4848e924458bc32238fbc8cf:src/mptcp_bonding/tunnel_test.go:generic-api-key:42
+00f976846b5ba1cb4848e924458bc32238fbc8cf:src/mptcp_bonding/tunnel_test.go:generic-api-key:52
+2dd8d45b566954f97131e34701f37c3ede50549b:src/mptcp_bonding/tunnel_test.go:generic-api-key:42
+2dd8d45b566954f97131e34701f37c3ede50549b:src/mptcp_bonding/tunnel_test.go:generic-api-key:52
+3ded0d6bd672830f9dc68cccd33117e4a1ac70e0:src/mptcp_bonding/tunnel_test.go:generic-api-key:42
+3ded0d6bd672830f9dc68cccd33117e4a1ac70e0:src/mptcp_bonding/tunnel_test.go:generic-api-key:52
+5bbfb036ff2b750d8ce346efd3e8bb921c6a1dd5:src/mptcp_bonding/tunnel_test.go:generic-api-key:42
+5bbfb036ff2b750d8ce346efd3e8bb921c6a1dd5:src/mptcp_bonding/tunnel_test.go:generic-api-key:52
+c0cd4e39d317e807335a7333a6e864f7677e5f80:src/mptcp_bonding/tunnel_test.go:generic-api-key:41
+c0cd4e39d317e807335a7333a6e864f7677e5f80:src/mptcp_bonding/tunnel_test.go:generic-api-key:51
+da1388bb861a00fb6e27a57104ea4b2f0489e087:src/mptcp_bonding/tunnel_test.go:generic-api-key:42
+da1388bb861a00fb6e27a57104ea4b2f0489e087:src/mptcp_bonding/tunnel_test.go:generic-api-key:52
+ea6347d7c407a6e96eafdb9fbf3a33e9cc4405b4:src/mptcp_bonding/tunnel_test.go:generic-api-key:42
+ea6347d7c407a6e96eafdb9fbf3a33e9cc4405b4:src/mptcp_bonding/tunnel_test.go:generic-api-key:52
+
+# ---- src/tollwallet/v2_keyset_spellings_test.go: `v2KeysetFull`, the id of a
+# V2 keyset, pinned so that a derivation change breaks in this test. An id is
+# derived from the set's public keys; the test runs against an in-process stub
+# mint and sends nothing to a live mint.
+286d1e87d8b704803d26834c6ef8f1e220be361d:src/tollwallet/v2_keyset_spellings_test.go:generic-api-key:35
+aa677c0009d80080053d7a29a65746bd827f49d4:src/tollwallet/v2_keyset_spellings_test.go:generic-api-key:24
+c41e5610ec8a23412a47e859705c317c4ca499ed:src/tollwallet/v2_keyset_spellings_test.go:generic-api-key:24
+
+# ---- tests/packaging/admin-board-*_test.sh: `TOLLGATE_ADMIN_PASSWORD` holding
+# example operator passwords. These tests prove the installer IGNORES a supplied
+# password (the fixed provisional default wins, and the first login forces a
+# new one); the examples never reach root. One of the two files has since left
+# the tree.
+00f976846b5ba1cb4848e924458bc32238fbc8cf:tests/packaging/admin-board-defaults-to-tollgate_test.sh:generic-api-key:362
+1f1181a97d10677ceb1916e9626902a5222fd954:tests/packaging/admin-board-requires-credential_test.sh:generic-api-key:562
+2dd8d45b566954f97131e34701f37c3ede50549b:tests/packaging/admin-board-defaults-to-tollgate_test.sh:generic-api-key:362
+31dc35b92447e65517ab9774480321218ea1e7d2:tests/packaging/admin-board-requires-credential_test.sh:generic-api-key:562
+3ded0d6bd672830f9dc68cccd33117e4a1ac70e0:tests/packaging/admin-board-defaults-to-tollgate_test.sh:generic-api-key:362
+7318b8c2e28013bd6fc87d88779d4077fb43567d:tests/packaging/admin-board-requires-credential_test.sh:generic-api-key:429
+8a5c8b385bdde48a640341d553e044ff40a398d7:tests/packaging/admin-board-defaults-to-tollgate_test.sh:generic-api-key:362
+da1388bb861a00fb6e27a57104ea4b2f0489e087:tests/packaging/admin-board-defaults-to-tollgate_test.sh:generic-api-key:362
+ea6347d7c407a6e96eafdb9fbf3a33e9cc4405b4:tests/packaging/admin-board-defaults-to-tollgate_test.sh:generic-api-key:362
+f093b1ba9de66de6cf0a4f73277830ae3a1c8ad5:tests/packaging/admin-board-requires-credential_test.sh:generic-api-key:429
