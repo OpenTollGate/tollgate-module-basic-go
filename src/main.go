@@ -740,6 +740,8 @@ func bindAndServeAPI(addr string) error {
 // still upgrades on the first reachable mint, exactly as before.
 func installMerchant(merchantInstance merchant.MerchantInterface) {
 	swapMerchant(merchantInstance)
+	installSaleGate(merchantInstance)
+	installReserveAlarm(merchantInstance)
 
 	if deg, ok := merchantInstance.(*merchant.MerchantDegraded); ok {
 		if deg.StorageIncompatible() {

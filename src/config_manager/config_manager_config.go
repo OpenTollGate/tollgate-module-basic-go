@@ -27,6 +27,34 @@ type Config struct {
 	ResellerMode     bool                `json:"reseller_mode"`
 	RedirectURL      string              `json:"redirect_url,omitempty"`
 	AuthDelaySeconds int                 `json:"auth_delay_seconds,omitempty"`
+	// UplinkGate selects whether this router refuses sales it cannot justify
+	// with its own path measurement: "off" (default, no gate installed),
+	// "observe" (decisions logged, sales never refused) or "enforce" (a
+	// denial refuses the sale before any money moves). An unknown value is
+	// treated as off and logged; it is never silently treated as enforce.
+	UplinkGate string `json:"uplink_gate,omitempty"`
+	// UplinkGateProbeURL is fetched through the path this router sells. It must
+	// return 200 with at least UplinkGateProbeBytes. Empty means no probe, and
+	// enforce refuses to arm without it.
+	UplinkGateProbeURL string `json:"uplink_gate_probe_url,omitempty"`
+	// UplinkGateProbeBytes is the minimum payload the probe must receive.
+	// A short body is a failure: a captive portal can answer 200 with a page.
+	UplinkGateProbeBytes int64 `json:"uplink_gate_probe_bytes,omitempty"`
+	// UplinkGateProbeBody, when set, must appear in the response body so that
+	// a substituted origin is detected rather than counted as success.
+	UplinkGateProbeBody string `json:"uplink_gate_probe_body,omitempty"`
+	// ReserveAlarmBelowSat raises an operator alarm when the local wallet falls
+	// below this many sat. Zero disables it. It never refuses a sale: the
+	// customer's whole token is forwarded upstream whether or not the router
+	// holds a reserve.
+	ReserveAlarmBelowSat int64 `json:"reserve_alarm_below_sat,omitempty"`
+	// ReserveTargetSat is the balance the operator would like to hold. Advisory
+	// only; reported as headroom and never enforced.
+	ReserveTargetSat int64 `json:"reserve_target_sat,omitempty"`
+	// ReservePrefund reports that the operator has opted into keeping a funded
+	// wallet. False is the default and is not a failure: the zero-float
+	// bootstrap does not depend on it.
+	ReservePrefund bool `json:"reserve_prefund,omitempty"`
 	// Wallet selects the Cashu backend the merchant service runs on
 	// (#1139): "" or "default" = the in-process gonuts wallet (identical
 	// to the pre-selection behavior for legacy configs without the
@@ -470,6 +498,13 @@ func NewDefaultConfig() *Config {
 		Metric:       "bytes",
 		ShowSetup:    true,
 		ResellerMode: true,
+		// The uplink gate and the reserve alarm are both off by default: a
+		// router that has configured neither measures nothing and alarms about
+		// nothing, which is the behaviour every existing deployment has.
+		UplinkGate:           "off",
+		ReserveAlarmBelowSat: 0,
+		ReserveTargetSat:     0,
+		ReservePrefund:       false,
 		UpstreamDetector: UpstreamDetectorConfig{
 			ProbeTimeout:          10 * time.Second,
 			ProbeRetryCount:       3,
