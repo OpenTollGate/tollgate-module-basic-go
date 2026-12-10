@@ -18,6 +18,27 @@ func (m *MockResellerChecker) IsResellerModeActive() bool {
 	return args.Bool(0)
 }
 
+// isolatePostSwitch keeps the post-switch verification that a successful
+// switch starts in the background off the host network. Without these seams
+// the goroutine runs the real `ip route show default`; on any machine that
+// has a default route it then probes that gateway and asks the connector for
+// the active STA, which these fixtures never expected (#1233 added that call),
+// so the unexpected mock call panics the whole package — usually in a later
+// test, because the goroutine outlives the one that started it. A network
+// namespace without a default route hides the failure. Reporting no active
+// STA ends the check before it can blacklist, publish or reach another
+// unmocked call.
+func isolatePostSwitch(um *UpstreamManager, connector *MockConnector) {
+	um.runCommandFn = func(name string, args ...string) ([]byte, error) {
+		if name == "ip" {
+			return []byte("default via 192.0.2.1 dev wlan0\n"), nil
+		}
+		return nil, fmt.Errorf("test: %s is not available", name)
+	}
+	um.tollGateProbeFn = func(string) bool { return false }
+	connector.On("GetActiveSTA").Return(nil, fmt.Errorf("test: no active STA")).Maybe()
+}
+
 func TestUpstreamManager_DefaultConfig(t *testing.T) {
 	config := DefaultUpstreamManagerConfig()
 	assert.Equal(t, 300, int(config.ScanInterval.Seconds()))
@@ -183,6 +204,7 @@ func TestUpstreamManager_RunScanCycle_NoActiveUpstream(t *testing.T) {
 	config := DefaultUpstreamManagerConfig()
 
 	um := NewUpstreamManager(connector, scanner, reseller, config)
+	isolatePostSwitch(um, connector)
 
 	scanner.On("ScanAllRadios").Return([]NetworkInfo{
 		{SSID: "MyNet", Signal: -45, Radio: "radio0"},
@@ -225,6 +247,7 @@ func TestUpstreamManager_RunScanCycle_AboveHysteresis_Switches(t *testing.T) {
 	config := DefaultUpstreamManagerConfig()
 
 	um := NewUpstreamManager(connector, scanner, reseller, config)
+	isolatePostSwitch(um, connector)
 
 	scanner.On("ScanAllRadios").Return([]NetworkInfo{
 		{SSID: "MyNet", Signal: -40, Radio: "radio0"},
@@ -247,6 +270,7 @@ func TestUpstreamManager_RunScanCycle_BelowSignalFloor(t *testing.T) {
 	config := DefaultUpstreamManagerConfig()
 
 	um := NewUpstreamManager(connector, scanner, reseller, config)
+	isolatePostSwitch(um, connector)
 
 	scanner.On("ScanAllRadios").Return([]NetworkInfo{
 		{SSID: "MyNet", Signal: -80, Radio: "radio0"},
@@ -564,6 +588,7 @@ func TestUpstreamManager_PostSwitch_NoBlacklistWhenConnectivityOK(t *testing.T) 
 	config := DefaultUpstreamManagerConfig()
 
 	um := NewUpstreamManager(connector, scanner, reseller, config)
+	isolatePostSwitch(um, connector)
 
 	scanner.On("ScanAllRadios").Return([]NetworkInfo{
 		{SSID: "MyNet", Signal: -40, Radio: "radio0"},
