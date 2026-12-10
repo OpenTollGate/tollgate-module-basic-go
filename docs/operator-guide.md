@@ -146,7 +146,25 @@ commit: a1b2c3d
 build_time: 2026-07-03T10:00:00Z
 go_version: go1.23.0
 openwrt_version: OpenWrt 24.10.0
+update check: up to date: v0.5.0 is the newest on channel stable (checked 2026-07-03T10:00:00Z)
 ```
+
+The last line is the release-channel status: whether the channel this router
+follows carries something newer than the version it runs. It is reported from
+the daemon's cache, so polling this command never sends the router to the
+internet. Force a live check when you want a current answer:
+
+```sh
+tollgate version --check
+```
+
+`update check: UNKNOWN — …` means the answer could not be established (the
+source was unreachable, or the installed version is a branch build rather
+than a release marker). It never means "up to date". `not run yet` means the
+first automatic check has not completed. See
+[update-detection.md](update-detection.md) for the source, the channel
+semantics and the full state machine. Detection is report-only: nothing in
+this path installs, restarts or reloads anything.
 
 ### Logs
 

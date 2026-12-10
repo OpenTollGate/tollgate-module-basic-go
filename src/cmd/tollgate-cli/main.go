@@ -62,6 +62,12 @@ type CLIResponse struct {
 
 var jsonOutput bool
 
+// versionCheck is set by `tollgate version --check` and forwarded to the
+// daemon as flags["check"]. Without it the version command reports the CACHED
+// answer, so a monitoring poll of the socket never sends a router to the
+// internet. Only the explicit flag forces a live fetch.
+var versionCheck bool
+
 // version is set at build time via -ldflags "-X main.version=<tag>". The
 // literal is the non-release sentinel (same convention as src/cli's Version):
 // a plain `go build` must not pass itself off as a release. It feeds cobra's
@@ -353,9 +359,17 @@ runs from — must reconnect on the new one.`,
 var versionCmd = &cobra.Command{
 	Use:   "version",
 	Short: "Show version information",
-	Long:  "Display TollGate version and build information",
+	Long: `Display TollGate version and build information.
+
+By default the release-channel status is reported from the daemon's cache,
+so polling this command never sends the router to the internet. Pass --check
+to force a live check against the release feed.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return sendCommandAndDisplay("version", []string{}, nil)
+		var flags map[string]string
+		if versionCheck {
+			flags = map[string]string{"check": "true"}
+		}
+		return sendCommandAndDisplay("version", []string{}, flags)
 	},
 }
 
@@ -617,6 +631,12 @@ func init() {
 
 	logsCmd.Flags().IntP("tail", "n", 0, "Number of lines to show from the end (0 = all)")
 	logsCmd.Flags().BoolP("follow", "f", false, "Follow log output (like tail -f)")
+
+	// --check forces a live release check instead of the daemon's cached
+	// answer. Deliberately not a persistent flag: only `version` has a
+	// cached-vs-live distinction, and a router should not perform an
+	// outbound fetch because some other subcommand happened to parse it.
+	versionCmd.Flags().BoolVar(&versionCheck, "check", false, "Force a live check against the release feed (default: report the cached result)")
 
 	drainCashuCmd.Flags().BoolVarP(&drainAssumeYes, "yes", "y", false, "Assume yes; skip the interactive confirmation prompt (for automation)")
 

@@ -98,6 +98,13 @@ func GetConfigSchema() []FieldSchema {
 			},
 		},
 		{
+			Name: "Update", JSONKey: "update", Type: "object",
+			Description: "Release channel this router follows", Required: true, Editable: true,
+			Children: []FieldSchema{
+				{Name: "Channel", JSONKey: "channel", Type: "string", Description: "Release channel to follow: stable = tagged releases only; alpha = newest pre-release (pre/alpha/beta/rc) on the channel", Default: "stable", Required: true, Editable: true, Enum: []string{"stable", "alpha"}},
+			},
+		},
+		{
 			Name: "UpstreamDetector", JSONKey: "upstream_detector", Type: "object",
 			Description: "Upstream gateway detector configuration", Required: true, Editable: true,
 			Children: []FieldSchema{

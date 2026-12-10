@@ -30,6 +30,7 @@ import (
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/utils"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/valve"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/wireless_gateway_manager"
+	"github.com/OpenTollGate/tollgate-module-basic-go/updatecheck"
 	"github.com/nbd-wtf/go-nostr"
 	"github.com/sirupsen/logrus"
 	"golang.org/x/time/rate"
@@ -452,6 +453,12 @@ var (
 )
 
 var cliServer *cli.CLIServer
+
+// updateChecker is the daemon's single release-channel checker. It is set once
+// during startup and read by the CLI seam through updateStatusAdapter. Nothing
+// else may construct one: two checkers would double the feed polling for no
+// benefit and could report two different answers.
+var updateChecker *updatecheck.Checker
 
 // The money path. See startup_gate.go for why it is bound before the
 // mint-dependent construction, and bootSequence for the order.
@@ -913,6 +920,13 @@ func (a peeringStatusAdapter) PeeringStatus() []cli.PeeringSession {
 func initCLIServer() {
 	cliServer = cli.NewCLIServer(configManager, merchantProvider.inner, sharedConnector, sharedScanner, upstreamManager)
 
+	// Start the update checker before the socket is bound, so the very first
+	// `tollgate version` a customer or the board makes already has a cached
+	// answer to report. The checker never blocks startup: Start() returns
+	// immediately and the first fetch runs in the background after
+	// InitialDelay.
+	startUpdateChecker()
+
 	err := cliServer.Start()
 	if err != nil {
 		mainLogger.WithError(err).Error("Failed to start CLI server")
@@ -920,6 +934,40 @@ func initCLIServer() {
 	}
 
 	mainLogger.Info("CLI server initialized and listening on Unix socket")
+}
+
+// startUpdateChecker wires the release-channel checker to the daemon and the
+// CLI seam. It is deliberately separate from initCLIServer's socket work so a
+// failure here can never keep the operator's socket from coming up.
+//
+// The checker is READ-ONLY by construction: it fetches a feed, compares, and
+// caches the answer in memory. It never installs, upgrades, restarts or
+// persists anything, which is what keeps it outside the fund-safety and
+// crash-consistency rules that govern everything else in this daemon.
+func startUpdateChecker() {
+	checker := updatecheck.NewChecker(updatecheck.Options{
+		// The installed version is read through the same accessor the version
+		// command reports, so the two can never disagree about what is running.
+		Current: func() string { return cli.Version },
+		// The channel is read per check rather than captured, so switching it in
+		// settings takes effect on the next tick without a daemon restart.
+		Channel: func() string {
+			if configManager == nil || configManager.GetConfig() == nil {
+				return updatecheck.ChannelStable
+			}
+			return configManager.GetConfig().UpdateChannel()
+		},
+		Fetch: func(ctx context.Context, channel string) (string, error) {
+			return updatecheck.NewFetcher(nil, "").LatestReleaseTag(ctx, channel)
+		},
+		InitialDelay: updatecheck.DefaultInitialDelay,
+	})
+
+	updateChecker = checker
+	if cliServer != nil {
+		cliServer.SetUpdateStatusProvider(updateStatusAdapter{checker: checker})
+	}
+	checker.Start(context.Background())
 }
 
 // Lookup sources for getMacAddress, as package-level vars rather than string
