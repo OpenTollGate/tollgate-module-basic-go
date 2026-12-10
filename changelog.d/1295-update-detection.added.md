@@ -15,4 +15,4 @@
   `update.channel` (`stable` or `alpha`) and defaults to `stable`. Nothing
   under `/etc/tollgate` is written, no service is reloaded, no listener is
   opened, and no route is added on the guest-reachable payment port.
-  ([#1294](https://github.com/OpenTollGate/tollgate-module-basic-go/pull/1294))
+  ([#1295](https://github.com/OpenTollGate/tollgate-module-basic-go/pull/1295))
