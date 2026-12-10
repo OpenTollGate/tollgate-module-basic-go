@@ -6,6 +6,7 @@ require (
 	github.com/OpenTollGate/tollgate-module-basic-go/src/config_manager v0.0.0
 	github.com/OpenTollGate/tollgate-module-basic-go/src/merchant v0.0.0
 	github.com/OpenTollGate/tollgate-module-basic-go/src/wireless_gateway_manager v0.0.0
+	github.com/OpenTollGate/tollgate-module-basic-go/src/updatecheck v0.0.0-00010101000000-000000000000
 	github.com/nbd-wtf/go-nostr v0.51.12
 	github.com/sirupsen/logrus v1.9.3
 	github.com/stretchr/testify v1.12.1
@@ -106,4 +107,5 @@ replace (
 	github.com/OpenTollGate/tollgate-module-basic-go/src/utils => ../utils
 	github.com/OpenTollGate/tollgate-module-basic-go/src/valve => ../valve
 	github.com/OpenTollGate/tollgate-module-basic-go/src/wireless_gateway_manager => ../wireless_gateway_manager
+	github.com/OpenTollGate/tollgate-module-basic-go/src/updatecheck => ../updatecheck
 )

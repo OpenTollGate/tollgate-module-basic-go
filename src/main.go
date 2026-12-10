@@ -25,6 +25,7 @@ import (
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/identity"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/merchant"
 	merchant_types "github.com/OpenTollGate/tollgate-module-basic-go/src/merchant_types"
+	"github.com/OpenTollGate/tollgate-module-basic-go/src/updatecheck"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/upstream_detector"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/upstream_session_manager"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/utils"
@@ -694,6 +695,11 @@ func bootSequence(addr string, construct merchantConstructor) error {
 	initUpstreamDetector()
 
 	apiStartup.markReady()
+
+	// Read-only release check. Started after the API is ready and delayed 60s
+	// so it never competes with startup; it installs nothing and persists
+	// nothing (see src/updatecheck).
+	initUpdateChecker()
 	return nil
 }
 
@@ -878,10 +884,85 @@ func (r *resellerModeAdapter) IsResellerModeActive() bool {
 	return cfg != nil && cfg.ResellerMode
 }
 
+// initUpdateChecker wires the release check. Detect-and-report only: the
+// checker never installs, restarts, reloads a service, or writes router state —
+// structurally, because its package cannot import those capabilities (see
+// src/updatecheck/readonly_test.go).
+func initUpdateChecker() {
+	checker := updatecheck.NewChecker(updatecheck.Options{
+		Installed: cli.Version,
+		Channel: func() string {
+			if configManager == nil {
+				return updatecheck.ChannelStable
+			}
+			cfg := configManager.GetConfig()
+			if cfg == nil {
+				return updatecheck.ChannelStable
+			}
+			return cfg.Update.Channel
+		},
+		TargetSupported: apkLaneSupported,
+	})
+	if cliServer != nil {
+		cliServer.SetUpdateStatusProvider(updateStatusAdapter{checker: checker})
+	}
+	checker.Start(context.Background(), updateFirstCheckDelay)
+	mainLogger.Info("Update checker initialized (read-only, no persistence); first check in 60s")
+}
+
+// updateFirstCheckDelay keeps the first feed read off the startup path.
+const updateFirstCheckDelay = 60 * time.Second
+
+// apkLaneSupported reports whether this image is on the feature lane.
+// 25.12/apk is the only supported target; 24.10/ipk is frozen. Detection is by
+// the package manager's own state directory, never by parsing
+// /etc/openwrt_release: a release string can be edited, an apk database
+// cannot.
+func apkLaneSupported() bool {
+	_, err := os.Stat("/etc/apk")
+	return err == nil
+}
+
+type updateStatusAdapter struct {
+	checker *updatecheck.Checker
+}
+
+func (a updateStatusAdapter) UpdateStatus(force bool) cli.UpdateStatus {
+	var st updatecheck.Status
+	if force {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		st = a.checker.Check(ctx)
+	} else {
+		st = a.checker.Status()
+	}
+	return toCLIUpdateStatus(st)
+}
+
+func toCLIUpdateStatus(st updatecheck.Status) cli.UpdateStatus {
+	out := cli.UpdateStatus{
+		Installed:       st.Installed,
+		Channel:         st.Channel,
+		Source:          st.Source,
+		UpdateAvailable: st.UpdateAvailable,
+		State:           string(st.State),
+		Reason:          st.Reason,
+	}
+	if !st.CheckedAt.IsZero() {
+		out.CheckedAt = st.CheckedAt.UTC().Format(time.RFC3339)
+	}
+	if st.Latest != nil {
+		out.Latest = &cli.UpdateRelease{Version: st.Latest.Version, Link: st.Latest.Link}
+		if !st.Latest.Published.IsZero() {
+			out.Latest.Published = st.Latest.Published.UTC().Format(time.RFC3339)
+		}
+	}
+	return out
+}
+
 type peeringStatusAdapter struct {
 	usm *upstream_session_manager.UpstreamSessionManager
 }
-
 func (a peeringStatusAdapter) PeeringStatus() []cli.PeeringSession {
 	if a.usm == nil {
 		return nil

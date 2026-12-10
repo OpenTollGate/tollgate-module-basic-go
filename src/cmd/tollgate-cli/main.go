@@ -350,12 +350,24 @@ runs from — must reconnect on the new one.`,
 	},
 }
 
+var versionCheck bool
+
 var versionCmd = &cobra.Command{
 	Use:   "version",
 	Short: "Show version information",
-	Long:  "Display TollGate version and build information",
+	Long: `Display TollGate version and build information.
+
+With --check, ask the running daemon to perform a live release check now
+instead of reporting the cached answer. This is read-only: it reports whether
+the configured release channel carries something newer and installs nothing.
+The check refuses to guess — an unreachable source or an unexpected payload is
+reported as "unknown", never as "up to date".`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return sendCommandAndDisplay("version", []string{}, nil)
+		var flags map[string]string
+		if versionCheck {
+			flags = map[string]string{"check": "true"}
+		}
+		return sendCommandAndDisplay("version", []string{}, flags)
 	},
 }
 
@@ -619,6 +631,8 @@ func init() {
 	logsCmd.Flags().BoolP("follow", "f", false, "Follow log output (like tail -f)")
 
 	drainCashuCmd.Flags().BoolVarP(&drainAssumeYes, "yes", "y", false, "Assume yes; skip the interactive confirmation prompt (for automation)")
+
+	versionCmd.Flags().BoolVar(&versionCheck, "check", false, "perform a live release check now (read-only)")
 
 	drainCmd.AddCommand(drainCashuCmd)
 	walletCmd.AddCommand(drainCmd, balanceCmd, infoCmd, fundCmd, issueCmd)
