@@ -33,7 +33,19 @@ type Config struct {
 	// section), "cdk" = the cdk-walletd sidecar daemon over AF_UNIX at
 	// Socket. The selection seam is tollwallet.OpenWallet; the merchant
 	// service routes every wallet construction through it.
-	Wallet                 WalletBackendConfig          `json:"wallet,omitempty"`
+	Wallet WalletBackendConfig `json:"wallet,omitempty"`
+	// Update selects which release channel this router follows (operator
+	// decision 2026-12-09: both stable and alpha exist, the operator switches
+	// between them in settings). This is one config axis with two values, not
+	// "track both at once": the configured channel is the one the checker
+	// compares against and the other is never fetched.
+	//
+	// It lives HERE, on the main Config, rather than on InstallConfig.
+	// InstallConfig.ReleaseChannel is dead: InstallConfig is absent from
+	// GetConfigSchema and is not covered by TestSchemaCoversAllConfigStruct
+	// Fields, so a value stored there would never render in the admin board.
+	// Removing that dead field is a separate change.
+	Update                 UpdateConfig                 `json:"update"`
 	UpstreamDetector       UpstreamDetectorConfig       `json:"upstream_detector"`
 	UpstreamSessionManager UpstreamSessionManagerConfig `json:"upstream_session_manager"`
 	UpstreamWifi           UpstreamWifiConfig           `json:"upstream_wifi"`
@@ -211,6 +223,28 @@ type WalletBackendConfig struct {
 	Backend string `json:"backend,omitempty"`
 	// Socket is the sidecar's AF_UNIX socket path (backend=cdk only).
 	Socket string `json:"socket,omitempty"`
+}
+
+// UpdateConfig holds the release-channel selection.
+type UpdateConfig struct {
+	// Channel is the release channel this router follows: "stable" or
+	// "alpha". An empty value means stable, so a config written before the
+	// field existed keeps working without a migration write.
+	Channel string `json:"channel,omitempty"`
+}
+
+// UpdateChannel returns the configured release channel with the empty value
+// resolved to stable. An unrecognised value is returned as-is so the checker
+// reports it rather than silently following a channel nobody selected.
+func (c *Config) UpdateChannel() string {
+	if c == nil {
+		return "stable"
+	}
+	ch := strings.ToLower(strings.TrimSpace(c.Update.Channel))
+	if ch == "" {
+		return "stable"
+	}
+	return ch
 }
 
 // UpstreamDetectorConfig holds configuration for the upstream_detector module
@@ -464,6 +498,9 @@ func NewDefaultConfig() *Config {
 		Wallet: WalletBackendConfig{
 			Backend: "default",
 			Socket:  "/var/run/cdk-walletd.sock",
+		},
+		Update: UpdateConfig{
+			Channel: "stable",
 		},
 		StepSize:     22020096, // 21 MiB
 		Margin:       0.1,
