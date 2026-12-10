@@ -213,7 +213,9 @@ func HashpriceFromNbits(nbits uint32) float64 {
 	if diff <= 0 {
 		return 0
 	}
-	networkHashrateTh := diff * 4294967296.0 / 1e12
+	// Expected hashes per block divided by the 600-second block interval
+	// gives hashes per SECOND. Hashprice is sats per GH/s per DAY.
+	networkHashrateTh := diff * 4294967296.0 / 600.0 / 1e12
 	if networkHashrateTh <= 0 {
 		return 0
 	}
