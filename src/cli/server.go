@@ -43,6 +43,7 @@ type CLIServer struct {
 	scanner          wireless_gateway_manager.ScannerInterface
 	upstreamManager  *wireless_gateway_manager.UpstreamManager
 	peeringProvider  PeeringStatusProvider
+	updateProvider   UpdateStatusProvider
 	startTime        time.Time
 	listener         net.Listener
 	// running is read by the accept loop (another goroutine) and written
@@ -88,6 +89,12 @@ func NewCLIServer(configManager *config_manager.ConfigManager, merchantProvider 
 // admin board. It is optional: a CLI-only build still answers with no peers.
 func (s *CLIServer) SetPeeringStatusProvider(p PeeringStatusProvider) {
 	s.peeringProvider = p
+}
+
+// SetUpdateStatusProvider wires the cached release-check view. Optional, and
+// the fallback is deliberately `unknown` rather than `up_to_date`.
+func (s *CLIServer) SetUpdateStatusProvider(p UpdateStatusProvider) {
+	s.updateProvider = p
 }
 
 func (s *CLIServer) manualPauseDuration() time.Duration {
@@ -270,7 +277,7 @@ func (s *CLIServer) processCommand(msg CLIMessage) CLIResponse {
 	case "status":
 		return s.handleStatusCommand(msg.Args, msg.Flags)
 	case "version":
-		return s.handleVersionCommand()
+		return s.handleVersionCommand(msg.Flags)
 	case "config":
 		return s.handleConfigCommand(msg.Args, msg.Flags)
 	case "health":
@@ -754,12 +761,26 @@ func (s *CLIServer) handleStatusCommand(args []string, flags map[string]string) 
 	}
 }
 
-// handleVersionCommand returns version information
-func (s *CLIServer) handleVersionCommand() CLIResponse {
+// handleVersionCommand returns version information. With flags["check"] set it
+// performs a live release check over the existing unix socket instead of
+// reporting the cached view. Read-only either way: it installs nothing.
+func (s *CLIServer) handleVersionCommand(flags map[string]string) CLIResponse {
+	force := flags["check"] == "true"
+	update := UnknownUpdateStatus(Version, "no update checker is wired in this build")
+	if s.updateProvider != nil {
+		update = s.updateProvider.UpdateStatus(force)
+	}
+
+	data := map[string]interface{}{}
+	for k, v := range GetFullVersionInfo() {
+		data[k] = v
+	}
+	data["update"] = update
+
 	return CLIResponse{
 		Success:   true,
-		Message:   GetFormattedVersionInfo(),
-		Data:      GetFullVersionInfo(),
+		Message:   GetFormattedVersionInfo() + "\n" + FormatUpdateStatus(update),
+		Data:      data,
 		Timestamp: time.Now(),
 	}
 }

@@ -208,6 +208,14 @@ func GetConfigSchema() []FieldSchema {
 			Enum: []string{"board", "luci"},
 		},
 		{
+			Name: "Update", JSONKey: "update", Type: "object",
+			Description: "Release channel this router tracks. stable = plain releases only; alpha = pre-releases included. An empty value means stable, so an upgraded router needs no migration. Changing it affects what is reported as available; it never installs anything by itself.",
+			Editable:    true,
+			Children: []FieldSchema{
+				{Name: "Channel", JSONKey: "channel", Type: "string", Description: "Release channel to compare against", Default: "stable", Required: true, Editable: true, Enum: []string{"stable", "alpha"}},
+			},
+		},
+		{
 			Name: "MultiWAN", JSONKey: "multi_wan", Type: "object", Description: "Optional multi-uplink policy intent; omission leaves existing behavior unchanged. Validation and derivation do not apply router configuration.", Editable: true,
 			Children: []FieldSchema{
 				{Name: "Enabled", JSONKey: "enabled", Type: "bool", Description: "Enable multi-WAN policy intent.", Editable: true},

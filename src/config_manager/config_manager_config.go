@@ -95,7 +95,32 @@ type Config struct {
 	// keeps the legacy mapping rather than fighting over a port. See
 	// docs/architecture/default-ui-and-entry-port-decision.md (D1-D4).
 	EntryUI string `json:"entry_ui"`
+	// Update selects which release channel this router tracks (D1: one axis,
+	// two values — the configured channel is the one compared against, the
+	// other is not fetched). It is declared intent: nothing in the update
+	// path writes router state, and an EMPTY value means "stable" so an
+	// upgraded router needs no migration write to get the default.
+	//
+	// It lives here rather than on InstallConfig.ReleaseChannel because that
+	// struct is not in GetConfigSchema, is never written, and is not the file
+	// the board edits (see docs/architecture/update-check-decision.md).
+	Update UpdateConfig `json:"update,omitempty"`
 }
+
+// UpdateConfig is the operator-selectable release-channel axis.
+type UpdateConfig struct {
+	// Channel is "stable" (plain releases only) or "alpha" (pre-releases
+	// included). Empty is the upgraded-config sentinel and reads as stable.
+	Channel string `json:"channel"`
+}
+
+// The release-channel vocabulary, declared once here so the schema entry, the
+// default config, and the checker all consume the same two values instead of
+// restating them (the repo's one-declaration-per-fact rule).
+const (
+	UpdateChannelStable = "stable"
+	UpdateChannelAlpha  = "alpha"
+)
 
 type UpstreamWifiConfig struct {
 	ScanIntervalSeconds    int  `json:"scan_interval_seconds"`
@@ -443,6 +468,12 @@ func NewDefaultConfig() *Config {
 		ConfigVersion: "v0.0.11",
 		LogLevel:      "info",
 		AcceptedMints: mints,
+		// Update.Channel ships as "stable" so a fresh install and the schema
+		// declare the same default (TestSchemaDefaultsMatchNewDefaultConfig
+		// enforces the parity). An upgraded config that predates the field
+		// deserialises to "", which the checker reads as stable — so no
+		// migration write is needed for existing routers.
+		Update: UpdateConfig{Channel: UpdateChannelStable},
 		ProfitShare: []ProfitShareConfig{
 			{
 				Factor:   0.79,
