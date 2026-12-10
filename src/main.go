@@ -963,6 +963,7 @@ func toCLIUpdateStatus(st updatecheck.Status) cli.UpdateStatus {
 type peeringStatusAdapter struct {
 	usm *upstream_session_manager.UpstreamSessionManager
 }
+
 func (a peeringStatusAdapter) PeeringStatus() []cli.PeeringSession {
 	if a.usm == nil {
 		return nil
