@@ -43,6 +43,7 @@ type CLIServer struct {
 	scanner          wireless_gateway_manager.ScannerInterface
 	upstreamManager  *wireless_gateway_manager.UpstreamManager
 	peeringProvider  PeeringStatusProvider
+	updateProvider   UpdateStatusProvider
 	startTime        time.Time
 	listener         net.Listener
 	// running is read by the accept loop (another goroutine) and written
@@ -270,7 +271,7 @@ func (s *CLIServer) processCommand(msg CLIMessage) CLIResponse {
 	case "status":
 		return s.handleStatusCommand(msg.Args, msg.Flags)
 	case "version":
-		return s.handleVersionCommand()
+		return s.handleVersionCommand(msg.Flags)
 	case "config":
 		return s.handleConfigCommand(msg.Args, msg.Flags)
 	case "health":
@@ -754,13 +755,48 @@ func (s *CLIServer) handleStatusCommand(args []string, flags map[string]string) 
 	}
 }
 
-// handleVersionCommand returns version information
-func (s *CLIServer) handleVersionCommand() CLIResponse {
+// handleVersionCommand returns version information, plus the cached update
+// block and a one-line update summary. It is READ-ONLY: the cached path never
+// fetches, and the forced path (flags["check"]) only asks the checker to fetch
+// the release feed. Nothing here installs, restarts or reloads anything.
+func (s *CLIServer) handleVersionCommand(flags map[string]string) CLIResponse {
+	// Merge the build info into a map that can carry the nested update block.
+	// GetFullVersionInfo stays a map[string]string because its flat shape is
+	// what the rpcd bridge and the CLI contract test already expect.
+	data := make(map[string]interface{}, len(GetFullVersionInfo())+1)
+	for k, v := range GetFullVersionInfo() {
+		data[k] = v
+	}
+	message := GetFormattedVersionInfo()
+
+	status, present := s.cachedUpdateStatus(updateCheckRequested(flags))
+	data["update"] = status
+	message += "\n" + updateSummary(status, present)
+
 	return CLIResponse{
 		Success:   true,
-		Message:   GetFormattedVersionInfo(),
-		Data:      GetFullVersionInfo(),
+		Message:   message,
+		Data:      data,
 		Timestamp: time.Now(),
+	}
+}
+
+// updateCheckRequested reports whether the caller asked for a forced live
+// check. Only an explicit true value counts: an absent or malformed flag keeps
+// the operator on the cached path rather than making an unrequested fetch.
+func updateCheckRequested(flags map[string]string) bool {
+	if flags == nil {
+		return false
+	}
+	v, ok := flags["check"]
+	if !ok {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "true", "1", "yes":
+		return true
+	default:
+		return false
 	}
 }
 
