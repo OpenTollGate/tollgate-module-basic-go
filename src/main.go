@@ -691,6 +691,19 @@ func bootSequence(addr string, construct merchantConstructor) error {
 	}
 	installMerchant(merchantInstance)
 
+	// Discovery publishing (optional, off by default). This is the call that
+	// makes the gate findable: without it the advert is built, signed and
+	// served as GET / and never leaves the box. It is a no-op when
+	// discovery_publish.enabled is false, which is the default, so a gate that
+	// has not opted in opens no socket at all.
+	//
+	// Started after installMerchant because the advert is built from the
+	// merchant's own config and mint health; starting it earlier would
+	// advertise a merchant that is not yet the one serving customers.
+	if m, ok := merchantInstance.(*merchant.Merchant); ok {
+		m.StartDiscoveryPublisher(context.Background(), mainLogger)
+	}
+
 	initUpstreamDetector()
 
 	apiStartup.markReady()
@@ -2014,6 +2027,19 @@ func registerAPIHandlers(mux *http.ServeMux) {
 		mainLogger.WithField("remote_addr", r.RemoteAddr).Debug("Hit /wan-health endpoint")
 		CorsMiddleware(handleWANHealth)(w, r)
 	})
+
+	// The ESP32 miner contract (GET /mining/job, POST /mining/share). Registered
+	// only when the operator opted in (config `mining.enabled`), so a gateway
+	// that never enabled it answers 404 on these two paths rather than serving
+	// an empty job source. The service is built here, before the first request
+	// can arrive, because registerAPIHandlers runs before the listener accepts.
+	if rt, err := initMining(configManager.GetConfig()); err != nil {
+		mainLogger.WithError(err).Error("Mining is enabled but its service could not be built: the two routes are NOT registered")
+	} else if rt != nil {
+		miningRuntime = rt
+		registerMiningRoutes(mux, rt)
+		mainLogger.Info("Mining routes registered: GET /mining/job, POST /mining/share")
+	}
 
 	registerIdentityRoutes(mux)
 }

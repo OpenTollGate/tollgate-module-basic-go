@@ -29,9 +29,16 @@ func TestEverySchemaSecretIsRedactedAndReported(t *testing.T) {
 	cfg := config_manager.NewDefaultConfig()
 	cfg.PrivateKey = "Unique-Pass-2026"
 	cfg.MPTCPBonding.Password = "fixture-bond-value-not-a-secret"
+	cfg.Mining.StratumPassword = "fixture-mining-password"
+	t.Cleanup(func() {
+		if cfg.Mining.StratumPassword != "fixture-mining-password" {
+			t.Error("redaction mutated the stored mining password")
+		}
+	})
 
 	handled := map[string]func() string{
-		"private_key": func() string { return redactSecretFields(cfg).PrivateKey },
+		"private_key":      func() string { return redactSecretFields(cfg).PrivateKey },
+		"stratum_password": func() string { return redactSecretFields(cfg).Mining.StratumPassword },
 		"password": func() string {
 			return redactSecretFields(cfg).MPTCPBonding.Password
 		},
