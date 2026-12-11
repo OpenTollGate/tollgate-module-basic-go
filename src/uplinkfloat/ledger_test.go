@@ -349,28 +349,28 @@ func TestValidate(t *testing.T) {
 			ledger:    Ledger{Issued: 99, Holdings: 100},
 			wantErr:   true,
 			wantIs:    ErrHoldingsExceedIssued,
-			wantField: "Holdings",
+			wantField: "holdings",
 		},
 		{
 			name:      "holdings above issued is rejected even with no issuance at all",
 			ledger:    Ledger{Holdings: 1},
 			wantErr:   true,
 			wantIs:    ErrHoldingsExceedIssued,
-			wantField: "Holdings",
+			wantField: "holdings",
 		},
 		{
 			name:      "coverage overflow is rejected, not saturated",
 			ledger:    Ledger{Issued: 1, Holdings: 1, ProviderBalance: math.MaxUint64},
 			wantErr:   true,
 			wantIs:    ErrCoverageOverflow,
-			wantField: "Coverage",
+			wantField: "provider_balance",
 		},
 		{
 			name:      "coverage overflow and holdings above issued reports the holdings bug first",
 			ledger:    Ledger{Issued: 1, Holdings: math.MaxUint64, ProviderBalance: 1},
 			wantErr:   true,
 			wantIs:    ErrHoldingsExceedIssued,
-			wantField: "Holdings",
+			wantField: "holdings",
 		},
 	}
 	for _, tc := range tests {
@@ -402,6 +402,30 @@ func TestValidate(t *testing.T) {
 	}
 }
 
+func TestOverflowErrorNamesTheOperandsThatOverflowed(t *testing.T) {
+	// The message must let an operator see WHICH two numbers overflowed. A
+	// placeholder such as max/max is worse than useless: it names no input, and
+	// an operator cannot tell which field to look at.
+	err := Ledger{Issued: 10, Holdings: 7, ProviderBalance: math.MaxUint64 - 3}.Validate()
+	if err == nil {
+		t.Fatal("Validate() = nil, want an overflow error")
+	}
+	var ise *IllegalStateError
+	if !errors.As(err, &ise) {
+		t.Fatalf("error is %T, want *IllegalStateError", err)
+	}
+	if ise.Value != math.MaxUint64-3 || ise.Bound != 7 {
+		t.Fatalf("IllegalStateError carries Value=%d Bound=%d, want the operands %d and 7",
+			ise.Value, ise.Bound, uint64(math.MaxUint64-3))
+	}
+	msg := err.Error()
+	for _, want := range []string{"provider_balance", "holdings", "7"} {
+		if !contains(msg, want) {
+			t.Fatalf("error message %q does not contain %q", msg, want)
+		}
+	}
+}
+
 func TestIllegalStateErrorMessageNamesTheValues(t *testing.T) {
 	err := Ledger{Issued: 7, Holdings: 9}.Validate()
 	if err == nil {
@@ -415,7 +439,7 @@ func TestIllegalStateErrorMessageNamesTheValues(t *testing.T) {
 		t.Fatalf("IllegalStateError carries Value=%d Bound=%d, want 9 and 7", ise.Value, ise.Bound)
 	}
 	msg := err.Error()
-	for _, want := range []string{"Holdings", "9", "7", ErrHoldingsExceedIssued.Error()} {
+	for _, want := range []string{"holdings", "issued", "9", "7", ErrHoldingsExceedIssued.Error()} {
 		if !contains(msg, want) {
 			t.Fatalf("error message %q does not contain %q", msg, want)
 		}

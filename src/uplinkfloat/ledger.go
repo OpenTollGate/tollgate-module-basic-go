@@ -27,9 +27,16 @@ var (
 // records, and silently folding it to zero would hide the exact condition an
 // operator needs to see.
 type IllegalStateError struct {
-	// Field names the offending snapshot field ("Holdings", "Coverage", …).
+	// Field names the offending snapshot field ("holdings", "provider_balance").
 	Field string
-	// Value is the offending value, Bound the limit it violated.
+	// Operand names the second half of the violated relation: "holdings >
+	// issued" carries Field "holdings", Operand "issued". Every illegal state
+	// this package rejects is a relation between two snapshot fields, so both
+	// halves are always present and both are reported as read.
+	Operand string
+	// Value and Bound are the operands as they appeared in the snapshot, so an
+	// operator can see which two numbers disagreed. They are reported as read,
+	// never saturated: a saturated placeholder would name no input at all.
 	Value uint64
 	Bound uint64
 	// Err is the sentinel this error wraps.
@@ -37,7 +44,8 @@ type IllegalStateError struct {
 }
 
 func (e *IllegalStateError) Error() string {
-	return fmt.Sprintf("%v (%s = %d, bound %d)", e.Err, e.Field, e.Value, e.Bound)
+	return fmt.Sprintf("%v (%s = %d, %s = %d)",
+		e.Err, e.Field, e.Value, e.Operand, e.Bound)
 }
 
 // Unwrap exposes the sentinel to errors.Is.
@@ -162,18 +170,22 @@ func (l Ledger) TopUpNeeded(targetPeriods, perPeriodCost uint64) uint64 {
 func (l Ledger) Validate() error {
 	if l.Holdings > l.Issued {
 		return &IllegalStateError{
-			Field: "Holdings",
-			Value: l.Holdings,
-			Bound: l.Issued,
-			Err:   ErrHoldingsExceedIssued,
+			Field:   "holdings",
+			Operand: "issued",
+			Value:   l.Holdings,
+			Bound:   l.Issued,
+			Err:     ErrHoldingsExceedIssued,
 		}
 	}
 	if _, carry := bits.Add64(l.ProviderBalance, l.Holdings, 0); carry != 0 {
+		// Report the operands, not their saturated sum: the sum is always
+		// MaxUint64 here and names no input an operator could go and check.
 		return &IllegalStateError{
-			Field: "Coverage",
-			Value: math.MaxUint64,
-			Bound: math.MaxUint64,
-			Err:   ErrCoverageOverflow,
+			Field:   "provider_balance",
+			Operand: "holdings",
+			Value:   l.ProviderBalance,
+			Bound:   l.Holdings,
+			Err:     ErrCoverageOverflow,
 		}
 	}
 	return nil
