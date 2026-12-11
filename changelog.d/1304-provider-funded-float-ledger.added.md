@@ -12,3 +12,4 @@
   Snapshots that cannot be interpreted (holdings above issuance, coverage
   overflow) are refused with a typed error rather than clamped. No network, no
   persistence, no clock.
+  ([#1304](https://github.com/OpenTollGate/tollgate-module-basic-go/pull/1304))
