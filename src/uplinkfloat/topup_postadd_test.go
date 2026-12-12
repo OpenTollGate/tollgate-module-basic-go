@@ -10,7 +10,7 @@ import (
 
 func TestTopUpCheckedFundedCoverageOverflow(t *testing.T) {
 	for _, provider := range []uint64{0, 1, math.MaxUint64 - 1} {
-		l := Ledger{Issued: 1, Holdings: 1, ProviderBalance: provider}
+		l := Ledger{Liabilities: 0, Holdings: 1, ProviderBalance: provider}
 		amount, err := l.TopUpNeededChecked(1, math.MaxUint64)
 		var state *IllegalStateError
 		if amount != 0 || !errors.Is(err, ErrCoverageOverflow) || !errors.As(err, &state) {
@@ -24,7 +24,7 @@ func TestTopUpCheckedFundedCoverageOverflow(t *testing.T) {
 
 func TestTopUpCheckedFundedBoundary(t *testing.T) {
 	for _, provider := range []uint64{0, 1, math.MaxUint64 - 1} {
-		l := Ledger{Issued: 1, Holdings: 1, ProviderBalance: provider}
+		l := Ledger{Liabilities: 0, Holdings: 1, ProviderBalance: provider}
 		amount, err := l.TopUpNeededChecked(1, math.MaxUint64-1)
 		if err != nil || amount != math.MaxUint64-1-provider {
 			t.Fatalf("provider=%d: amount=%d error=%v", provider, amount, err)
@@ -50,7 +50,7 @@ func TestTopUpCheckedFundedProperties(t *testing.T) {
 		if horizon.Cmp(max) > 0 {
 			horizon.Set(max)
 		}
-		required := new(big.Int).Add(new(big.Int).SetUint64(l.Issued-l.Holdings), new(big.Int).SetUint64(l.Policy.Buffer))
+		required := new(big.Int).Add(new(big.Int).SetUint64(l.Liabilities), new(big.Int).SetUint64(l.Policy.Buffer))
 		providerNeeded := new(big.Int).Sub(required, new(big.Int).SetUint64(l.Holdings))
 		if providerNeeded.Cmp(horizon) < 0 {
 			providerNeeded.Set(horizon)
@@ -90,26 +90,23 @@ func TestTopUpCheckedFundedProperties(t *testing.T) {
 			}
 			for _, periods := range edges {
 				for _, cost := range edges {
-					check(Ledger{Issued: h, Holdings: h, ProviderBalance: p}, periods, cost)
+					check(Ledger{Liabilities: 0, Holdings: h, ProviderBalance: p}, periods, cost)
 				}
 			}
 		}
 	}
 	rng := rand.New(rand.NewSource(1304))
 	for i := 0; i < 10000; i++ {
-		issued, holdings := rng.Uint64(), rng.Uint64()
-		if holdings > issued {
-			issued, holdings = holdings, issued
-		}
+		liabilities, holdings := rng.Uint64(), rng.Uint64()
 		p := rng.Uint64()
 		if p > math.MaxUint64-holdings {
 			p = math.MaxUint64 - holdings
 		}
 		buffer := rng.Uint64()
-		if buffer > math.MaxUint64-(issued-holdings) {
-			buffer = math.MaxUint64 - (issued - holdings)
+		if buffer > math.MaxUint64-liabilities {
+			buffer = math.MaxUint64 - liabilities
 		}
-		check(Ledger{Issued: issued, Holdings: holdings, ProviderBalance: p, Policy: Policy{Buffer: buffer}}, rng.Uint64(), rng.Uint64())
-		check(Ledger{Issued: issued, Holdings: holdings, ProviderBalance: p, Policy: Policy{Buffer: buffer}}, 1, rng.Uint64())
+		check(Ledger{Liabilities: liabilities, Holdings: holdings, ProviderBalance: p, Policy: Policy{Buffer: buffer}}, rng.Uint64(), rng.Uint64())
+		check(Ledger{Liabilities: liabilities, Holdings: holdings, ProviderBalance: p, Policy: Policy{Buffer: buffer}}, 1, rng.Uint64())
 	}
 }

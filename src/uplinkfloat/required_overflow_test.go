@@ -8,7 +8,7 @@ import (
 
 func TestRequiredOverflowRejected(t *testing.T) {
 	for _, holdings := range []uint64{0, 7} {
-		l := Ledger{Issued: math.MaxUint64, Holdings: holdings, ProviderBalance: math.MaxUint64 - holdings, Policy: Policy{Buffer: holdings + 1}}
+		l := Ledger{Liabilities: math.MaxUint64 - holdings, Holdings: holdings, ProviderBalance: math.MaxUint64 - holdings, Policy: Policy{Buffer: holdings + 1}}
 		err := l.Validate()
 		if !errors.Is(err, ErrRequiredOverflow) {
 			t.Errorf("Validate error = %v", err)
@@ -32,14 +32,14 @@ func TestRequiredOverflowRejected(t *testing.T) {
 }
 
 func TestSolventRejectsInvalidCoverage(t *testing.T) {
-	if (Ledger{Issued: 1, Holdings: 1, ProviderBalance: math.MaxUint64}).Solvent() {
+	if (Ledger{Liabilities: 1, Holdings: 1, ProviderBalance: math.MaxUint64}).Solvent() {
 		t.Fatal("invalid coverage must fail closed")
 	}
 }
 
 func TestRequiredExactBoundary(t *testing.T) {
 	for _, holdings := range []uint64{0, 7} {
-		l := Ledger{Issued: math.MaxUint64 - 1, Holdings: holdings, ProviderBalance: math.MaxUint64 - holdings, Policy: Policy{Buffer: holdings + 1}}
+		l := Ledger{Liabilities: math.MaxUint64 - 1 - holdings, Holdings: holdings, ProviderBalance: math.MaxUint64 - holdings, Policy: Policy{Buffer: holdings + 1}}
 		if err := l.Validate(); err != nil {
 			t.Fatal(err)
 		}
@@ -63,12 +63,12 @@ func TestTopUpNeededChecked(t *testing.T) {
 		l                   Ledger
 		periods, cost, want uint64
 	}{
-		{Ledger{Issued: math.MaxUint64, ProviderBalance: math.MaxUint64, Policy: Policy{Buffer: 1}}, 0, 0, 0},
-		{Ledger{Issued: 1, Holdings: 2}, 0, 0, 0},
-		{Ledger{Issued: 1, Holdings: 1, ProviderBalance: math.MaxUint64}, 0, 0, 0},
-		{Ledger{Issued: math.MaxUint64 - 1, ProviderBalance: math.MaxUint64, Policy: Policy{Buffer: 1}}, 0, 0, 0},
-		{Ledger{Issued: 100, ProviderBalance: 100}, 1, 100, 0}, // Snapshot + horizon, not post-spend solvency.
-		{Ledger{Issued: 100}, 1, 50, 100},
+		{Ledger{Liabilities: math.MaxUint64, ProviderBalance: math.MaxUint64, Policy: Policy{Buffer: 1}}, 0, 0, 0},
+		{Ledger{Liabilities: 1, Holdings: 2}, 0, 0, 0},
+		{Ledger{Liabilities: 1, Holdings: 1, ProviderBalance: math.MaxUint64}, 0, 0, 0},
+		{Ledger{Liabilities: math.MaxUint64 - 1, ProviderBalance: math.MaxUint64, Policy: Policy{Buffer: 1}}, 0, 0, 0},
+		{Ledger{Liabilities: 100, ProviderBalance: 100}, 1, 100, 0}, // Snapshot + horizon, not post-spend solvency.
+		{Ledger{Liabilities: 100}, 1, 50, 100},
 		{Ledger{}, 3, 50, 150},
 	}
 	for _, tc := range cases {
