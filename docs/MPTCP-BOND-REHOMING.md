@@ -2,8 +2,9 @@
 
 Status: **implemented (client).** Static peers, health-based rehoming, discovery
 of kind-10021 `capability=bonding` advertisements, and per-session Cashu payment
-against the session endpoint are in place. The server role is the remaining
-phase.
+against the session endpoint are in place. The server side lives in the
+companion `tg-mptcp-server` repo; its redeem/credential/budget adapters are
+deployment-specific.
 
 ## What this adds
 
@@ -200,8 +201,10 @@ non-2xx response is a definitive failure and the token is returned to the wallet
 
 ## What is not built yet
 
-- The server role: advertising, token redemption, per-session credential
-  issuance, and tunnel-boundary metering.
+- The server role itself: advertising, token redemption, per-session credential
+  issuance, and tunnel-boundary metering live in `tg-mptcp-server`. The client
+  here speaks the contract; the live settlement/transport adapters are supplied
+  per deployment.
 - The transport lifecycle itself (`sslocal`/nftables) is still external; the
   applier contract is the seam.
 - The `bond status` / `bond switch` CLI. The state file, the rehomer log, and
