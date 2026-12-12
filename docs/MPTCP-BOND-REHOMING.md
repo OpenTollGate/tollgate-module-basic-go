@@ -3,7 +3,7 @@
 Status: **implemented (client).** Static peers, health-based rehoming, discovery
 of kind-10021 `capability=bonding` advertisements, and per-session Cashu payment
 against the session endpoint are in place. The server role is the remaining
-phase; see the checklist in `PLAN-fips-report-and-bond-rehome-2026-12-12.md`.
+phase.
 
 ## What this adds
 
