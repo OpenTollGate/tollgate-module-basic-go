@@ -312,3 +312,65 @@ func TestAdvertisementInfo_JSONRoundTrip(t *testing.T) {
 		t.Errorf("round-trip mismatch:\noriginal: %+v\ndecoded:  %+v", original, decoded)
 	}
 }
+
+func TestExtractAdvertisementInfo_BondingTags(t *testing.T) {
+	event := &nostr.Event{
+		Kind: TollGateAdvertisementKind,
+		Tags: nostr.Tags{
+			{"metric", "bytes"},
+			{"step_size", "1048576"},
+			{"price_per_step", "cashu", "1", "sat", "https://mint.example.com", "1"},
+			{"capability", "bonding"},
+			{"bonding", "mptcp"},
+			{"endpoint", "203.0.113.10:65101"},
+			{"accounting", "tunnel-bytes"},
+		},
+	}
+	info, err := ExtractAdvertisementInfo(event)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if info.Capability != "bonding" || info.Bonding != "mptcp" ||
+		info.Endpoint != "203.0.113.10:65101" || info.Accounting != "tunnel-bytes" {
+		t.Fatalf("bonding tags not extracted: %+v", info)
+	}
+	if !info.IsBonding() {
+		t.Fatal("a complete bonding advert must be accepted")
+	}
+}
+
+func TestIsBondingFailsClosed(t *testing.T) {
+	base := func() *AdvertisementInfo {
+		return &AdvertisementInfo{
+			Metric: "bytes", StepSize: 1 << 20,
+			PricingOptions: []PricingOption{{AssetType: "cashu", PricePerStep: 1, PriceUnit: "sat", MintURL: "https://mint", MinSteps: 1}},
+			Capability:     "bonding", Bonding: "mptcp", Endpoint: "203.0.113.10:65101",
+			Accounting: "tunnel-bytes",
+		}
+	}
+	tests := []struct {
+		name   string
+		mutate func(*AdvertisementInfo)
+	}{
+		{"no capability", func(i *AdvertisementInfo) { i.Capability = "" }},
+		{"unknown capability", func(i *AdvertisementInfo) { i.Capability = "maybe" }},
+		{"wrong bond", func(i *AdvertisementInfo) { i.Bonding = "quic" }},
+		{"endpoint without port", func(i *AdvertisementInfo) { i.Endpoint = "203.0.113.10" }},
+		{"endpoint bad port", func(i *AdvertisementInfo) { i.Endpoint = "203.0.113.10:0" }},
+		{"unknown accounting", func(i *AdvertisementInfo) { i.Accounting = "wallet" }},
+		{"unknown metric", func(i *AdvertisementInfo) { i.Metric = "furlongs" }},
+		{"no price", func(i *AdvertisementInfo) { i.PricingOptions = nil }},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			info := base()
+			tc.mutate(info)
+			if info.IsBonding() {
+				t.Fatalf("%s must fail closed: %+v", tc.name, info)
+			}
+		})
+	}
+	if !(base()).IsBonding() {
+		t.Fatal("the unmutated bonding advert must be accepted")
+	}
+}
