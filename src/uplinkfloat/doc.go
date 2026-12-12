@@ -30,7 +30,12 @@
 // Validate rejects holdings above issuance, overflowing coverage, and overflowing
 // outstanding plus buffer (ErrRequiredOverflow). Solvent fails closed on every
 // invalid snapshot; Report and ReportAgainst return the typed IllegalStateError.
-// TopUpNeededChecked returns that error too; its amount is unusable on error.
+// TopUpNeededChecked validates the funded snapshot too: provider addition and
+// resulting coverage must fit uint64. It returns an IllegalStateError wrapping
+// ErrProviderBalanceOverflow or ErrCoverageOverflow when funding cannot be
+// represented, even if the input is valid. Its amount is unusable on any error.
+// A nil error guarantees a valid, solvent funded snapshot meeting the saturated
+// horizon, not solvency after spending that horizon.
 // Legacy TopUpNeeded remains unchecked for compatibility: on invalid snapshots
 // even zero does not mean no funding is needed. Use the checked API.
 //

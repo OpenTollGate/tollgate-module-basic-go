@@ -7,7 +7,7 @@ import (
 	"math/bits"
 )
 
-// Sentinel errors for the illegal states Validate rejects. They are wrapped by
+// Sentinel errors for snapshots and funded states the checked APIs reject. Wrapped by
 // *IllegalStateError, so both errors.Is against these and errors.As to the
 // typed error work.
 var (
@@ -22,6 +22,8 @@ var (
 	// ErrRequiredOverflow: outstanding plus buffer cannot be represented.
 	// Saturation would hide a deficit even at maximum coverage.
 	ErrRequiredOverflow = errors.New("uplinkfloat: required coverage overflows uint64")
+	// ErrProviderBalanceOverflow: adding a top-up cannot be represented.
+	ErrProviderBalanceOverflow = errors.New("uplinkfloat: funded provider balance overflows uint64")
 )
 
 // IllegalStateError reports a ledger snapshot that cannot be interpreted at
@@ -34,8 +36,8 @@ type IllegalStateError struct {
 	Field string
 	// Operand names the second half of the violated relation: "holdings >
 	// issued" carries Field "holdings", Operand "issued". Every illegal state
-	// this package rejects is a relation between two snapshot fields, so both
-	// halves are always present; outstanding is derived as issued minus holdings.
+	// this package rejects carries both operands; outstanding is derived as
+	// issued minus holdings, and "top_up" is the proposed addition.
 	Operand string
 	// Value and Bound are the operands (including derived outstanding), so an
 	// operator can see which two numbers disagreed. They are exact, never
@@ -172,15 +174,34 @@ func (l Ledger) TopUpNeeded(targetPeriods, perPeriodCost uint64) uint64 {
 	)
 }
 
-// TopUpNeededChecked validates the snapshot before computing TopUpNeeded.
-// On error the returned amount is unusable, not a funding recommendation.
+// TopUpNeededChecked validates both the input and the funded snapshot. A nil
+// error guarantees that adding the amount to ProviderBalance is representable,
+// yields a valid, solvent snapshot, and meets the saturated provider horizon.
+// An unrepresentable funded snapshot returns *IllegalStateError wrapping
+// ErrProviderBalanceOverflow or ErrCoverageOverflow with the offending operands.
+// On error the returned amount is zero and unusable, not a funding recommendation.
 // Like TopUpNeeded, the horizon product saturates at math.MaxUint64; it is
 // snapshot coverage AND provider horizon availability, not post-spend solvency.
 func (l Ledger) TopUpNeededChecked(targetPeriods, perPeriodCost uint64) (uint64, error) {
 	if err := l.Validate(); err != nil {
 		return 0, err
 	}
-	return l.TopUpNeeded(targetPeriods, perPeriodCost), nil
+	amount := l.TopUpNeeded(targetPeriods, perPeriodCost)
+	// Both deficit terms currently bound amount by MaxUint64-ProviderBalance
+	// on valid inputs. Check the addition explicitly before validating coverage
+	// so a future recommendation change cannot wrap the funded provider field.
+	funded, carry := bits.Add64(l.ProviderBalance, amount, 0)
+	if carry != 0 {
+		return 0, &IllegalStateError{
+			Field: "provider_balance", Operand: "top_up",
+			Value: l.ProviderBalance, Bound: amount, Err: ErrProviderBalanceOverflow,
+		}
+	}
+	l.ProviderBalance = funded
+	if err := l.Validate(); err != nil {
+		return 0, err
+	}
+	return amount, nil
 }
 
 // Validate rejects snapshots that cannot be interpreted, returning an
