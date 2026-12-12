@@ -178,9 +178,15 @@ POST /   Content-Type: text/plain   body: <cashu token>
 
 200 {"allotment": 1048576, "metric": "bytes",
      "credential": "<ephemeral-ss-password>",
+     "endpoint": "203.0.113.9:20001",
+     "method": "chacha20-ietf-poly1305",
      "expires_at": "2026-12-12T12:00:00Z",
      "transport": "shadowsocks"}
 ```
+
+`endpoint`/`method` are optional. When present, the rehomer adopts them for this
+session before starting the transport (the server can allocate a per-session
+`ss-manager` port). When absent, the peer's configured endpoint/method is used.
 
 The session is cached until 60 seconds before `expires_at`; a switch after that
 buys a new one. `credential` is required. A **2xx without a credential or
@@ -211,9 +217,9 @@ TG_NO_SYSTEMD_RUN=1 make go-battery
 The tests cover legacy-to-peer migration, price/priority ranking, hysteresis,
 cooldown, hourly caps, failure-threshold failover, failed-candidate rollback,
 retry TTL, per-session credential use, no credential in status/state, the
-disabled no-op, payment success/renewal/recovery/ambiguous-2xx, mixed paid/static
-routing, bonding-tag parsing and fail-closed, registry merge/expiry/overlay,
-advert signature validation, polling, and provider wiring.
+disabled no-op, payment success/renewal/recovery/ambiguous-2xx, per-session endpoint adoption,
+mixed paid/static routing, bonding-tag parsing and fail-closed, registry
+merge/expiry/overlay, advert signature validation, polling, and provider wiring.
 
 `src/bond_e2e_test.go` drives the whole client path against two fake peers: a
 paid initial selection, a paid switch, and a rejected payment that rolls back to
