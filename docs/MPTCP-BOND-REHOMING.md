@@ -208,7 +208,13 @@ make test M=src/mptcp_bonding
 TG_NO_SYSTEMD_RUN=1 make go-battery
 ```
 
-Phase 1 tests cover legacy-to-peer migration, price/priority ranking,
-hysteresis, cooldown, hourly caps, failure-threshold failover, failed-candidate
-rollback, per-session credential use, no credential in status/state, and the
-disabled no-op.
+The tests cover legacy-to-peer migration, price/priority ranking, hysteresis,
+cooldown, hourly caps, failure-threshold failover, failed-candidate rollback,
+retry TTL, per-session credential use, no credential in status/state, the
+disabled no-op, payment success/renewal/recovery/ambiguous-2xx, mixed paid/static
+routing, bonding-tag parsing and fail-closed, registry merge/expiry/overlay,
+advert signature validation, polling, and provider wiring.
+
+`src/bond_e2e_test.go` drives the whole client path against two fake peers: a
+paid initial selection, a paid switch, and a rejected payment that rolls back to
+the previous peer.
