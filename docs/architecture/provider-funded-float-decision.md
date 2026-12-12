@@ -1,99 +1,80 @@
-# Provider-funded float: where the money comes from
+# Provider-funded float: explicit obligations and unverified assets
 
-A customer with no ecash pays the **provider's** invoice and gets ecash issued
-here. This note works out whether that is sound, and it decides the shape of
-the funding path.
+## Decision and scope
 
-**Decision.** Customer payments run through **our** wallet
-(`customer → us → provider`), never through the provider's invoice tree. The
-position is then evaluated by `src/uplinkfloat`, which reports a **lower bound**
-on coverage and the drift against an external observation, and never claims a
-reconciled balance.
+Prefer a funding path in which customer payments are received by the operator
+before value is forwarded to a provider (`customer -> operator -> provider`).
+This is a design direction, not an implemented wallet integration or proof of
+settlement. `src/uplinkfloat` implements only numerical snapshot evaluation.
+It neither receives payments nor issues claims, purchases service, or persists
+state. There is no point of no return, retry or crash-recovery boundary inside
+this pure package; any future money-moving integration must specify those
+boundaries and durable recovery separately before implementation.
 
-## Observation: the customer's payment is not ours to see
+No provider-specific API access, invoice visibility, payment attribution,
+SIM crediting or settlement guarantee is established here. Such claims require
+verified provider contracts and integration evidence. A supplied integer or a
+customer's assertion of payment is not that evidence. Network availability for
+both payment and delivery must also be verified, not assumed from LAN access.
 
-silent.link's public API (`/api/v1/order/{token}/topup` → invoice, then
-`/api/v1/invoice`) exposes an invoice and its status **only to the holder of
-that order's token**. The gateway in front of it is BTCPay, and BTCPay's
-Lightning rail is one node's invoices.
+## Snapshot accounting
 
-Two things follow, and both matter:
-
-1. **The router cannot learn what the customer paid.** There is no endpoint we
-   are entitled to call that says "this invoice was settled" for an invoice we
-   did not create.
-2. **A customer-paid invoice does not raise our SIM balance.** It raises the
-   *provider's* balance for *our* SIM only if the invoice was created against
-   our IMSI — and even then, that is a top-up *we* ordered.
-
-So "customer pays the provider's invoice, we mint them ecash, we top up the
-SIM" is broken in a specific way: **we would be issuing credit against money
-we never received, and we would still have to pay for the top-up ourselves.**
-
-## What the payment does buy
-
-One thing, and it is genuinely worth having: **proof the customer has money and
-a working Lightning wallet.** A paid invoice is a settled payment. That is a
-sybil filter, a fraud signal, and — for a customer who arrived with nothing —
-a way to *demonstrate* solvency.
-
-It is not, however, a way to acquire the value.
-
-## The construction that is sound
-
-Run the customer's payment **through our wallet**, not the provider's:
-
-```
-customer --BOLT11--> our node --BOLT11--> silent.link top-up
-        (we receive)          (we pay, for our IMSI)
+```text
+L = explicitly supplied outstanding Liabilities
+H = Holdings, current independently redeemable asset value
+P = ProviderBalance, separate current provider asset value
+Outstanding = L
+Coverage = P + H
+Required = L + Buffer
+Solvent = valid arithmetic AND Coverage >= Required
 ```
 
-Then the position keeps this shape:
+All figures must be valued in the same economic unit. A unit label alone does
+not convert prepaid service into cash at par. Asset ownership, availability,
+valuation, non-overlap, and completeness of liabilities remain caller
+responsibilities. Own-issued returned claims are not independent backing and
+must not be counted in Holdings merely because they returned to the operator.
 
-```
-I  (issued to customers)   R  (operator wallet holdings)
-P  (provider balance)      O  (outstanding) = I - R
-C  (coverage) = P + R                 C >= O + Buffer  to be solvent
-```
+### Why gross issuance minus current holdings was removed
 
-and the ledger reconciles from our own books, with no dependence on being able
-to read a third party's invoice. `src/uplinkfloat` is that arithmetic: it
-evaluates a snapshot, it does not fetch one.
+Current assets are not cumulative discharged liabilities. Moving value from
+holdings to provider credit must not recreate customer debt:
 
-## Is it still useful without internet?
+| Snapshot | L | H | P | Outstanding | Coverage |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Before asset conversion | 40 | 60 | 0 | 40 | 60 |
+| After asset conversion | 40 | 0 | 60 | 40 | 60 |
+| After service redemption of 10, provider cost 8 | 30 | 0 | 52 | 30 | 52 |
 
-Yes — and this is the part worth keeping. The customer is on the **LAN**, not
-the internet. They can:
+These examples assume economically valid valuations and actual discharge of
+the stated obligations; they do not implement transitions. Returning an own
+claim in the service example does not create an asset of 10 in Holdings.
 
-- reach the captive portal,
-- pay a BOLT11 invoice **we** mint (it needs their phone's LN wallet, which may
-  be on mobile data — that is fine and normal),
-- receive ecash in the portal, spend it in the portal.
+The unreleased `Issued` field is removed from Ledger and Report. Callers must
+supply outstanding `Liabilities` from their obligation records; renaming gross
+issuance or subtracting current holdings is not a migration. Old snapshots do
+not generally contain enough information to reconstruct liabilities. The
+obsolete holdings-above-issuance restriction and its sentinel are removed.
+Repository Go caller search found only package tests, no production consumers.
 
-The router's WAN leg is ours and stays online. Being offline was never the
-customer's problem; it was the *router's*, and the router is the party that
-has internet by definition of selling it.
+## Numerical guarantees, not financial guarantees
 
-## Consequences for the implementation
+`Validate` rejects uint64 overflow of coverage and required coverage with typed
+errors. `Solvent` fails closed for invalid arithmetic and otherwise answers only
+the numerical comparison. `TopUpNeededChecked` also checks provider addition and
+the funded snapshot, rejecting unrepresentable funding. Its horizon product
+saturates at MaxUint64: funding meets snapshot coverage and the pre-spend
+provider horizon simultaneously, not solvency after spending the horizon.
+The deprecated unchecked top-up method does not provide these validation guarantees.
 
-Build **the funding path**, not the pass-through:
+Reports are unverified snapshots that may undercount or overcount. A local proof
+could already have been spent elsewhere. `LowerBound` is retained as a deprecated
+compatibility field, always false: false means not established, not proven
+overcount. `Observed` says only that a comparison number was supplied; `Drift`
+is local Holdings minus that number, saturated at the int64 bounds. Equality,
+negative drift and positive drift establish neither live backing nor provider
+availability. No report claims a reconciled balance or real-world solvency.
 
-1. A BOLT11 invoice **the router** mints, denominated in the same unit the
-   portal sells.
-2. On settlement, mint ecash to the customer's key — not to the router.
-3. Then hand that ecash straight into an ordinary session purchase, so the
-   customer never has to hold a token.
-
-This is sound, self-contained, testable without the provider, and it does not
-need any silent.link integration at all. The provider coupling is the *next*
-step: paying the top-up from our own balance.
-
-## The residual honesty problem
-
-`R` is unobservable: Cashu proofs on this host's filesystem versus the mint's
-record. `src/uplinkfloat` therefore reports a **lower bound** (`I + R` is at
-least what we can count) plus the drift against any external observation, and
-never a claimed "reconciled" state. A local count that is *long* against the
-mint's record is reported as an overcount — `Report.LowerBound` clears — rather
-than folded into a balance. The ledger tells you when to top up; it cannot tell
-you the mint is honest.
+Future live-backing claims require an explicit evidence, trust, valuation and
+freshness contract for all assets and liabilities. No such machinery is added
+by this decision.

@@ -1,15 +1,14 @@
-- **The provider-funded float ledger reports a lower bound and says so.** The
-  new `src/uplinkfloat` package evaluates a reseller's position as pure
-  arithmetic over a snapshot: outstanding ecash (issued minus operator
-  holdings), coverage (provider balance plus holdings), a `Policy`-buffered
-  solvency test, and `TopUpNeeded`, which answers how much provider balance
-  closes both the solvency gap and a forward-horizon commitment at once without
-  ever going negative. Holdings are unobservable — local proofs versus the
-  mint's record — so `Report` states outright that coverage is a lower bound and
-  `ReportAgainst` carries the signed drift against an externally observed count
-  instead of claiming a reconciled balance; a count that is long against the
-  observation downgrades `LowerBound` rather than pretending the two agree.
-  Snapshots that cannot be interpreted (holdings above issuance, coverage
-  overflow) are refused with a typed error rather than clamped. No network, no
-  persistence, no clock.
+- **Evaluate provider-funded float with explicit liabilities and unverified backing.**
+  The pure `src/uplinkfloat` snapshot package takes outstanding `Liabilities`,
+  distinct current `Holdings` and `ProviderBalance` assets in a common valued
+  unit. `Outstanding()` returns liabilities; required coverage is liabilities
+  plus buffer, and coverage is the sum of non-overlapping assets. The unreleased
+  gross `Issued` field and holdings-above-issuance restriction are removed;
+  callers must supply actual obligations, not rename gross issuance.
+  Numerical solvency fails closed on overflow. `TopUpNeededChecked` validates
+  input and funded snapshots and preserves the saturated pre-spend horizon
+  contract, not post-spend solvency. Reports never verify live backing:
+  deprecated `LowerBound` is always false (not established); `Observed` and
+  signed `Drift` are numeric comparisons only. No network, persistence,
+  transfer, redemption or provider-integration operations are introduced.
   ([#1304](https://github.com/OpenTollGate/tollgate-module-basic-go/pull/1304))

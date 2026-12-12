@@ -11,10 +11,6 @@ import (
 // *IllegalStateError, so both errors.Is against these and errors.As to the
 // typed error work.
 var (
-	// ErrHoldingsExceedIssued: the operator counts more ecash than it ever
-	// issued. Outstanding would be a nonsense (negative) quantity; a caller
-	// that sees this has a bookkeeping bug, not a float problem.
-	ErrHoldingsExceedIssued = errors.New("uplinkfloat: operator holdings exceed issued ecash")
 	// ErrCoverageOverflow: provider balance plus holdings does not fit in a
 	// uint64. Saturating here would report a coverage the ledger never had, so
 	// the state is rejected instead.
@@ -26,20 +22,13 @@ var (
 	ErrProviderBalanceOverflow = errors.New("uplinkfloat: funded provider balance overflows uint64")
 )
 
-// IllegalStateError reports a ledger snapshot that cannot be interpreted at
-// all. It is returned rather than clamped: a snapshot with holdings above
-// issuance is not a low balance, it is a disagreement between the operator's
-// records, and silently folding it to zero would hide the exact condition an
-// operator needs to see.
+// IllegalStateError reports unrepresentable snapshot arithmetic, without clamping.
 type IllegalStateError struct {
-	// Field names the offending snapshot field ("holdings", "provider_balance", "outstanding").
+	// Field names the offending value ("provider_balance" or "outstanding").
 	Field string
-	// Operand names the second half of the violated relation: "holdings >
-	// issued" carries Field "holdings", Operand "issued". Every illegal state
-	// this package rejects carries both operands; outstanding is derived as
-	// issued minus holdings, and "top_up" is the proposed addition.
+	// Operand names the second addition operand; top_up is a proposed addition.
 	Operand string
-	// Value and Bound are the operands (including derived outstanding), so an
+	// Value and Bound are the operands (including supplied outstanding), so an
 	// operator can see which two numbers disagreed. They are exact, never
 	// saturated: a saturated placeholder would hide the violated relation.
 	Value uint64
@@ -71,25 +60,19 @@ type Policy struct {
 	Buffer uint64
 }
 
-// Ledger is a point-in-time snapshot of a provider-funded float position. All
-// monetary fields are non-negative integers in Unit; the package performs no
-// rounding, so Unit should name the smallest indivisible denomination the
-// provider speaks (for a data balance, typically the unit the top-up is priced
-// in, not sats).
-//
-// Ledger is a value type with exported fields: build one, Validate it, then
-// ask it questions. It holds no locks, no state and no external handle, so
-// copies are independent and every method is safe for concurrent use.
+// Ledger is a point-in-time numerical snapshot. All amounts must be valued
+// in the same Unit on an economically valid basis supplied by the caller.
+// Matching unit labels alone does not establish valuation or backing.
+// It is a value type with no external handles; copies are independent.
 type Ledger struct {
-	// Issued is the total ecash issued to customers, gross, never net of
-	// redemption.
-	Issued uint64
-	// Holdings is the operator's own wallet holdings counted from local
-	// proofs. It is a LOWER BOUND on the truth, not a balance: see the
-	// package comment.
+	// Liabilities is the outstanding obligation supplied by the caller, not gross
+	// issuance minus current assets. Completeness is not verified here.
+	Liabilities uint64
+	// Holdings is current independently redeemable asset value, excluding both
+	// ProviderBalance and the operator's own returned claims. Backing is unverified.
 	Holdings uint64
-	// ProviderBalance is what the operator can still spend at the uplink
-	// provider on top-ups, as last observed from the provider.
+	// ProviderBalance is current provider asset value, excluding Holdings.
+	// Availability, valuation and ownership are caller assumptions, not verified.
 	ProviderBalance uint64
 	// Unit names the denomination of every figure above ("sat", "MiB", …).
 	Unit string
@@ -97,25 +80,11 @@ type Ledger struct {
 	Policy Policy
 }
 
-// Outstanding is ecash customers still hold and can still redeem: issued minus
-// what has come back to the operator. It saturates at zero, but a snapshot that
-// would need the saturation is rejected by Validate rather than reported, so
-// the saturation only matters for callers who inspect an unvalidated Ledger.
-func (l Ledger) Outstanding() uint64 {
-	if l.Holdings >= l.Issued {
-		return 0
-	}
-	return l.Issued - l.Holdings
-}
+// Outstanding returns the supplied liabilities, independently of asset location.
+func (l Ledger) Outstanding() uint64 { return l.Liabilities }
 
-// Coverage is what can still serve outstanding ecash: the provider balance plus
-// the operator holdings. It saturates at math.MaxUint64; Validate rejects an
-// overflowing snapshot.
-//
-// Coverage is not a balance and is not "money we have": the holdings are
-// ecash, the provider balance is prepaid service, and the two are not
-// interchangeable at par. Coverage answers "can this position serve its
-// outstanding obligations and its forward commitment", nothing more.
+// Coverage adds the two distinct current assets, saturating at math.MaxUint64.
+// Validate rejects overflow; the total does not verify live backing.
 func (l Ledger) Coverage() uint64 {
 	sum, carry := bits.Add64(l.ProviderBalance, l.Holdings, 0)
 	if carry != 0 {
@@ -139,11 +108,8 @@ func (l Ledger) Required() uint64 {
 // position with exactly Buffer of headroom over outstanding ecash passes.
 // Invalid snapshots always return false; use Validate for the reason.
 //
-// Solvent == true is not a statement that the money is there. Coverage rests on
-// Holdings, which is a lower bound on what the operator actually holds, so a
-// solvent verdict is trustworthy; coverage that is an overcount (see
-// Report.Drift) makes the verdict optimistic and the Report says so via
-// LowerBound.
+// Solvent tests the supplied numerical snapshot only. It does not verify live
+// assets, liability completeness, valuation, or backing.
 func (l Ledger) Solvent() bool {
 	return l.Validate() == nil && l.Coverage() >= l.Required()
 }
@@ -204,21 +170,10 @@ func (l Ledger) TopUpNeededChecked(targetPeriods, perPeriodCost uint64) (uint64,
 	return amount, nil
 }
 
-// Validate rejects snapshots that cannot be interpreted, returning an
-// *IllegalStateError wrapping ErrHoldingsExceedIssued, ErrCoverageOverflow,
-// or ErrRequiredOverflow.
-// It never clamps and never repairs. A nil return means every other method's
-// answer is meaningful for this snapshot.
+// Validate rejects arithmetic overflow with an *IllegalStateError wrapping
+// ErrCoverageOverflow or ErrRequiredOverflow. It never clamps or repairs.
+// A nil error establishes representable arithmetic only, not backing.
 func (l Ledger) Validate() error {
-	if l.Holdings > l.Issued {
-		return &IllegalStateError{
-			Field:   "holdings",
-			Operand: "issued",
-			Value:   l.Holdings,
-			Bound:   l.Issued,
-			Err:     ErrHoldingsExceedIssued,
-		}
-	}
 	if _, carry := bits.Add64(l.ProviderBalance, l.Holdings, 0); carry != 0 {
 		// Report the operands, not their saturated sum: the sum is always
 		// MaxUint64 here and names no input an operator could go and check.
@@ -239,19 +194,12 @@ func (l Ledger) Validate() error {
 	return nil
 }
 
-// Report is a rendered evaluation of a Ledger: every figure the operator needs
-// to act on, plus the two statements the numbers themselves cannot make — how
-// much of the position is unobservable (LowerBound) and in which direction the
-// count is wrong (Drift).
-//
-// Report is a snapshot like Ledger, safe to copy and to serialise. Callers must
-// read the caveat fields before acting: Coverage is a lower bound unless
-// LowerBound is false, in which case it is an overcount and Solvent is
-// optimistic.
+// Report is a numerical evaluation of a supplied snapshot, not proof of backing.
+// It is safe to copy and serialize; observations are numeric comparisons only.
 type Report struct {
 	Unit string
 
-	Issued          uint64
+	Liabilities     uint64
 	Holdings        uint64
 	ProviderBalance uint64
 
@@ -262,13 +210,12 @@ type Report struct {
 	// from one struct instead of recomputing the comparison.
 	Required uint64
 	Buffer   uint64
-	Solvent  bool
+	// Solvent is a numerical verdict only, not a live-backing guarantee.
+	Solvent bool
 
-	// LowerBound states whether Coverage is a lower bound on what the
-	// operator could actually cover. True means the counted holdings can only
-	// miss holdings, so the true coverage is at least Coverage. False means the
-	// count includes proofs an external record does not recognise, so Coverage
-	// may exceed the truth.
+	// LowerBound is always false: a lower bound is not established by these APIs.
+	// False means unknown, not proven overcount.
+	// Deprecated: these snapshot APIs cannot establish live backing.
 	LowerBound bool
 
 	// Drift is counted holdings minus an externally observed holdings figure,
@@ -278,35 +225,20 @@ type Report struct {
 	// difference is saturated at the int64 ends — see driftOf.
 	Drift int64
 
-	// Observed states whether an external holdings figure was supplied.
+	// Observed states only that a comparison figure was supplied, not verified.
 	Observed bool
 }
 
-// Report renders the snapshot without an external observation: the figures are
-// reported with LowerBound true and Drift unknown. It returns an
-// *IllegalStateError for a snapshot Validate rejects, so a caller cannot print
-// a report for books that do not add up.
+// Report evaluates the snapshot with unknown backing and no comparison figure.
+// It returns an *IllegalStateError for arithmetic Validate rejects.
 func (l Ledger) Report() (Report, error) {
 	return l.buildReport(0, false)
 }
 
-// ReportAgainst renders the snapshot against an externally observed holdings
-// figure — typically the count the mint's records imply for the operator's
-// derivation ranges — and reports the drift between it and the local count.
-//
-// The direction matters and is not symmetric:
-//
-//   - observed > Holdings (negative Drift): the local count is short, so
-//     Coverage understates what the operator holds. LowerBound stays true.
-//   - observed < Holdings (positive Drift): the local count includes proofs the
-//     external record does not recognise — spent, or never ours. Coverage
-//     may overstate, so LowerBound is false and Solvent must be read as
-//     optimistic until the count is reconciled.
-//   - observed == Holdings: the two agree at this instant. LowerBound remains
-//     true, because agreement now says nothing about liveness later.
-//
-// ReportAgainst never rewrites the ledger to the observed figure: adopting an
-// external count silently is how a local bookkeeping bug becomes permanent.
+// ReportAgainst compares Holdings with a supplied number without rewriting the
+// ledger. Drift is counted minus supplied, saturated at the int64 ends.
+// Positive, negative and zero drift all leave backing unverified: the number
+// supplies no evidence of freshness, ownership, liveness or provider assets.
 func (l Ledger) ReportAgainst(observed uint64) (Report, error) {
 	return l.buildReport(observed, true)
 }
@@ -317,7 +249,7 @@ func (l Ledger) buildReport(observed uint64, hasObserved bool) (Report, error) {
 	}
 	r := Report{
 		Unit:            l.Unit,
-		Issued:          l.Issued,
+		Liabilities:     l.Liabilities,
 		Holdings:        l.Holdings,
 		ProviderBalance: l.ProviderBalance,
 		Outstanding:     l.Outstanding(),
@@ -325,14 +257,11 @@ func (l Ledger) buildReport(observed uint64, hasObserved bool) (Report, error) {
 		Required:        l.Required(),
 		Buffer:          l.Policy.Buffer,
 		Solvent:         l.Solvent(),
-		LowerBound:      true,
+		LowerBound:      false,
 	}
 	if hasObserved {
 		r.Observed = true
 		r.Drift = driftOf(l.Holdings, observed)
-		if r.Drift > 0 {
-			r.LowerBound = false
-		}
 	}
 	return r, nil
 }

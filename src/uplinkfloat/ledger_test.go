@@ -12,14 +12,14 @@ func TestOutstanding(t *testing.T) {
 		ledger   Ledger
 		expected uint64
 	}{
-		{"nothing issued", Ledger{}, 0},
-		{"nothing redeemed", Ledger{Issued: 1000}, 1000},
-		{"partly redeemed", Ledger{Issued: 1000, Holdings: 250}, 750},
-		{"fully redeemed", Ledger{Issued: 1000, Holdings: 1000}, 0},
-		{"holdings above issued saturates to zero", Ledger{Issued: 10, Holdings: 11}, 0},
-		{"holdings far above issued saturates to zero", Ledger{Issued: 1, Holdings: math.MaxUint64}, 0},
-		{"max issued with no holdings", Ledger{Issued: math.MaxUint64}, math.MaxUint64},
-		{"no underflow near max", Ledger{Issued: math.MaxUint64, Holdings: 1}, math.MaxUint64 - 1},
+		{"no liabilities", Ledger{}, 0},
+		{"liabilities without assets", Ledger{Liabilities: 1000}, 1000},
+		{"explicit remaining liabilities", Ledger{Liabilities: 750, Holdings: 250}, 750},
+		{"no liabilities with assets", Ledger{Liabilities: 0, Holdings: 1000}, 0},
+		{"zero liabilities with holdings", Ledger{Liabilities: 0, Holdings: 11}, 0},
+		{"zero liabilities with max holdings", Ledger{Liabilities: 0, Holdings: math.MaxUint64}, 0},
+		{"max liabilities with no holdings", Ledger{Liabilities: math.MaxUint64}, math.MaxUint64},
+		{"explicit liabilities near max", Ledger{Liabilities: math.MaxUint64 - 1, Holdings: 1}, math.MaxUint64 - 1},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -38,8 +38,8 @@ func TestCoverage(t *testing.T) {
 	}{
 		{"empty", Ledger{}, 0},
 		{"provider only", Ledger{ProviderBalance: 400}, 400},
-		{"holdings only", Ledger{Issued: 100, Holdings: 30}, 30},
-		{"both", Ledger{Issued: 100, Holdings: 30, ProviderBalance: 400}, 430},
+		{"holdings only", Ledger{Liabilities: 70, Holdings: 30}, 30},
+		{"both", Ledger{Liabilities: 70, Holdings: 30, ProviderBalance: 400}, 430},
 		{
 			"overflow saturates to max",
 			Ledger{ProviderBalance: math.MaxUint64, Holdings: 1},
@@ -72,15 +72,15 @@ func TestRequired(t *testing.T) {
 		expected uint64
 	}{
 		{"empty", Ledger{}, 0},
-		{"outstanding plus buffer", Ledger{Issued: 100, Holdings: 40, Policy: Policy{Buffer: 10}}, 70},
-		{"buffer only, nothing outstanding", Ledger{Issued: 100, Holdings: 100, Policy: Policy{Buffer: 25}}, 25},
+		{"outstanding plus buffer", Ledger{Liabilities: 60, Holdings: 40, Policy: Policy{Buffer: 10}}, 70},
+		{"buffer only, nothing outstanding", Ledger{Liabilities: 0, Holdings: 100, Policy: Policy{Buffer: 25}}, 25},
 		{"overflow of outstanding plus buffer saturates", Ledger{
-			Issued: math.MaxUint64,
-			Policy: Policy{Buffer: 1},
+			Liabilities: math.MaxUint64,
+			Policy:      Policy{Buffer: 1},
 		}, math.MaxUint64},
 		{"exact max is not an overflow", Ledger{
-			Issued: math.MaxUint64 - 1,
-			Policy: Policy{Buffer: 1},
+			Liabilities: math.MaxUint64 - 1,
+			Policy:      Policy{Buffer: 1},
 		}, math.MaxUint64},
 	}
 	for _, tc := range tests {
@@ -104,32 +104,29 @@ func TestSolvent(t *testing.T) {
 			expected: true,
 		},
 		{
-			name: "zero buffer covered but not over-covered is solvent",
-			// I=100, R=50, P=50 -> O=50, C=100, required=50.
-			ledger:   Ledger{Issued: 100, Holdings: 50, ProviderBalance: 50},
+			name:     "zero buffer covered but not over-covered is solvent",
+			ledger:   Ledger{Liabilities: 50, Holdings: 50, ProviderBalance: 50},
 			expected: true,
 		},
 		{
-			name: "exactly at the buffer edge is solvent",
-			// I=100, R=20, P=100 -> O=80, C=120, required=80+40=120.
-			ledger:   Ledger{Issued: 100, Holdings: 20, ProviderBalance: 100, Policy: Policy{Buffer: 40}},
+			name:     "exactly at the buffer edge is solvent",
+			ledger:   Ledger{Liabilities: 80, Holdings: 20, ProviderBalance: 100, Policy: Policy{Buffer: 40}},
 			expected: true,
 		},
 		{
 			name: "one unit under the buffer edge is insolvent",
 			// Same books, one unit less coverage: C=119 < 120.
-			ledger:   Ledger{Issued: 100, Holdings: 20, ProviderBalance: 99, Policy: Policy{Buffer: 40}},
+			ledger:   Ledger{Liabilities: 80, Holdings: 20, ProviderBalance: 99, Policy: Policy{Buffer: 40}},
 			expected: false,
 		},
 		{
 			name:     "one unit over the buffer edge is solvent",
-			ledger:   Ledger{Issued: 100, Holdings: 20, ProviderBalance: 101, Policy: Policy{Buffer: 40}},
+			ledger:   Ledger{Liabilities: 80, Holdings: 20, ProviderBalance: 101, Policy: Policy{Buffer: 40}},
 			expected: true,
 		},
 		{
-			name: "outstanding equal to coverage with a buffer is insolvent",
-			// I=100, R=0, P=100 -> O=100, C=100, required=110.
-			ledger:   Ledger{Issued: 100, ProviderBalance: 100, Policy: Policy{Buffer: 10}},
+			name:     "outstanding equal to coverage with a buffer is insolvent",
+			ledger:   Ledger{Liabilities: 100, ProviderBalance: 100, Policy: Policy{Buffer: 10}},
 			expected: false,
 		},
 		{
@@ -139,20 +136,14 @@ func TestSolvent(t *testing.T) {
 			expected: false,
 		},
 		{
-			name: "holdings alone cover outstanding with no buffer",
-			// I=100, R=100 -> O=0, C=100, required=0.
-			ledger:   Ledger{Issued: 100, Holdings: 100},
+			name:     "holdings alone cover outstanding with no buffer",
+			ledger:   Ledger{Liabilities: 0, Holdings: 100},
 			expected: true,
-		},
-		{
-			name:     "holdings above issued fails closed",
-			ledger:   Ledger{Issued: 10, Holdings: 11},
-			expected: false,
 		},
 		{
 			name: "required overflow fails closed",
 			ledger: Ledger{
-				Issued:          math.MaxUint64,
+				Liabilities:     math.MaxUint64,
 				ProviderBalance: math.MaxUint64,
 				Policy:          Policy{Buffer: 1},
 			},
@@ -184,34 +175,31 @@ func TestTopUpNeeded(t *testing.T) {
 		{
 			name: "already covered returns zero, not a negative",
 			// O=50, C=200, buffer=10 -> solvency satisfied with headroom.
-			ledger:        Ledger{Issued: 100, Holdings: 50, ProviderBalance: 150, Policy: Policy{Buffer: 10}},
+			ledger:        Ledger{Liabilities: 50, Holdings: 50, ProviderBalance: 150, Policy: Policy{Buffer: 10}},
 			targetPeriods: 1,
 			perPeriodCost: 10,
 			expected:      0,
 		},
 		{
 			name: "solvency deficit drives the top-up",
-			// I=1000, R=0, P=0 -> O=1000, C=0, buffer=100 -> need 1100.
 			// Horizon 10*10=100 needs 100 provider, less than 1100.
-			ledger:        Ledger{Issued: 1000, Policy: Policy{Buffer: 100}},
+			ledger:        Ledger{Liabilities: 1000, Policy: Policy{Buffer: 100}},
 			targetPeriods: 10,
 			perPeriodCost: 10,
 			expected:      1100,
 		},
 		{
 			name: "forward commitment drives the top-up",
-			// I=100, R=100, P=0 -> O=0, C=100, buffer=0 -> solvency need 0.
 			// Horizon 30*50=1500 needs 1500 provider.
-			ledger:        Ledger{Issued: 100, Holdings: 100},
+			ledger:        Ledger{Liabilities: 0, Holdings: 100},
 			targetPeriods: 30,
 			perPeriodCost: 50,
 			expected:      1500,
 		},
 		{
 			name: "both terms netted against existing provider balance",
-			// I=1000, R=400, P=200, buffer=100 -> O=600, C=600, required=700
 			// -> solvency need 100. Horizon 5*100=500 -> provider need 300.
-			ledger:        Ledger{Issued: 1000, Holdings: 400, ProviderBalance: 200, Policy: Policy{Buffer: 100}},
+			ledger:        Ledger{Liabilities: 600, Holdings: 400, ProviderBalance: 200, Policy: Policy{Buffer: 100}},
 			targetPeriods: 5,
 			perPeriodCost: 100,
 			expected:      300,
@@ -219,22 +207,21 @@ func TestTopUpNeeded(t *testing.T) {
 		{
 			name: "equal terms do not double count",
 			// Solvency need and provider need both exactly 500.
-			// I=1000, R=0, P=0, buffer=500 -> need 1500; horizon 5*100=500 -> 500.
-			ledger:        Ledger{Issued: 500, Policy: Policy{Buffer: 0}},
+			ledger:        Ledger{Liabilities: 500, Policy: Policy{Buffer: 0}},
 			targetPeriods: 5,
 			perPeriodCost: 100,
 			expected:      500,
 		},
 		{
 			name:          "zero periods means no forward commitment",
-			ledger:        Ledger{Issued: 500},
+			ledger:        Ledger{Liabilities: 500},
 			targetPeriods: 0,
 			perPeriodCost: 1000,
 			expected:      500,
 		},
 		{
 			name:          "zero per-period cost means no forward commitment",
-			ledger:        Ledger{Issued: 500},
+			ledger:        Ledger{Liabilities: 500},
 			targetPeriods: 1000,
 			perPeriodCost: 0,
 			expected:      500,
@@ -265,7 +252,7 @@ func TestTopUpNeeded(t *testing.T) {
 			// Outstanding=max and Buffer=1 saturate Required to max, so the
 			// top-up is measured against max, not against max+1.
 			ledger: Ledger{
-				Issued:          math.MaxUint64,
+				Liabilities:     math.MaxUint64,
 				ProviderBalance: math.MaxUint64 - 1,
 				Policy:          Policy{Buffer: 1},
 			},
@@ -274,7 +261,7 @@ func TestTopUpNeeded(t *testing.T) {
 		{
 			name: "legacy unchecked invalid requirement may return meaningless zero",
 			ledger: Ledger{
-				Issued:          math.MaxUint64,
+				Liabilities:     math.MaxUint64,
 				ProviderBalance: math.MaxUint64,
 				Policy:          Policy{Buffer: 1},
 			},
@@ -299,10 +286,10 @@ func TestTopUpNeededResultActuallySatisfiesBothConditions(t *testing.T) {
 	// prose.
 	ledgers := []Ledger{
 		{},
-		{Issued: 1000},
-		{Issued: 1000, Holdings: 400},
-		{Issued: 1000, Holdings: 400, ProviderBalance: 200, Policy: Policy{Buffer: 100}},
-		{Issued: 10, Holdings: 10, ProviderBalance: 5, Policy: Policy{Buffer: 50}},
+		{Liabilities: 1000},
+		{Liabilities: 600, Holdings: 400},
+		{Liabilities: 600, Holdings: 400, ProviderBalance: 200, Policy: Policy{Buffer: 100}},
+		{Liabilities: 0, Holdings: 10, ProviderBalance: 5, Policy: Policy{Buffer: 50}},
 	}
 	horizons := [][2]uint64{{0, 0}, {1, 1}, {5, 100}, {30, 50}, {1000, 7}}
 
@@ -335,40 +322,26 @@ func TestValidate(t *testing.T) {
 			ledger: Ledger{},
 		},
 		{
-			name:   "holdings equal to issued is legal",
-			ledger: Ledger{Issued: 100, Holdings: 100, ProviderBalance: 1},
+			name:   "assets independent of liabilities",
+			ledger: Ledger{Liabilities: 0, Holdings: 100, ProviderBalance: 1},
 		},
 		{
 			name:   "max legal values are legal",
-			ledger: Ledger{Issued: math.MaxUint64, Holdings: 1, ProviderBalance: math.MaxUint64 - 1},
-		},
-		{
-			name:      "holdings above issued is rejected",
-			ledger:    Ledger{Issued: 99, Holdings: 100},
-			wantErr:   true,
-			wantIs:    ErrHoldingsExceedIssued,
-			wantField: "holdings",
-		},
-		{
-			name:      "holdings above issued is rejected even with no issuance at all",
-			ledger:    Ledger{Holdings: 1},
-			wantErr:   true,
-			wantIs:    ErrHoldingsExceedIssued,
-			wantField: "holdings",
+			ledger: Ledger{Liabilities: math.MaxUint64 - 1, Holdings: 1, ProviderBalance: math.MaxUint64 - 1},
 		},
 		{
 			name:      "coverage overflow is rejected, not saturated",
-			ledger:    Ledger{Issued: 1, Holdings: 1, ProviderBalance: math.MaxUint64},
+			ledger:    Ledger{Liabilities: 0, Holdings: 1, ProviderBalance: math.MaxUint64},
 			wantErr:   true,
 			wantIs:    ErrCoverageOverflow,
 			wantField: "provider_balance",
 		},
 		{
-			name:      "coverage overflow and holdings above issued reports the holdings bug first",
-			ledger:    Ledger{Issued: 1, Holdings: math.MaxUint64, ProviderBalance: 1},
+			name:      "coverage overflow with large holdings",
+			ledger:    Ledger{Liabilities: 1, Holdings: math.MaxUint64, ProviderBalance: 1},
 			wantErr:   true,
-			wantIs:    ErrHoldingsExceedIssued,
-			wantField: "holdings",
+			wantIs:    ErrCoverageOverflow,
+			wantField: "provider_balance",
 		},
 	}
 	for _, tc := range tests {
@@ -404,7 +377,7 @@ func TestOverflowErrorNamesTheOperandsThatOverflowed(t *testing.T) {
 	// The message must let an operator see WHICH two numbers overflowed. A
 	// placeholder such as max/max is worse than useless: it names no input, and
 	// an operator cannot tell which field to look at.
-	err := Ledger{Issued: 10, Holdings: 7, ProviderBalance: math.MaxUint64 - 3}.Validate()
+	err := Ledger{Liabilities: 3, Holdings: 7, ProviderBalance: math.MaxUint64 - 3}.Validate()
 	if err == nil {
 		t.Fatal("Validate() = nil, want an overflow error")
 	}
@@ -424,26 +397,6 @@ func TestOverflowErrorNamesTheOperandsThatOverflowed(t *testing.T) {
 	}
 }
 
-func TestIllegalStateErrorMessageNamesTheValues(t *testing.T) {
-	err := Ledger{Issued: 7, Holdings: 9}.Validate()
-	if err == nil {
-		t.Fatal("Validate() = nil, want an error")
-	}
-	var ise *IllegalStateError
-	if !errors.As(err, &ise) {
-		t.Fatalf("error is %T, want *IllegalStateError", err)
-	}
-	if ise.Value != 9 || ise.Bound != 7 {
-		t.Fatalf("IllegalStateError carries Value=%d Bound=%d, want 9 and 7", ise.Value, ise.Bound)
-	}
-	msg := err.Error()
-	for _, want := range []string{"holdings", "issued", "9", "7", ErrHoldingsExceedIssued.Error()} {
-		if !contains(msg, want) {
-			t.Fatalf("error message %q does not contain %q", msg, want)
-		}
-	}
-}
-
 func TestReport(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -452,11 +405,11 @@ func TestReport(t *testing.T) {
 		wantError bool
 	}{
 		{
-			name:   "plain report states a lower bound with unknown drift",
-			ledger: Ledger{Issued: 1000, Holdings: 400, ProviderBalance: 500, Unit: "sat", Policy: Policy{Buffer: 50}},
+			name:   "plain report leaves backing unknown",
+			ledger: Ledger{Liabilities: 600, Holdings: 400, ProviderBalance: 500, Unit: "sat", Policy: Policy{Buffer: 50}},
 			expected: Report{
 				Unit:            "sat",
-				Issued:          1000,
+				Liabilities:     600,
 				Holdings:        400,
 				ProviderBalance: 500,
 				Outstanding:     600,
@@ -464,27 +417,27 @@ func TestReport(t *testing.T) {
 				Required:        650,
 				Buffer:          50,
 				Solvent:         true,
-				LowerBound:      true,
+				LowerBound:      false,
 				Drift:           0,
 				Observed:        false,
 			},
 		},
 		{
 			name:   "insolvent snapshot is still reported",
-			ledger: Ledger{Issued: 1000, ProviderBalance: 100},
+			ledger: Ledger{Liabilities: 1000, ProviderBalance: 100},
 			expected: Report{
-				Issued:          1000,
+				Liabilities:     1000,
 				ProviderBalance: 100,
 				Outstanding:     1000,
 				Coverage:        100,
 				Required:        1000,
 				Solvent:         false,
-				LowerBound:      true,
+				LowerBound:      false,
 			},
 		},
 		{
 			name:      "illegal state is refused instead of reported",
-			ledger:    Ledger{Issued: 1, Holdings: 2},
+			ledger:    Ledger{Liabilities: 0, Holdings: 2, ProviderBalance: math.MaxUint64},
 			wantError: true,
 		},
 		{
@@ -516,7 +469,7 @@ func TestReport(t *testing.T) {
 }
 
 func TestReportAgainst(t *testing.T) {
-	base := Ledger{Issued: 1000, Holdings: 400, ProviderBalance: 500, Unit: "sat", Policy: Policy{Buffer: 50}}
+	base := Ledger{Liabilities: 600, Holdings: 400, ProviderBalance: 500, Unit: "sat", Policy: Policy{Buffer: 50}}
 
 	tests := []struct {
 		name          string
@@ -530,7 +483,7 @@ func TestReportAgainst(t *testing.T) {
 		wantNoErrOnly bool
 	}{
 		{
-			name:         "observed below counted: the local count is long, so it is not a lower bound",
+			name:         "observed below counted: positive numeric drift, backing unknown",
 			ledger:       base,
 			observed:     300,
 			wantDrift:    100,
@@ -540,27 +493,27 @@ func TestReportAgainst(t *testing.T) {
 			wantCoverage: 900,
 		},
 		{
-			name:         "observed above counted: the local count is short, still a lower bound",
+			name:         "observed above counted: the local count is short, backing remains unknown",
 			ledger:       base,
 			observed:     700,
 			wantDrift:    -300,
-			wantLower:    true,
+			wantLower:    false,
 			wantObserved: true,
 			wantHoldings: 400,
 			wantCoverage: 900,
 		},
 		{
-			name:         "observed equals counted: still a lower bound",
+			name:         "observed equals counted: backing remains unknown",
 			ledger:       base,
 			observed:     400,
 			wantDrift:    0,
-			wantLower:    true,
+			wantLower:    false,
 			wantObserved: true,
 			wantHoldings: 400,
 			wantCoverage: 900,
 		},
 		{
-			name:         "observed zero means the whole count is unrecognised",
+			name:         "observed zero means positive numeric drift",
 			ledger:       base,
 			observed:     0,
 			wantDrift:    400,
@@ -571,7 +524,7 @@ func TestReportAgainst(t *testing.T) {
 		},
 		{
 			name:         "drift saturates at the int64 end",
-			ledger:       Ledger{Issued: math.MaxUint64, Holdings: math.MaxUint64},
+			ledger:       Ledger{Liabilities: 0, Holdings: math.MaxUint64},
 			observed:     0,
 			wantDrift:    math.MaxInt64,
 			wantLower:    false,
@@ -584,7 +537,7 @@ func TestReportAgainst(t *testing.T) {
 			ledger:       Ledger{},
 			observed:     math.MaxUint64,
 			wantDrift:    math.MinInt64,
-			wantLower:    true,
+			wantLower:    false,
 			wantObserved: true,
 			wantHoldings: 0,
 			wantCoverage: 0,
@@ -617,10 +570,10 @@ func TestReportAgainst(t *testing.T) {
 }
 
 func TestReportAgainstRefusesIllegalState(t *testing.T) {
-	if _, err := (Ledger{Issued: 1, Holdings: 2}).ReportAgainst(2); err == nil {
+	if _, err := (Ledger{Liabilities: 0, Holdings: 2, ProviderBalance: math.MaxUint64}).ReportAgainst(2); err == nil {
 		t.Fatal("ReportAgainst() = nil error for an illegal snapshot")
-	} else if !errors.Is(err, ErrHoldingsExceedIssued) {
-		t.Fatalf("ReportAgainst() error = %v, want ErrHoldingsExceedIssued", err)
+	} else if !errors.Is(err, ErrCoverageOverflow) {
+		t.Fatalf("ReportAgainst() error = %v, want ErrCoverageOverflow", err)
 	}
 }
 
