@@ -19,6 +19,9 @@ var (
 	// uint64. Saturating here would report a coverage the ledger never had, so
 	// the state is rejected instead.
 	ErrCoverageOverflow = errors.New("uplinkfloat: coverage overflows uint64")
+	// ErrRequiredOverflow: outstanding plus buffer cannot be represented.
+	// Saturation would hide a deficit even at maximum coverage.
+	ErrRequiredOverflow = errors.New("uplinkfloat: required coverage overflows uint64")
 )
 
 // IllegalStateError reports a ledger snapshot that cannot be interpreted at
@@ -27,16 +30,16 @@ var (
 // records, and silently folding it to zero would hide the exact condition an
 // operator needs to see.
 type IllegalStateError struct {
-	// Field names the offending snapshot field ("holdings", "provider_balance").
+	// Field names the offending snapshot field ("holdings", "provider_balance", "outstanding").
 	Field string
 	// Operand names the second half of the violated relation: "holdings >
 	// issued" carries Field "holdings", Operand "issued". Every illegal state
 	// this package rejects is a relation between two snapshot fields, so both
-	// halves are always present and both are reported as read.
+	// halves are always present; outstanding is derived as issued minus holdings.
 	Operand string
-	// Value and Bound are the operands as they appeared in the snapshot, so an
-	// operator can see which two numbers disagreed. They are reported as read,
-	// never saturated: a saturated placeholder would name no input at all.
+	// Value and Bound are the operands (including derived outstanding), so an
+	// operator can see which two numbers disagreed. They are exact, never
+	// saturated: a saturated placeholder would hide the violated relation.
 	Value uint64
 	Bound uint64
 	// Err is the sentinel this error wraps.
@@ -120,7 +123,8 @@ func (l Ledger) Coverage() uint64 {
 }
 
 // Required is the coverage the ledger must reach to be solvent: outstanding
-// ecash plus the policy buffer, saturating at math.MaxUint64.
+// ecash plus the policy buffer, saturating at math.MaxUint64. Validate rejects
+// overflow; this saturated accessor alone is not a solvency verdict.
 func (l Ledger) Required() uint64 {
 	sum, carry := bits.Add64(l.Outstanding(), l.Policy.Buffer, 0)
 	if carry != 0 {
@@ -131,6 +135,7 @@ func (l Ledger) Required() uint64 {
 
 // Solvent reports whether Coverage covers Required. Equality is solvent: a
 // position with exactly Buffer of headroom over outstanding ecash passes.
+// Invalid snapshots always return false; use Validate for the reason.
 //
 // Solvent == true is not a statement that the money is there. Coverage rests on
 // Holdings, which is a lower bound on what the operator actually holds, so a
@@ -138,7 +143,7 @@ func (l Ledger) Required() uint64 {
 // Report.Drift) makes the verdict optimistic and the Report says so via
 // LowerBound.
 func (l Ledger) Solvent() bool {
-	return l.Coverage() >= l.Required()
+	return l.Validate() == nil && l.Coverage() >= l.Required()
 }
 
 // TopUpNeeded is the provider balance that must be added so that both of these
@@ -156,6 +161,10 @@ func (l Ledger) Solvent() bool {
 // The forward-commitment term is provider spend, not customer redemption: it
 // reserves the service the operator has promised to buy over the horizon even
 // when no customer has redeemed yet.
+//
+// Deprecated: use TopUpNeededChecked to reject invalid snapshots. This legacy
+// method does not validate; its result (including zero) is meaningless on an
+// invalid ledger and must not be interpreted as sufficient funding.
 func (l Ledger) TopUpNeeded(targetPeriods, perPeriodCost uint64) uint64 {
 	return max64(
 		subSat(l.Required(), l.Coverage()),
@@ -163,8 +172,20 @@ func (l Ledger) TopUpNeeded(targetPeriods, perPeriodCost uint64) uint64 {
 	)
 }
 
+// TopUpNeededChecked validates the snapshot before computing TopUpNeeded.
+// On error the returned amount is unusable, not a funding recommendation.
+// Like TopUpNeeded, the horizon product saturates at math.MaxUint64; it is
+// snapshot coverage AND provider horizon availability, not post-spend solvency.
+func (l Ledger) TopUpNeededChecked(targetPeriods, perPeriodCost uint64) (uint64, error) {
+	if err := l.Validate(); err != nil {
+		return 0, err
+	}
+	return l.TopUpNeeded(targetPeriods, perPeriodCost), nil
+}
+
 // Validate rejects snapshots that cannot be interpreted, returning an
-// *IllegalStateError wrapping ErrHoldingsExceedIssued or ErrCoverageOverflow.
+// *IllegalStateError wrapping ErrHoldingsExceedIssued, ErrCoverageOverflow,
+// or ErrRequiredOverflow.
 // It never clamps and never repairs. A nil return means every other method's
 // answer is meaningful for this snapshot.
 func (l Ledger) Validate() error {
@@ -186,6 +207,12 @@ func (l Ledger) Validate() error {
 			Value:   l.ProviderBalance,
 			Bound:   l.Holdings,
 			Err:     ErrCoverageOverflow,
+		}
+	}
+	if outstanding := l.Outstanding(); outstanding > math.MaxUint64-l.Policy.Buffer {
+		return &IllegalStateError{
+			Field: "outstanding", Operand: "buffer",
+			Value: outstanding, Bound: l.Policy.Buffer, Err: ErrRequiredOverflow,
 		}
 	}
 	return nil

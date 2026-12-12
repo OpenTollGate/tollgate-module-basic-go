@@ -21,10 +21,18 @@
 //
 //	C >= O + Buffer        equivalently      P + 2R >= I + Buffer
 //
-// TopUpNeeded answers the provisioning question rather than the solvency one:
+// TopUpNeededChecked answers the provisioning question rather than the solvency one:
 // how much provider balance must be added so that both the solvency test and
 // a forward-horizon commitment (targetPeriods * perPeriodCost of provider
-// service) hold at once.
+// service) hold at once, not solvency after spending that service. The horizon
+// product retains saturation at math.MaxUint64.
+//
+// Validate rejects holdings above issuance, overflowing coverage, and overflowing
+// outstanding plus buffer (ErrRequiredOverflow). Solvent fails closed on every
+// invalid snapshot; Report and ReportAgainst return the typed IllegalStateError.
+// TopUpNeededChecked returns that error too; its amount is unusable on error.
+// Legacy TopUpNeeded remains unchecked for compatibility: on invalid snapshots
+// even zero does not mean no funding is needed. Use the checked API.
 //
 // # R is a lower bound, and the report says so
 //

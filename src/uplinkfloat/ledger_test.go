@@ -145,20 +145,18 @@ func TestSolvent(t *testing.T) {
 			expected: true,
 		},
 		{
-			name: "holdings above issued is still evaluated at the saturation edge",
-			// Illegal state: Validate rejects it, and Solvent must not claim
-			// insolvency for a bookkeeping bug it cannot interpret.
+			name:     "holdings above issued fails closed",
 			ledger:   Ledger{Issued: 10, Holdings: 11},
-			expected: true,
+			expected: false,
 		},
 		{
-			name: "saturated coverage covers a saturated requirement",
+			name: "required overflow fails closed",
 			ledger: Ledger{
 				Issued:          math.MaxUint64,
 				ProviderBalance: math.MaxUint64,
 				Policy:          Policy{Buffer: 1},
 			},
-			expected: true,
+			expected: false,
 		},
 	}
 	for _, tc := range tests {
@@ -263,7 +261,7 @@ func TestTopUpNeeded(t *testing.T) {
 			expected:      math.MaxUint64 - 1,
 		},
 		{
-			name: "a saturated requirement one unit above coverage needs one unit",
+			name: "legacy unchecked invalid requirement returns a meaningless amount",
 			// Outstanding=max and Buffer=1 saturate Required to max, so the
 			// top-up is measured against max, not against max+1.
 			ledger: Ledger{
@@ -274,7 +272,7 @@ func TestTopUpNeeded(t *testing.T) {
 			expected: 1,
 		},
 		{
-			name: "coverage at the saturated requirement needs nothing",
+			name: "legacy unchecked invalid requirement may return meaningless zero",
 			ledger: Ledger{
 				Issued:          math.MaxUint64,
 				ProviderBalance: math.MaxUint64,
