@@ -300,6 +300,10 @@ func GetConfigSchema() []FieldSchema {
 				{Name: "MaxRTTMs", JSONKey: "max_rtt_ms", Type: "float64", Description: "Maximum acceptable RTT in ms (0 = no bound)", Default: 0.0, Required: false, Editable: true, Min: 0.0},
 				{Name: "StatePath", JSONKey: "state_path", Type: "string", Description: "Where the active selection is published", Default: "", Required: false, Editable: true},
 				{Name: "ApplyCommand", JSONKey: "apply_command", Type: "string", Description: "Optional command to start/stop the transport (credential on stdin)", Required: false, Editable: true},
+				{Name: "DiscoverRelays", JSONKey: "discover_relays", Type: "array", Description: "Nostr relay URLs to discover kind-10021 capability=bonding advertisements", Required: false, Editable: true},
+				{Name: "AdvertURLs", JSONKey: "advert_urls", Type: "array", Description: "Direct advert endpoints (GET returns a kind-10021 event)", Required: false, Editable: true},
+				{Name: "AdvertRefresh", JSONKey: "advert_refresh", Type: "int", Description: "Seconds between direct advert refreshes", Required: false, Editable: true, Min: 0, Max: 86400},
+				{Name: "MaxPeerAge", JSONKey: "max_peer_age", Type: "int", Description: "Seconds before a discovered peer expires", Required: false, Editable: true, Min: 0, Max: 604800},
 			},
 		},
 		{

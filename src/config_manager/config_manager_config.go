@@ -138,16 +138,20 @@ type MPTCPBondingConfig struct {
 
 	// Rehoming policy. Defaults are deliberately slow: a flapping bond is
 	// worse than one that stays on a working peer.
-	ProbeInterval      int     `json:"probe_interval,omitempty"`
-	ProbeCommand       string  `json:"probe_command,omitempty"`
-	SwitchCooldown     int     `json:"switch_cooldown,omitempty"`
-	MaxSwitchesPerHour int     `json:"max_switches_per_hour,omitempty"`
-	HysteresisPct      float64 `json:"hysteresis_pct,omitempty"`
-	FailureThreshold   int     `json:"failure_threshold,omitempty"`
-	MaxLossPct         float64 `json:"max_loss_pct,omitempty"`
-	MaxRTTMs           float64 `json:"max_rtt_ms,omitempty"`
-	StatePath          string  `json:"state_path,omitempty"`
-	ApplyCommand       string  `json:"apply_command,omitempty"`
+	ProbeInterval      int      `json:"probe_interval,omitempty"`
+	ProbeCommand       string   `json:"probe_command,omitempty"`
+	SwitchCooldown     int      `json:"switch_cooldown,omitempty"`
+	MaxSwitchesPerHour int      `json:"max_switches_per_hour,omitempty"`
+	HysteresisPct      float64  `json:"hysteresis_pct,omitempty"`
+	FailureThreshold   int      `json:"failure_threshold,omitempty"`
+	MaxLossPct         float64  `json:"max_loss_pct,omitempty"`
+	MaxRTTMs           float64  `json:"max_rtt_ms,omitempty"`
+	StatePath          string   `json:"state_path,omitempty"`
+	ApplyCommand       string   `json:"apply_command,omitempty"`
+	DiscoverRelays     []string `json:"discover_relays,omitempty"`
+	AdvertURLs         []string `json:"advert_urls,omitempty"`
+	AdvertRefresh      int      `json:"advert_refresh,omitempty"`
+	MaxPeerAge         int      `json:"max_peer_age,omitempty"`
 }
 
 // MPTCPBondPeerConfig is one candidate de-aggregation peer.

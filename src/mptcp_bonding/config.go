@@ -82,6 +82,14 @@ type Config struct {
 	StatePath          string  `json:"state_path,omitempty"`
 	ApplyCommand       string  `json:"apply_command,omitempty"`
 
+	// Discovery: static peers are always used; these add internet-wide
+	// advertisements (Nostr kind 10021 with capability=bonding) and/or a
+	// direct GET of a peer's advert endpoint.
+	DiscoverRelays []string `json:"discover_relays,omitempty"`
+	AdvertURLs     []string `json:"advert_urls,omitempty"`
+	AdvertRefresh  int      `json:"advert_refresh,omitempty"` // seconds
+	MaxPeerAge     int      `json:"max_peer_age,omitempty"`   // seconds
+
 	// Uplinks are the bond members. At least two make a bond meaningful.
 	Uplinks []Uplink `json:"uplinks"`
 

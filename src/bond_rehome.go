@@ -56,8 +56,14 @@ func startBondRehomer() {
 		applier,
 		logrusBondLogger{mainLogger},
 	)
-
 	ctx := context.Background()
+
+	registry := mptcp_bonding.NewRegistry(
+		cfg.EffectivePeers(),
+		time.Duration(cfg.MaxPeerAge)*time.Second,
+	)
+	rehomer.SetPeerProvider(registry)
+	go startBondDiscovery(ctx, cfg, registry)
 	interval := time.Duration(cfg.ProbeInterval) * time.Second
 	go func() {
 		if err := rehomer.Start(ctx); err != nil {

@@ -1,9 +1,9 @@
 # MPTCP bond peer rehoming — client Phase 1
 
-Status: **implemented (client).** Static peers, health-based rehoming, and
-per-session Cashu payment against the session endpoint are in place. Discovery
-and the server role are the remaining phases; see the checklist in
-`PLAN-fips-report-and-bond-rehome-2026-12-12.md`.
+Status: **implemented (client).** Static peers, health-based rehoming, discovery
+of kind-10021 `capability=bonding` advertisements, and per-session Cashu payment
+against the session endpoint are in place. The server role is the remaining
+phase; see the checklist in `PLAN-fips-report-and-bond-rehome-2026-12-12.md`.
 
 ## What this adds
 
@@ -68,7 +68,12 @@ disabled by default.
     "max_loss_pct": 20,
     "max_rtt_ms": 0,
     "state_path": "/var/run/tollgate/bond-active.json",
-    "apply_command": "/usr/local/sbin/tollgate-bond-apply"
+    "apply_command": "/usr/local/sbin/tollgate-bond-apply",
+
+    "discover_relays": ["wss://relay.example"],
+    "advert_urls": ["http://203.0.113.10:2121/"],
+    "advert_refresh": 300,
+    "max_peer_age": 900
   }
 }
 ```
@@ -80,6 +85,31 @@ with a `mint` and a price is **paid**: the client buys a Cashu token for
 password in the response. That password is passed to the transport at switch
 time and never written to the config or the state file. `min_steps` (default 1)
 is the purchase floor.
+
+## Discovery
+
+The static `peers[]` list is the seed. Two discovery sources add more:
+
+- **Nostr relays** (`discover_relays`): subscribe to kind-10021 events with the
+  `capability=bonding` tag.
+- **Direct advert URLs** (`advert_urls`): `GET` a peer's `:2121/` advert on a
+  refresh interval.
+
+An advertisement is accepted only when the signature verifies and it carries
+the **exact** bonding extension:
+
+```json
+["capability", "bonding"]
+["bonding", "mptcp"]
+["endpoint", "203.0.113.10:65101"]
+["accounting", "tunnel-bytes"]   // optional, but an unknown value is refused
+```
+
+A missing capability is **not** "bonding with defaults". A discovered peer
+carries its advertised price/mint into the same selector as a static peer, so
+price and health ranking apply uniformly. Discovered entries expire after
+`max_peer_age`; static entries never expire. A discovered entry for a static
+peer keeps the static seed credential if the advert does not carry one.
 
 ## Selection rules
 
@@ -164,8 +194,6 @@ non-2xx response is a definitive failure and the token is returned to the wallet
 
 ## What is not built yet
 
-- Discovery (Nostr kind-10021 `capability=bonding`) and price/health ranking
-  across discovered peers; the client uses the static `peers[]` list.
 - The server role: advertising, token redemption, per-session credential
   issuance, and tunnel-boundary metering.
 - The transport lifecycle itself (`sslocal`/nftables) is still external; the

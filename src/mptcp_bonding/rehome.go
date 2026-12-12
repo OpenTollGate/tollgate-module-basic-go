@@ -30,6 +30,7 @@ type Rehomer struct {
 	prober  Prober
 	creds   CredentialSource
 	applier TransportApplier
+	peers   PeerProvider
 	logger  Logger
 	now     func() time.Time
 
@@ -65,6 +66,24 @@ func NewRehomer(cfg *Config, prober Prober, creds CredentialSource, applier Tran
 	}
 }
 
+// SetPeerProvider swaps the candidate source. A nil provider keeps the static
+// config list.
+func (r *Rehomer) SetPeerProvider(p PeerProvider) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.peers = p
+}
+
+func (r *Rehomer) effectivePeers(ctx context.Context) []Peer {
+	if r.peers != nil {
+		return r.peers.Peers(ctx)
+	}
+	if r.cfg == nil {
+		return nil
+	}
+	return r.cfg.EffectivePeers()
+}
+
 // Start selects and starts the first peer.
 func (r *Rehomer) Start(ctx context.Context) error {
 	r.mu.Lock()
@@ -76,7 +95,7 @@ func (r *Rehomer) startLocked(ctx context.Context) error {
 	if r.cfg == nil || !r.cfg.Enabled {
 		return nil
 	}
-	peers := r.cfg.EffectivePeers()
+	peers := r.effectivePeers(ctx)
 	if len(peers) == 0 {
 		return fmt.Errorf("mptcp_bonding: bond enabled with no peers")
 	}
@@ -131,7 +150,7 @@ func (r *Rehomer) Tick(ctx context.Context) error {
 	}
 	r.currentHealth = health
 
-	peers := r.cfg.EffectivePeers()
+	peers := r.effectivePeers(ctx)
 	candidates := make([]Candidate, 0, len(peers))
 	for _, p := range peers {
 		candidates = append(candidates, CandidateFor(p, r.healthFor(p.ID)))
@@ -153,7 +172,7 @@ func (r *Rehomer) SwitchTo(ctx context.Context, id string) error {
 	if r.cfg == nil || !r.cfg.Enabled {
 		return fmt.Errorf("mptcp_bonding: bond is disabled")
 	}
-	for _, p := range r.cfg.EffectivePeers() {
+	for _, p := range r.effectivePeers(ctx) {
 		if p.ID == id {
 			return r.switchLocked(ctx, p, ReasonManual)
 		}
