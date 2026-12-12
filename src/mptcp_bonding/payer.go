@@ -20,6 +20,8 @@ type Session struct {
 	PeerID     string    `json:"peer_id"`
 	Mint       string    `json:"mint"`
 	PaymentURL string    `json:"-"`
+	Endpoint   string    `json:"endpoint,omitempty"`
+	Method     string    `json:"method,omitempty"`
 	Credential string    `json:"-"`
 	Allotment  uint64    `json:"allotment"`
 	Metric     string    `json:"metric"`
@@ -176,6 +178,8 @@ func (s *SessionCredentialSource) pay(ctx context.Context, peer Peer, now time.T
 		Allotment  uint64 `json:"allotment"`
 		Metric     string `json:"metric"`
 		Credential string `json:"credential"`
+		Endpoint   string `json:"endpoint"`
+		Method     string `json:"method"`
 		ExpiresAt  string `json:"expires_at"`
 		Transport  string `json:"transport"`
 		Error      string `json:"error"`
@@ -204,6 +208,8 @@ func (s *SessionCredentialSource) pay(ctx context.Context, peer Peer, now time.T
 		PeerID:     peer.ID,
 		Mint:       peer.Mint,
 		PaymentURL: url,
+		Endpoint:   parsed.Endpoint,
+		Method:     parsed.Method,
 		Credential: parsed.Credential,
 		Allotment:  parsed.Allotment,
 		Metric:     parsed.Metric,

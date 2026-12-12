@@ -33,6 +33,14 @@ func (f CredentialSourceFunc) Credential(ctx context.Context, peer Peer) (string
 	return f(ctx, peer)
 }
 
+// SessionProvider is implemented by a CredentialSource that can also return
+// the paid session details. The rehomer uses it to adopt a per-session
+// endpoint/method (for example an ss-manager port) before starting the
+// transport.
+type SessionProvider interface {
+	Session(peerID string) (Session, bool)
+}
+
 // RoutingCredentials chooses the paid source for peers that advertise a mint
 // and price, and the static source for seed peers. This lets a deployment mix
 // a paid peer list with one legacy seed peer without a second rehomer.

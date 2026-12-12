@@ -279,3 +279,34 @@ func TestRoutingCredentialsChoosesPaidOrStatic(t *testing.T) {
 		t.Fatalf("static = %q, %v", got, err)
 	}
 }
+
+func TestPayerPerSessionEndpointReachesApplier(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"allotment":1,"metric":"bytes","credential":"eph","endpoint":"198.51.100.9:20001","method":"chacha20-ietf-poly1305"}`)
+	}))
+	defer srv.Close()
+
+	cfg := rehomeConfig()
+	peer := cfg.Peers[0]
+	peer.Mint = "https://mint.test"
+	peer.PricePerStep = 1
+	peer.StepSize = 1 << 20
+	peer.PaymentEndpoint = srv.URL
+	cfg.Peers = []Peer{peer}
+
+	payer := &SessionCredentialSource{
+		CreateToken: func(context.Context, string, uint64) (string, error) { return "tok", nil },
+	}
+	applier := &recordApplier{}
+	r := newTestRehomer(cfg, &fakeProber{}, payer, applier)
+	if err := r.Start(context.Background()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if len(applier.starts) != 1 {
+		t.Fatalf("starts = %v", applier.starts)
+	}
+	if applier.starts[0].Endpoint != "198.51.100.9:20001" ||
+		applier.starts[0].Method != "chacha20-ietf-poly1305" {
+		t.Fatalf("per-session endpoint not adopted: %+v", applier.starts[0])
+	}
+}

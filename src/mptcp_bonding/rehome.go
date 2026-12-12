@@ -211,6 +211,16 @@ func (r *Rehomer) switchLocked(ctx context.Context, next Peer, reason SwitchReas
 		r.failures[next.ID] = Health{Up: false, CheckedAt: r.now(), ConsecutiveFailures: r.policy.FailureThreshold}
 		return fmt.Errorf("mptcp_bonding: credential for %q: %w", next.ID, err)
 	}
+	if sp, ok := r.creds.(SessionProvider); ok {
+		if sess, ok := sp.Session(next.ID); ok {
+			if sess.Endpoint != "" {
+				next.Endpoint = sess.Endpoint
+			}
+			if sess.Method != "" {
+				next.Method = sess.Method
+			}
+		}
+	}
 
 	oldPeer := r.current
 	oldCredential := r.currentCredential
