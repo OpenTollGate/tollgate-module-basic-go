@@ -7,6 +7,9 @@ Related: [`mt6000-mptcp-bonding`](https://github.com/felixfelix-bot/mt6000-mptcp
 holds the Ansible that builds and verifies the bond, plus the full list of
 platform gotchas.
 
+Peer selection and rehoming (the client half of the paid-peer design) is in
+[`MPTCP-BOND-REHOMING.md`](MPTCP-BOND-REHOMING.md).
+
 ## The idea in one paragraph
 
 TollGate's job is portal + payment + gated access. Its **uplink** is whatever

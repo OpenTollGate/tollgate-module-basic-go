@@ -63,6 +63,25 @@ type Config struct {
 	// repo. TollGate stores it via its existing config manager.
 	Password string `json:"password,omitempty"`
 
+	// Peers is the candidate list for rehoming. When non-empty it supersedes
+	// Server/Method/Password; a legacy single-server config is synthesised
+	// into one peer by EffectivePeers, so nothing about it changes.
+	Peers []Peer `json:"peers,omitempty"`
+
+	// Rehoming policy. Every field is optional and defaults are chosen to be
+	// deliberately slow: a bond that flaps is worse than a bond that stays on
+	// a working peer.
+	ProbeInterval      int     `json:"probe_interval,omitempty"`        // seconds
+	ProbeCommand       string  `json:"probe_command,omitempty"`         // optional egress probe
+	SwitchCooldown     int     `json:"switch_cooldown,omitempty"`       // seconds
+	MaxSwitchesPerHour int     `json:"max_switches_per_hour,omitempty"` // discretionary switches
+	HysteresisPct      float64 `json:"hysteresis_pct,omitempty"`        // price must improve by this %
+	FailureThreshold   int     `json:"failure_threshold,omitempty"`     // consecutive probe failures
+	MaxLossPct         float64 `json:"max_loss_pct,omitempty"`
+	MaxRTTMs           float64 `json:"max_rtt_ms,omitempty"`
+	StatePath          string  `json:"state_path,omitempty"`
+	ApplyCommand       string  `json:"apply_command,omitempty"`
+
 	// Uplinks are the bond members. At least two make a bond meaningful.
 	Uplinks []Uplink `json:"uplinks"`
 
@@ -159,26 +178,58 @@ func (c *Config) Validate() error {
 		return nil
 	}
 
-	if c.Server == "" {
-		return fmt.Errorf("mptcp_bonding: server is required when enabled")
-	}
-	host, portStr, err := net.SplitHostPort(c.Server)
-	if err != nil {
-		return fmt.Errorf("mptcp_bonding: server must be host:port: %w", err)
-	}
-	if host == "" {
-		return fmt.Errorf("mptcp_bonding: server host is empty")
-	}
-	port, err := strconv.Atoi(portStr)
-	if err != nil || port < 1 || port > 65535 {
-		return fmt.Errorf("mptcp_bonding: server port %q is not a valid port", portStr)
+	if len(c.Peers) > 0 {
+		if err := c.validatePeers(); err != nil {
+			return err
+		}
+	} else {
+		// Legacy single-server shape. Keep the exact errors existing configs
+		// and tests expect.
+		if c.Server == "" {
+			return fmt.Errorf("mptcp_bonding: server is required when enabled")
+		}
+		host, portStr, err := net.SplitHostPort(c.Server)
+		if err != nil {
+			return fmt.Errorf("mptcp_bonding: server must be host:port: %w", err)
+		}
+		if host == "" {
+			return fmt.Errorf("mptcp_bonding: server host is empty")
+		}
+		port, err := strconv.Atoi(portStr)
+		if err != nil || port < 1 || port > 65535 {
+			return fmt.Errorf("mptcp_bonding: server port %q is not a valid port", portStr)
+		}
+
+		if c.Method == "" {
+			return fmt.Errorf("mptcp_bonding: method is required")
+		}
+		if c.Password == "" {
+			return fmt.Errorf("mptcp_bonding: password is required")
+		}
 	}
 
-	if c.Method == "" {
-		return fmt.Errorf("mptcp_bonding: method is required")
+	// Rehoming policy ranges. Zero means "use the default", so only reject
+	// explicit negative/out-of-range values.
+	if c.ProbeInterval < 0 {
+		return fmt.Errorf("mptcp_bonding: probe_interval must be >= 0")
 	}
-	if c.Password == "" {
-		return fmt.Errorf("mptcp_bonding: password is required")
+	if c.SwitchCooldown < 0 {
+		return fmt.Errorf("mptcp_bonding: switch_cooldown must be >= 0")
+	}
+	if c.MaxSwitchesPerHour < 0 {
+		return fmt.Errorf("mptcp_bonding: max_switches_per_hour must be >= 0")
+	}
+	if c.HysteresisPct < 0 || c.HysteresisPct > 100 {
+		return fmt.Errorf("mptcp_bonding: hysteresis_pct must be in 0..100")
+	}
+	if c.FailureThreshold < 0 {
+		return fmt.Errorf("mptcp_bonding: failure_threshold must be >= 0")
+	}
+	if c.MaxLossPct < 0 || c.MaxLossPct > 100 {
+		return fmt.Errorf("mptcp_bonding: max_loss_pct must be in 0..100")
+	}
+	if c.MaxRTTMs < 0 {
+		return fmt.Errorf("mptcp_bonding: max_rtt_ms must be >= 0")
 	}
 
 	// Two uplinks is the point of bonding. One uplink is a configuration
@@ -323,24 +374,21 @@ func (c *Config) ShouldSteer(srcIP, dstIP net.IP) bool {
 	}
 }
 
-// isServerIP reports whether ip is the configured far end.
+// isServerIP reports whether ip is one of the configured far ends.
 func (c *Config) isServerIP(ip net.IP) bool {
-	host, _, err := net.SplitHostPort(c.Server)
-	if err != nil {
-		return false
+	for _, host := range c.peerEndpoints() {
+		if servers := net.ParseIP(host); servers != nil && servers.Equal(ip) {
+			return true
+		}
 	}
-	servers := net.ParseIP(host)
-	return servers != nil && servers.Equal(ip)
+	return false
 }
 
 // LocalDontSteerAddrs returns addresses that must never be diverted, for
 // rendering into the firewall rule. Callers should also add the box's own
 // interface addresses.
 func (c *Config) LocalDontSteerAddrs() []string {
-	var out []string
-	if host, _, err := net.SplitHostPort(c.Server); err == nil && host != "" {
-		out = append(out, host)
-	}
+	out := c.peerEndpoints()
 	if c.Policy == PolicyGuestOnly && c.SteeringCIDR != "" {
 		if _, netw, err := net.ParseCIDR(c.SteeringCIDR); err == nil {
 			out = append(out, netw.String())

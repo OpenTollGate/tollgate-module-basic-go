@@ -859,6 +859,14 @@ func redactSecretFields(cfg *config_manager.Config) *config_manager.Config {
 	// payload even though the schema marks it Secret.
 	redacted.MPTCPBonding = cfg.MPTCPBonding
 	redacted.MPTCPBonding.Password = ""
+	if len(cfg.MPTCPBonding.Peers) > 0 {
+		peers := make([]config_manager.MPTCPBondPeerConfig, len(cfg.MPTCPBonding.Peers))
+		copy(peers, cfg.MPTCPBonding.Peers)
+		for i := range peers {
+			peers[i].Credential = ""
+		}
+		redacted.MPTCPBonding.Peers = peers
+	}
 	return &redacted
 }
 
@@ -872,9 +880,17 @@ func secretFieldValues(cfg *config_manager.Config) map[string]string {
 	if cfg == nil {
 		return map[string]string{}
 	}
+	peerCredential := ""
+	for _, p := range cfg.MPTCPBonding.Peers {
+		if p.Credential != "" {
+			peerCredential = "set"
+			break
+		}
+	}
 	return map[string]string{
-		"private_key": cfg.PrivateKey,
-		"password":    cfg.MPTCPBonding.Password,
+		"private_key":        cfg.PrivateKey,
+		"password":           cfg.MPTCPBonding.Password,
+		"peers[].credential": peerCredential,
 	}
 }
 
@@ -899,18 +915,27 @@ func secretFieldState(cfg *config_manager.Config) map[string]bool {
 // grows, so the walk must be recursive.
 func secretJSONKeys() []string {
 	var keys []string
-	var walk func([]config_manager.FieldSchema)
-	walk = func(fields []config_manager.FieldSchema) {
+	var walk func([]config_manager.FieldSchema, string)
+	walk = func(fields []config_manager.FieldSchema, prefix string) {
 		for _, field := range fields {
+			full := prefix + field.JSONKey
 			if field.Secret {
-				keys = append(keys, field.JSONKey)
+				keys = append(keys, full)
 			}
 			if len(field.Children) > 0 {
-				walk(field.Children)
+				childPrefix := prefix
+				if field.Type == "array" {
+					// An array's children are per-item secrets. Name them
+					// "peers[].credential" so they cannot collide with a
+					// top-level "credential" and so the test can require
+					// explicit handling.
+					childPrefix = full + "[]."
+				}
+				walk(field.Children, childPrefix)
 			}
 		}
 	}
-	walk(config_manager.GetConfigSchema())
+	walk(config_manager.GetConfigSchema(), "")
 	return keys
 }
 
