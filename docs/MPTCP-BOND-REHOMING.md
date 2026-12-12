@@ -1,7 +1,8 @@
 # MPTCP bond peer rehoming — client Phase 1
 
-Status: **implemented (client, static peers).** Payment, discovery and the
-server role are the remaining phases; see the checklist in
+Status: **implemented (client).** Static peers, health-based rehoming, and
+per-session Cashu payment against the session endpoint are in place. Discovery
+and the server role are the remaining phases; see the checklist in
 `PLAN-fips-report-and-bond-rehome-2026-12-12.md`.
 
 ## What this adds
@@ -43,6 +44,8 @@ disabled by default.
         "metric": "bytes",
         "price_per_step": 1,
         "step_size": 1048576,
+        "min_steps": 1,
+        "payment_endpoint": "http://203.0.113.10:2121/",
         "priority": 0,
         "transport": "proxy-terminated"
       },
@@ -70,10 +73,13 @@ disabled by default.
 }
 ```
 
-`credential` is a **static seed fallback**, not the long-lived design. The paid
-path (Phase 2) asks the server for an ephemeral per-session Shadowsocks password
-and passes it to the transport at switch time; it is never written to the config
-or the state file.
+`credential` is a **static seed fallback**, not the long-lived design. A peer
+with a `mint` and a price is **paid**: the client buys a Cashu token for
+`price_per_step × steps`, POSTs it to `payment_endpoint` (default
+`http://<host>:2121/`), and receives an ephemeral per-session Shadowsocks
+password in the response. That password is passed to the transport at switch
+time and never written to the config or the state file. `min_steps` (default 1)
+is the purchase floor.
 
 ## Selection rules
 
@@ -133,12 +139,12 @@ egress. The OMR incident is the reason: a Shadowsocks server resets a wrong-key
 stream after the TCP handshake, so a port probe says healthy while every flow
 fails. Use a probe that checks traffic through the active tunnel.
 
-## Fake paid-session server (tests)
+## Paid session contract
 
-Phase 1 exercises the credential seam against a fake server:
+The client POSTs the token as `text/plain` to the peer's payment endpoint:
 
 ```http
-POST /   Content-Type: text/plain   body: <cashu token or test token>
+POST /   Content-Type: text/plain   body: <cashu token>
 
 200 {"allotment": 1048576, "metric": "bytes",
      "credential": "<ephemeral-ss-password>",
@@ -146,18 +152,26 @@ POST /   Content-Type: text/plain   body: <cashu token or test token>
      "transport": "shadowsocks"}
 ```
 
-Phase 2 replaces the fake with the real `:2121/` payment + session response.
+The session is cached until 60 seconds before `expires_at`; a switch after that
+buys a new one. `credential` is required. A **2xx without a credential or
+without parseable JSON is treated as ambiguous and is not auto-redeemed**,
+because the server may already have spent the token. A transport error or a
+non-2xx response is a definitive failure and the token is returned to the wallet
+(or journaled for manual recovery) through the injected recoverer.
+
+`SessionCredentialSource.Sessions()` exposes the accounting state (`allotment`,
+`spent`, `paid_at`, `expires_at`) for the admin surface.
 
 ## What is not built yet
 
-- Cashu payment from the router to the bond server; the real `:2121/` call and
-  token recovery.
 - Discovery (Nostr kind-10021 `capability=bonding`) and price/health ranking
-  across discovered peers; Phase 1 uses the static list.
+  across discovered peers; the client uses the static `peers[]` list.
 - The server role: advertising, token redemption, per-session credential
   issuance, and tunnel-boundary metering.
 - The transport lifecycle itself (`sslocal`/nftables) is still external; the
   applier contract is the seam.
+- The `bond status` / `bond switch` CLI. The state file, the rehomer log, and
+  `SessionCredentialSource.Sessions()` are the observability surface.
 
 ## Tests
 

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/mptcp_bonding"
+	"github.com/OpenTollGate/tollgate-module-basic-go/src/upstream_session_manager"
 )
 
 // startBondRehomer starts the peer selection/probe loop when the bond is
@@ -32,10 +33,26 @@ func startBondRehomer() {
 		StatePath: cfg.StatePath,
 		Command:   cfg.ApplyCommand,
 	}
+	// Paid peers buy a session with Cashu and receive an ephemeral
+	// Shadowsocks password; seed peers keep their configured credential. The
+	// routing source lets one deployment mix both.
+	creds := &mptcp_bonding.RoutingCredentials{
+		Paid: &mptcp_bonding.SessionCredentialSource{
+			CreateToken: func(ctx context.Context, mint string, amount uint64) (string, error) {
+				return merchantProvider.inner.GetMerchant().CreatePaymentTokenWithOverpayment(mint, amount, 10000, 100)
+			},
+			RecoverToken: func(token, mint string, cause error) {
+				upstream_session_manager.RecoverFailedPaymentToken(
+					merchantProvider.inner.GetMerchant(), token, mint, cause)
+			},
+			Logger: logrusBondLogger{mainLogger},
+		},
+		Static: mptcp_bonding.StaticCredentials{},
+	}
 	rehomer := mptcp_bonding.NewRehomer(
 		cfg,
 		prober,
-		mptcp_bonding.StaticCredentials{},
+		creds,
 		applier,
 		logrusBondLogger{mainLogger},
 	)

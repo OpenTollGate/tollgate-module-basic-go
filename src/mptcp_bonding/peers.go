@@ -3,6 +3,7 @@ package mptcp_bonding
 import (
 	"fmt"
 	"net"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -34,10 +35,12 @@ type Peer struct {
 	// They are informational unless the operator asks for cost-based ranking;
 	// a peer without both price and step size is still selectable by priority
 	// and health.
-	Mint         string `json:"mint,omitempty"`
-	Metric       string `json:"metric,omitempty"`
-	PricePerStep uint64 `json:"price_per_step,omitempty"`
-	StepSize     uint64 `json:"step_size,omitempty"`
+	Mint            string `json:"mint,omitempty"`
+	Metric          string `json:"metric,omitempty"`
+	PricePerStep    uint64 `json:"price_per_step,omitempty"`
+	StepSize        uint64 `json:"step_size,omitempty"`
+	MinSteps        uint64 `json:"min_steps,omitempty"`
+	PaymentEndpoint string `json:"payment_endpoint,omitempty"`
 
 	// Priority is an operator override. Higher wins before price is compared.
 	Priority int `json:"priority,omitempty"`
@@ -157,7 +160,26 @@ func validatePeer(p Peer, i int) error {
 	if (p.PricePerStep == 0) != (p.StepSize == 0) {
 		return fmt.Errorf("mptcp_bonding: peers[%d] must set both price_per_step and step_size, or neither", i)
 	}
+	if p.PaymentEndpoint != "" {
+		u, err := url.Parse(p.PaymentEndpoint)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return fmt.Errorf("mptcp_bonding: peers[%d].payment_endpoint %q is not an http(s) URL", i, p.PaymentEndpoint)
+		}
+	}
 	return nil
+}
+
+// PaymentURL is the Cashu session endpoint for this peer. An explicit
+// payment_endpoint wins; otherwise the payment port is the peer host on :2121.
+func (p Peer) PaymentURL() string {
+	if strings.TrimSpace(p.PaymentEndpoint) != "" {
+		return p.PaymentEndpoint
+	}
+	host, _, err := net.SplitHostPort(p.Endpoint)
+	if err != nil || host == "" {
+		return ""
+	}
+	return "http://" + net.JoinHostPort(host, "2121") + "/"
 }
 
 // peerEndpoints returns every configured far end, for routing exclusions.

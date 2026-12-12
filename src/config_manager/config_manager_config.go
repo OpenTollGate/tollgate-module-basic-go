@@ -155,16 +155,18 @@ type MPTCPBondingConfig struct {
 // Credential is a static seed fallback. The paid path receives an ephemeral
 // per-session password from the server and never persists it here.
 type MPTCPBondPeerConfig struct {
-	ID           string `json:"id,omitempty"`
-	Endpoint     string `json:"endpoint"`
-	Method       string `json:"method,omitempty"`
-	Credential   string `json:"credential,omitempty"`
-	Mint         string `json:"mint,omitempty"`
-	Metric       string `json:"metric,omitempty"`
-	PricePerStep uint64 `json:"price_per_step,omitempty"`
-	StepSize     uint64 `json:"step_size,omitempty"`
-	Priority     int    `json:"priority,omitempty"`
-	Transport    string `json:"transport,omitempty"`
+	ID              string `json:"id,omitempty"`
+	Endpoint        string `json:"endpoint"`
+	Method          string `json:"method,omitempty"`
+	Credential      string `json:"credential,omitempty"`
+	Mint            string `json:"mint,omitempty"`
+	Metric          string `json:"metric,omitempty"`
+	PricePerStep    uint64 `json:"price_per_step,omitempty"`
+	StepSize        uint64 `json:"step_size,omitempty"`
+	MinSteps        uint64 `json:"min_steps,omitempty"`
+	PaymentEndpoint string `json:"payment_endpoint,omitempty"`
+	Priority        int    `json:"priority,omitempty"`
+	Transport       string `json:"transport,omitempty"`
 }
 
 // MPTCPUplinkConfig is one member of the bond. Address may be empty, in which

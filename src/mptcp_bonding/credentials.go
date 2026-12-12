@@ -32,3 +32,24 @@ type CredentialSourceFunc func(ctx context.Context, peer Peer) (string, error)
 func (f CredentialSourceFunc) Credential(ctx context.Context, peer Peer) (string, error) {
 	return f(ctx, peer)
 }
+
+// RoutingCredentials chooses the paid source for peers that advertise a mint
+// and price, and the static source for seed peers. This lets a deployment mix
+// a paid peer list with one legacy seed peer without a second rehomer.
+type RoutingCredentials struct {
+	Paid   CredentialSource
+	Static CredentialSource
+}
+
+func (r RoutingCredentials) Credential(ctx context.Context, peer Peer) (string, error) {
+	if peer.Mint != "" && peer.PricePerStep > 0 && peer.StepSize > 0 {
+		if r.Paid == nil {
+			return "", fmt.Errorf("mptcp_bonding: peer %q is paid but no paid source is configured", peer.ID)
+		}
+		return r.Paid.Credential(ctx, peer)
+	}
+	if r.Static == nil {
+		return "", fmt.Errorf("mptcp_bonding: peer %q has no static credential", peer.ID)
+	}
+	return r.Static.Credential(ctx, peer)
+}

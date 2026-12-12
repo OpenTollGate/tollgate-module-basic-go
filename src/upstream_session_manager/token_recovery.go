@@ -77,3 +77,10 @@ func saveTokenForRecovery(token, mintURL string, originalErr error) {
 		"mint": mintURL,
 	}).Warn("💾 Token saved to recovery file for manual processing")
 }
+
+// RecoverFailedPaymentToken is the exported form used by the bond payer. It
+// keeps the same recovery contract: return the token to the wallet when
+// possible, otherwise journal it for manual recovery.
+func RecoverFailedPaymentToken(merchant merchant_types.PaymentMerchant, token, mintURL string, paymentErr error) {
+	recoverFailedPaymentToken(merchant, token, mintURL, paymentErr)
+}

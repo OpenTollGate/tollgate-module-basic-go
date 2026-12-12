@@ -284,6 +284,8 @@ func GetConfigSchema() []FieldSchema {
 						{Name: "Metric", JSONKey: "metric", Type: "string", Description: "Price metric", Default: "bytes", Required: false, Editable: true, Enum: []string{"bytes", "milliseconds"}},
 						{Name: "PricePerStep", JSONKey: "price_per_step", Type: "uint64", Description: "Price per step in sats", Default: uint64(0), Required: false, Editable: true, Min: uint64(0)},
 						{Name: "StepSize", JSONKey: "step_size", Type: "uint64", Description: "Step size in metric units", Default: uint64(0), Required: false, Editable: true, Min: uint64(0)},
+						{Name: "MinSteps", JSONKey: "min_steps", Type: "uint64", Description: "Minimum steps per purchase", Default: uint64(1), Required: false, Editable: true, Min: uint64(1)},
+						{Name: "PaymentEndpoint", JSONKey: "payment_endpoint", Type: "string", Description: "Cashu payment endpoint (defaults to http://<host>:2121/)", Required: false, Editable: true},
 						{Name: "Priority", JSONKey: "priority", Type: "int", Description: "Operator override; higher wins before price", Default: 0, Required: false, Editable: true},
 						{Name: "Transport", JSONKey: "transport", Type: "string", Description: "Transport shape for this peer", Required: false, Editable: true, Enum: []string{"advertised-address", "proxy-terminated"}},
 					},
