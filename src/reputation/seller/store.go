@@ -132,8 +132,13 @@ func (s *Store) SaveRequest(purchaseKey, keyset string, blinded [][]byte) error 
 		b := tx.Bucket([]byte(bucketRequests))
 		if existing := b.Get([]byte(purchaseKey)); existing != nil {
 			var old signatureRecord
-			if json.Unmarshal(existing, &old) == nil && old.Blinded != nil && !sameStrings(old.Blinded, rec.Blinded) {
-				return fmt.Errorf("seller: purchase %s already has different blinded messages", purchaseKey)
+			if json.Unmarshal(existing, &old) == nil {
+				if old.Blinded != nil && !sameStrings(old.Blinded, rec.Blinded) {
+					return fmt.Errorf("seller: purchase %s already has different blinded messages", purchaseKey)
+				}
+				if len(old.Signatures) > 0 {
+					return nil
+				}
 			}
 		}
 		return b.Put([]byte(purchaseKey), data)

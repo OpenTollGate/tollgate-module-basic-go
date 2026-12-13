@@ -148,3 +148,23 @@ func TestService_PrepareRejectsDifferentBlindedForSamePurchase(t *testing.T) {
 	_, err = s.Prepare("same-purchase", keyset, changed, 10)
 	assert.Error(t, err)
 }
+
+func TestService_PrepareAfterSignKeepsTheSignatures(t *testing.T) {
+	s := testService(t, 700)
+	set, err := s.EnsurePeriod(700)
+	require.NoError(t, err)
+	keyset, headers := blindedHeaders(t, set, 10)
+	req, err := s.Prepare("purchase-again", keyset, headers, 10)
+	require.NoError(t, err)
+	first, err := s.Sign("purchase-again", req)
+	require.NoError(t, err)
+	require.Len(t, first, 1)
+
+	// A retry re-prepares the same request; it must not wipe the signatures.
+	req, err = s.Prepare("purchase-again", keyset, headers, 10)
+	require.NoError(t, err)
+	second, err := s.Sign("purchase-again", req)
+	require.NoError(t, err)
+	require.Len(t, second, 1)
+	assert.Equal(t, first[0].Signature, second[0].Signature)
+}
