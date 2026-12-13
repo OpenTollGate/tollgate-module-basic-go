@@ -408,6 +408,7 @@ tollgate upstream connect <SSID> [passphrase]         Join upstream; omitted pas
 tollgate upstream list                                Configured upstream STA interfaces, active and disabled
 tollgate upstream remove <SSID>                       Remove a disabled upstream STA from the config
 tollgate upstream known                               TollGate APs discovered in scan history
+tollgate upstream reputation                          This router's own history with upstreams
 
 # Configuration
 tollgate config get                                   Current config plus identities
