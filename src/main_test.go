@@ -183,6 +183,9 @@ func (m *namedMerchant) GetAllMintBalances() map[string]uint64         { return 
 func (m *namedMerchant) PurchaseSession(cashuToken string, macAddress string) (*nostr.Event, error) {
 	return nil, nil
 }
+func (m *namedMerchant) GrantAllotment(macAddress string, allotment uint64) error {
+	return nil
+}
 func (m *namedMerchant) GetAdvertisement() string  { return "" }
 func (m *namedMerchant) StartPayoutRoutine()       {}
 func (m *namedMerchant) StartDataUsageMonitoring() {}

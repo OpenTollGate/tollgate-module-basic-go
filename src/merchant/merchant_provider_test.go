@@ -42,6 +42,10 @@ func (m *mockMerchantForProvider) PurchaseSession(cashuToken string, macAddress 
 	return nil, fmt.Errorf("mock: %s", m.name)
 }
 
+func (m *mockMerchantForProvider) GrantAllotment(macAddress string, allotment uint64) error {
+	return fmt.Errorf("mock: %s", m.name)
+}
+
 func (m *mockMerchantForProvider) GetAdvertisement() string  { return "" }
 func (m *mockMerchantForProvider) StartPayoutRoutine()       {}
 func (m *mockMerchantForProvider) StartDataUsageMonitoring() {}

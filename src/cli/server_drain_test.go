@@ -77,8 +77,11 @@ func (m *scriptedDrainMerchant) GetBalance() uint64                            {
 func (m *scriptedDrainMerchant) GetBalanceByMint(mintURL string) uint64 {
 	return m.underlying[m.groupOf[mintURL]]
 }
-func (m *scriptedDrainMerchant) PurchaseSession(cashuToken string, macAddress string) (*nostr.Event, error) {
+func (m *scriptedDrainMerchant) PurchaseSession(cashuToken, macAddress string) (*nostr.Event, error) {
 	return nil, nil
+}
+func (m *scriptedDrainMerchant) GrantAllotment(macAddress string, allotment uint64) error {
+	return nil
 }
 func (m *scriptedDrainMerchant) GetAdvertisement() string  { return "" }
 func (m *scriptedDrainMerchant) StartPayoutRoutine()       {}
