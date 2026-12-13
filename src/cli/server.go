@@ -18,6 +18,7 @@ import (
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/config_manager"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/merchant"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/reputation"
+	"github.com/OpenTollGate/tollgate-module-basic-go/src/reputation/exitproto"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/wireless_gateway_manager"
 	"github.com/sirupsen/logrus"
 )
@@ -45,6 +46,7 @@ type CLIServer struct {
 	upstreamManager  *wireless_gateway_manager.UpstreamManager
 	peeringProvider  PeeringStatusProvider
 	reputation       *reputation.Store
+	reputationSource exitproto.Source
 	startTime        time.Time
 	listener         net.Listener
 	// running is read by the accept loop (another goroutine) and written
@@ -96,6 +98,12 @@ func (s *CLIServer) SetPeeringStatusProvider(p PeeringStatusProvider) {
 // `tollgate upstream reputation` and the peering state chip. nil disables it.
 func (s *CLIServer) SetReputationStore(store *reputation.Store) {
 	s.reputation = store
+}
+
+// SetReputationSource overrides the relay source used by
+// `tollgate upstream reputation --relays`; tests inject a fake.
+func (s *CLIServer) SetReputationSource(source exitproto.Source) {
+	s.reputationSource = source
 }
 
 func (s *CLIServer) manualPauseDuration() time.Duration {

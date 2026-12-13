@@ -980,9 +980,32 @@ not the wallet database. Writes happen at session end and hourly, not on every
 usage poll.
 
 Published reports and certificates are a separate, warn-only layer: they may
-be shown beside this state, but they never turn into `avoid` by themselves. The
-reader for that layer lands separately. No customer identifier is stored here;
-the history names upstreams, not the people behind them.
+be shown beside this state, but they never turn into `avoid` by themselves. No
+customer identifier is stored here; the history names upstreams, not the people
+behind them.
+
+### Published reports and age
+
+```sh
+tollgate upstream reputation --relays wss://relay.damus.io,wss://nos.lol
+tollgate upstream reputation --relays wss://relay.damus.io --age
+```
+
+With `--relays`, the command also reads each upstream's reports from the last
+30 days, checks their tokens against the exit's certificates, and shows the
+count, the sat they weigh, and the problems they name. Those reports **warn**:
+they never change the local `worked` / `avoid` / `nothing` state. A token that
+does not check against the exit's published certificate makes the report weigh
+nothing (and a token of a key the relay does not have counts for nothing).
+With `--age`, it also asks mempool.space and blockstream.info for the block
+headers of the OpenTimestamps proofs, requires the two to agree, and shows how
+long the exit's key has provably been there.
+
+No client npub is ever part of a report. The relay sees the router's WAN
+address when it reads; reports are the buyer's choice, not an automatic
+background action. The reader refuses anything dated more than ten minutes
+ahead, an expired report, a token shown twice, and a report whose expiration is
+not its date's.
 
 ## Client identity, MAC addresses, and what changing one does
 

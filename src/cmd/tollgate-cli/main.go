@@ -464,11 +464,23 @@ var upstreamKnownCmd = &cobra.Command{
 var upstreamReputationCmd = &cobra.Command{
 	Use:   "reputation",
 	Short: "Show this router's own history with upstreams",
-	Long:  "List every upstream this router has used, with the local verdict (worked / avoid / nothing), session count, reached count, spend and unserved seconds. This is the router's own experience; published reports are a separate, warn-only layer.",
+	Long:  "List every upstream this router has used, with the local verdict (worked / avoid / nothing), session count, reached count, spend and unserved seconds. --relays also shows the published reports and age; those warn and never change the local state.",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return sendCommandAndDisplay("upstream", []string{"reputation"}, nil)
+		flags := map[string]string{}
+		if upstreamReputationRelays != "" {
+			flags["relays"] = upstreamReputationRelays
+		}
+		if upstreamReputationAge {
+			flags["age"] = "true"
+		}
+		return sendCommandAndDisplay("upstream", []string{"reputation"}, flags)
 	},
 }
+
+var (
+	upstreamReputationRelays string
+	upstreamReputationAge    bool
+)
 
 var logsCmd = &cobra.Command{
 	Use:   "logs",
@@ -678,6 +690,8 @@ func init() {
 
 	drainCashuCmd.Flags().BoolVarP(&drainAssumeYes, "yes", "y", false, "Assume yes; skip the interactive confirmation prompt (for automation)")
 
+	upstreamReputationCmd.Flags().StringVar(&upstreamReputationRelays, "relays", "", "Comma-separated relay URLs to read published reports from")
+	upstreamReputationCmd.Flags().BoolVar(&upstreamReputationAge, "age", false, "Also fetch block headers and show the exit's proven age (needs --relays)")
 	identityProvisionFIPSCmd.Flags().BoolVar(&identityForce, "force", false, "Replace an existing different FIPS key after backing it up")
 	identityCmd.PersistentFlags().StringVar(&identityPath, "path", "", "FIPS key path (default /etc/fips/fips.key)")
 	identityCmd.AddCommand(identityStatusCmd, identityAdoptFIPSCmd, identityProvisionFIPSCmd)
