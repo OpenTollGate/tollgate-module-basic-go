@@ -72,7 +72,7 @@ func TestPendingCalendar(t *testing.T) {
 	digest := make([]byte, 32)
 	uri := "https://alice.btc.calendar.opentimestamps.org"
 	item := append([]byte{0x00}, []byte(otsPendingTag)...)
-	item = append(item, varbytesEncode([]byte(uri))...)
+	item = append(item, varbytesEncode(varbytesEncode([]byte(uri)))...)
 	data := append([]byte(exitproto.OTSHead()), digest...)
 	data = append(data, item...)
 	node, err := parseOTS(data)

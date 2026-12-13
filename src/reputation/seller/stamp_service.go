@@ -131,7 +131,7 @@ func (s *Service) submitStamp(ctx context.Context, committed []byte) (string, er
 		if err != nil || status != 200 {
 			continue
 		}
-		node, err := parseOTS(body)
+		node, err := parseOTSReply(body, committed)
 		if err != nil {
 			continue
 		}

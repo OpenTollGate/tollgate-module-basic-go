@@ -72,11 +72,24 @@ func parseOTS(data []byte) (*otsNode, error) {
 	at := len(exitproto.OTSHead())
 	msg := append([]byte(nil), data[at:at+32]...)
 	at += 32
-	node := &otsNode{msg: msg}
+	return parseOpsStream(data[at:], msg)
+}
+
+// parseOTSReply reads an aggregator's or a calendar's reply: the operations
+// for msg, without the .ots file header. A full .ots file is accepted too.
+func parseOTSReply(data, msg []byte) (*otsNode, error) {
+	if bytes.HasPrefix(data, []byte(exitproto.OTSHead())) {
+		return parseOTS(data)
+	}
+	return parseOpsStream(data, msg)
+}
+
+func parseOpsStream(data, msg []byte) (*otsNode, error) {
+	node := &otsNode{msg: append([]byte(nil), msg...)}
+	at := 0
 	for at < len(data) {
 		switch data[at] {
 		case 0xff:
-			// A fork: the first path is what this reader follows.
 			return node, nil
 		case 0x00:
 			at++
@@ -153,7 +166,11 @@ func sha256Sum(b []byte) []byte {
 func pendingCalendar(n *otsNode) string {
 	for _, att := range n.atts {
 		if string(att.tag) == otsPendingTag {
-			return string(att.payload)
+			uri, _, err := varbytes(att.payload, 0)
+			if err != nil {
+				return ""
+			}
+			return string(uri)
 		}
 	}
 	return ""

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/hex"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -17,7 +18,7 @@ func pendingProof(committed []byte, calendar string) []byte {
 	out := append([]byte(exitproto.OTSHead()), committed...)
 	out = append(out, 0x00)
 	out = append(out, []byte(otsPendingTag)...)
-	out = append(out, varbytesEncode([]byte(calendar))...)
+	out = append(out, varbytesEncode(varbytesEncode([]byte(calendar)))...)
 	return out
 }
 
@@ -75,7 +76,6 @@ func TestStamp_SubmitThenCalendarProof(t *testing.T) {
 	stampGET = func(_ context.Context, _ string, _ string) (int, []byte, error) {
 		return 200, bitcoinProof(committed, height), nil
 	}
-
 	proof, err = svc.Stamp(context.Background(), cert, exitproto.PeriodOf(uint64(now.Unix())), uint64(now.Unix()))
 	require.NoError(t, err)
 	require.NotNil(t, proof)
@@ -112,4 +112,26 @@ func TestStamp_NoAggregatorIsWaiting(t *testing.T) {
 	proof, err := svc.Stamp(context.Background(), cert, 700, uint64(time.Now().Unix()))
 	require.NoError(t, err)
 	assert.Nil(t, proof)
+}
+
+func TestLiveAggregator_AcceptsTheDigest(t *testing.T) {
+	if os.Getenv("TOLLGATE_OTS_LIVE") != "1" {
+		t.Skip("set TOLLGATE_OTS_LIVE=1 to ask the public aggregators")
+	}
+	oldHTTP := stampHTTP
+	t.Cleanup(func() { stampHTTP = oldHTTP })
+	store, err := OpenStore(filepath.Join(t.TempDir(), "seller.db"))
+	require.NoError(t, err)
+	defer store.Close()
+	svc := NewService(store)
+	var cert [32]byte
+	cert[0] = 0x42
+	now := time.Now().UTC()
+	_, err = svc.Stamp(context.Background(), cert, exitproto.PeriodOf(uint64(now.Unix())), uint64(now.Unix()))
+	require.NoError(t, err)
+	rec, ok, err := store.LoadStamp(hex.EncodeToString(cert[:]))
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.NotEmpty(t, rec.Committed)
+	t.Logf("calendar=%s committed=%s", rec.Calendar, rec.Committed)
 }
