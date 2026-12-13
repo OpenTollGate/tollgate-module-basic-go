@@ -550,6 +550,55 @@ var configSaveIdentitiesCmd = &cobra.Command{
 	},
 }
 
+var identityCmd = &cobra.Command{
+	Use:   "identity",
+	Short: "Router identity and FIPS key",
+	Long:  "Inspect the merchant identity, and deliberately adopt or provision the FIPS node key so both identities are the same key.",
+}
+
+var identityStatusCmd = &cobra.Command{
+	Use:   "status",
+	Short: "Show the merchant identity and the FIPS key match",
+	Long:  "Show the merchant npub and derived FIPS address beside the FIPS key file's npub, whether it is present, and whether both keys match.",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return sendCommandAndDisplay("identity", []string{"status"}, identityFlags())
+	},
+}
+
+var identityAdoptFIPSCmd = &cobra.Command{
+	Use:   "adopt-fips",
+	Short: "Adopt the FIPS node key as the merchant identity",
+	Long:  "Import /etc/fips/fips.key as the merchant key. The FIPS identity (and mesh address) is kept; the merchant npub changes. identities.json is backed up first, and the service must be restarted afterwards.",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return sendCommandAndDisplay("identity", []string{"adopt-fips"}, identityFlags())
+	},
+}
+
+var identityProvisionFIPSCmd = &cobra.Command{
+	Use:   "provision-fips",
+	Short: "Provision the FIPS node key from the merchant identity",
+	Long:  "Write the merchant key to /etc/fips/fips.key (nsec, 0600) and fips.pub beside it. The FIPS mesh address changes; restart fips and update peers/allowlists. An existing different key is replaced only with --force, after a backup.",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return sendCommandAndDisplay("identity", []string{"provision-fips"}, identityFlags())
+	},
+}
+
+var (
+	identityForce bool
+	identityPath  string
+)
+
+func identityFlags() map[string]string {
+	flags := map[string]string{}
+	if identityForce {
+		flags["force"] = "true"
+	}
+	if identityPath != "" {
+		flags["path"] = identityPath
+	}
+	return flags
+}
+
 var healthCmd = &cobra.Command{
 	Use:   "health",
 	Short: "Check service health",
@@ -620,13 +669,17 @@ func init() {
 
 	drainCashuCmd.Flags().BoolVarP(&drainAssumeYes, "yes", "y", false, "Assume yes; skip the interactive confirmation prompt (for automation)")
 
+	identityProvisionFIPSCmd.Flags().BoolVar(&identityForce, "force", false, "Replace an existing different FIPS key after backing it up")
+	identityCmd.PersistentFlags().StringVar(&identityPath, "path", "", "FIPS key path (default /etc/fips/fips.key)")
+	identityCmd.AddCommand(identityStatusCmd, identityAdoptFIPSCmd, identityProvisionFIPSCmd)
+
 	drainCmd.AddCommand(drainCashuCmd)
 	walletCmd.AddCommand(drainCmd, balanceCmd, infoCmd, fundCmd, issueCmd)
 	privateCmd.AddCommand(privateStatusCmd, privateEnableCmd, privateDisableCmd, privateRenameCmd, privateSetPasswordCmd, privateSetEncryptionCmd, privateSetAddressCmd)
 	networkCmd.AddCommand(privateCmd)
 	upstreamCmd.AddCommand(upstreamScanCmd, upstreamConnectCmd, upstreamListCmd, upstreamRemoveCmd, upstreamKnownCmd, upstreamStatusCmd, upstreamDisconnectCmd)
 	configCmd.AddCommand(configGetCmd, configSetCmd, configApplyCmd, configSchemaCmd, configSaveCmd, configSaveIdentitiesCmd)
-	rootCmd.AddCommand(walletCmd, networkCmd, upstreamCmd, statusCmd, versionCmd, startCmd, stopCmd, restartCmd, logsCmd, configCmd, healthCmd)
+	rootCmd.AddCommand(walletCmd, networkCmd, upstreamCmd, identityCmd, statusCmd, versionCmd, startCmd, stopCmd, restartCmd, logsCmd, configCmd, healthCmd)
 	rootCmd.AddCommand(genManCmd)
 }
 

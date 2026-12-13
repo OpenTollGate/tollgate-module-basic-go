@@ -526,6 +526,47 @@ func registerReachableSetChangedCallback(m merchant.MerchantInterface) {
 	})
 }
 
+// logFIPSIdentityStatus reports whether the merchant key and the fips node key
+// are the same key. It is informational and never fatal: a router may not have
+// fips installed, and a mismatch is a migration to run, not a boot failure.
+func logFIPSIdentityStatus(cm *config_manager.ConfigManager) {
+	if cm == nil {
+		return
+	}
+	ids := cm.GetIdentities()
+	if ids == nil {
+		return
+	}
+	merchantKey := ""
+	for i := range ids.OwnedIdentities {
+		if ids.OwnedIdentities[i].Name == "merchant" {
+			merchantKey = ids.OwnedIdentities[i].PrivateKey
+			break
+		}
+	}
+	if merchantKey == "" {
+		return
+	}
+	status, err := identity.InspectFIPSKey(identity.FIPSKeyPath(), merchantKey)
+	if err != nil {
+		mainLogger.WithError(err).Warn("identity: cannot inspect the fips key")
+		return
+	}
+	if !status.Present {
+		return
+	}
+	fields := logrus.Fields{
+		"path":      status.Path,
+		"fips_npub": status.Npub,
+		"fips_ipv6": status.FIPSIPv6,
+	}
+	if status.MatchesMerchant != nil && !*status.MatchesMerchant {
+		mainLogger.WithFields(fields).Warn("identity: merchant npub and fips npub differ — run `tollgate identity adopt-fips` (or provision-fips) to unify them before reputation publishing")
+		return
+	}
+	mainLogger.WithFields(fields).Info("identity: merchant and fips keys match")
+}
+
 // getTollgatePaths returns the configuration file paths based on the environment.
 // If TOLLGATE_TEST_CONFIG_DIR is set, it uses paths within that directory for testing.
 // Otherwise, it defaults to /etc/tollgate.
@@ -598,6 +639,7 @@ func init() {
 	mainConfig = configManager.GetConfig()
 
 	InitializeGlobalLogger(mainConfig.LogLevel)
+	logFIPSIdentityStatus(configManager)
 
 	if mainConfig.RedirectURL != "" {
 		delaySeconds := mainConfig.AuthDelaySeconds

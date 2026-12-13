@@ -55,6 +55,10 @@ tollgate ssl apply [<cert> [key]]         Install a real cert, or self-signed
 tollgate ssl remove                       Revert an apply (records an opt-out)
 tollgate ssl covers [<cert-file>]         Does the certificate cover this router?
 
+tollgate identity status                  Merchant npub vs FIPS key match
+tollgate identity adopt-fips              Adopt /etc/fips/fips.key as the merchant key
+tollgate identity provision-fips          Write the merchant key as /etc/fips/fips.key
+
 tollgate ui links                         Which admin UI answers which port
 ```
 
@@ -920,9 +924,34 @@ merchant key in `/etc/tollgate/identities.json`:
 fips daemon derives it: `0xfd` followed by the first 15 bytes of
 `SHA-256(pubkey)` (see `fipsctl address`). It is shown so an operator can see
 whether the router's merchant identity and its FIPS identity are the same key;
-it does not configure fips. Making them the same key is a deliberate
-migration (`tollgate identity adopt-fips` / `provision-fips`), not a side
-effect of reading this endpoint.
+it does not configure fips.
+
+Making them the same key is a deliberate migration:
+
+```sh
+tollgate identity status          # merchant npub, FIPS npub, fd… address, match?
+tollgate identity adopt-fips      # keep the mesh identity; import its key as merchant
+tollgate identity provision-fips  # keep the merchant identity; write it as the fips key
+```
+
+- `adopt-fips` keeps the mesh identity (and therefore the mesh address and every
+  peer/allowlist that names it) and changes the merchant npub. It backs up
+  `identities.json` first and requires a service restart. The 12-word TollGate
+  mnemonic no longer recovers the imported key: back up `/etc/fips/fips.key`
+  and `identities.json`.
+- `provision-fips` keeps the merchant identity and writes `/etc/fips/fips.key`
+  (`nsec`, 0600) plus `fips.pub` (0644). The mesh address changes; restart fips
+  and update peers/allowlists. An existing different key is replaced only with
+  `--force`, after a timestamped backup.
+- Both commands accept `--path` to name another key file; the default is
+  `/etc/fips/fips.key`. `TOLLGATE_FIPS_KEY_PATH` is the automation seam.
+- A boot-time check logs a warning when the two keys differ. It never blocks
+  boot: a router may not have fips installed, and a mismatch is a migration to
+  run, not a failure.
+
+Publishing a FIPS advert is **not** implied by a matching key. A TollGate does
+not speak the fips-exit tunnel/payment protocol; a `d=fips-exit` advert would
+list it as an exit that then fails to serve.
 
 ## Client identity, MAC addresses, and what changing one does
 
