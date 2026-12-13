@@ -37,6 +37,11 @@ type Config struct {
 	UpstreamDetector       UpstreamDetectorConfig       `json:"upstream_detector"`
 	UpstreamSessionManager UpstreamSessionManagerConfig `json:"upstream_session_manager"`
 	UpstreamWifi           UpstreamWifiConfig           `json:"upstream_wifi"`
+	// ProviderTopup configures provider-funded credit: a customer pays the
+	// upstream provider's own invoice and the router grants access once the
+	// provider's balance rises. Off by default; inert until an operator opts
+	// in (see src/providercredit and src/config_manager/provider_topup_config.go).
+	ProviderTopup ProviderTopupConfig `json:"provider_topup,omitempty"`
 	// MaintainerNpub names the Nostr identity that owns this tollgate. It is
 	// the authorization boundary of the CVM control plane: only this npub may
 	// call a state-changing tool over Nostr (see
@@ -513,6 +518,7 @@ func NewDefaultConfig() *Config {
 			ManualPauseSeconds:     120,
 			VendorIEDiscovery:      true,
 		},
+		ProviderTopup: defaultProviderTopupConfig(),
 		// Empty means "keep what the router already has" — see the field
 		// comments on Config. These two are the literals the schema declares,
 		// so defaults_parity_test.go pins them together.
@@ -652,6 +658,15 @@ func EnsureDefaultConfig(filePath string) (*Config, error) {
 		if raw.upstreamWifi && !raw.vendorIEDiscovery {
 			config.UpstreamWifi.VendorIEDiscovery = defaultConfig.UpstreamWifi.VendorIEDiscovery
 		}
+		// The provider-credit section is new and OFF by default: a config
+		// written before it existed yields the declared defaults (Enabled:false,
+		// the two provider URLs, poll 5, credit wait 180) and an inert feature.
+		// An operator's own section is never touched — only an entirely absent
+		// section takes the default, which is the shape every pre-existing
+		// config has. Done before the migration branch so both paths get it.
+		if !raw.providerTopup {
+			config.ProviderTopup = defaultConfig.ProviderTopup
+		}
 	}
 	if config.ConfigVersion != defaultConfig.ConfigVersion {
 		log.Printf("INFO: Config version %s → %s, migrating (preserving user settings)", config.ConfigVersion, defaultConfig.ConfigVersion)
@@ -673,6 +688,7 @@ type configPresence struct {
 	resellerMode      bool
 	upstreamWifi      bool
 	vendorIEDiscovery bool
+	providerTopup     bool
 }
 
 func decodeConfigPresence(data []byte) (configPresence, error) {
@@ -682,6 +698,7 @@ func decodeConfigPresence(data []byte) (configPresence, error) {
 	}
 	p := configPresence{}
 	_, p.resellerMode = top["reseller_mode"]
+	_, p.providerTopup = top["provider_topup"]
 	if rawWifi, ok := top["upstream_wifi"]; ok {
 		p.upstreamWifi = true
 		var wifi map[string]json.RawMessage
@@ -690,6 +707,30 @@ func decodeConfigPresence(data []byte) (configPresence, error) {
 		}
 	}
 	return p, nil
+}
+
+// defaultProviderTopupConfig is the shipped provider-credit section: declared
+// defaults only. Enabled stays false (no credential read, no goroutine), and NO
+// price is defaulted — an operator who turns this on without stating a price
+// gets a validation refusal rather than a silently priced megabyte.
+//
+// It is one function, not a literal in NewDefaultConfig, because the migration
+// path for a config written before this section existed populates it too: a
+// single declaration is what keeps the two from drifting.
+func defaultProviderTopupConfig() ProviderTopupConfig {
+	return ProviderTopupConfig{
+		Enabled:             false,
+		Provider:            "silentlink",
+		BTCPayBaseURL:       "https://processor.silent.link",
+		APIBaseURL:          "https://silent.link",
+		CredentialFile:      "/etc/tollgate/silentlink-line.json",
+		StateFile:           "/etc/tollgate/provider_topup_state.json",
+		PricePerMBMicroUSD:  0,
+		MinAmountMicroUSD:   50000,
+		MaxAmountMicroUSD:   20000000,
+		PollIntervalSeconds: 5,
+		CreditWaitSeconds:   180,
+	}
 }
 
 func migrateConfig(config *Config, defaults *Config) {
