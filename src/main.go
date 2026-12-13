@@ -1243,7 +1243,7 @@ func CorsMiddleware(next http.HandlerFunc) http.HandlerFunc {
 		// credential-protected, so "*" would let any website read responses
 		// from a browser on the TollGate network (OWASP).
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-TollGate-Token-Keys, X-TollGate-Token")
 		// Expose the identity headers reportClientIdentity sets on every
 		// client-scoped response. Cross-origin reads are denied by default, and
 		// the portal (:2050/:2051) and any harness page are cross-origin to this
@@ -1251,7 +1251,7 @@ func CorsMiddleware(next http.HandlerFunc) http.HandlerFunc {
 		// MAC I sent honoured?" would be readable by curl only, which is how a
 		// tool ends up believing a `?mac=` it sent decided the purchase.
 		w.Header().Set("Access-Control-Expose-Headers",
-			headerClientMAC+", "+headerMacClaimIgnored+", Retry-After")
+			headerClientMAC+", "+headerMacClaimIgnored+", Retry-After, X-TollGate-Token")
 		origin := r.Header.Get("Origin")
 		if origin != "" && origin != "null" && (isLocalOrigin(origin) || isSameHost(origin, r.Host)) {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
