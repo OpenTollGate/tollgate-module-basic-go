@@ -15,6 +15,7 @@ import (
 const (
 	bucketPeriods  = "periods"
 	bucketRequests = "requests"
+	bucketStamps   = "stamps"
 )
 
 // Store keeps the period keys and the signatures already given for a
@@ -34,7 +35,10 @@ func OpenStore(path string) (*Store, error) {
 		if _, err := tx.CreateBucketIfNotExists([]byte(bucketPeriods)); err != nil {
 			return err
 		}
-		_, err := tx.CreateBucketIfNotExists([]byte(bucketRequests))
+		if _, err := tx.CreateBucketIfNotExists([]byte(bucketRequests)); err != nil {
+			return err
+		}
+		_, err := tx.CreateBucketIfNotExists([]byte(bucketStamps))
 		return err
 	}); err != nil {
 		db.Close()
@@ -108,6 +112,47 @@ func (s *Store) LoadKeySet(period uint64) (*KeySet, bool, error) {
 		set.Keys = append(set.Keys, &Key{Sat: sat, DER: der, Priv: priv})
 	}
 	return set, true, nil
+}
+
+type stampRecord struct {
+	Period    uint64 `json:"period"`
+	Nonce     string `json:"nonce,omitempty"`
+	Committed string `json:"committed,omitempty"`
+	Calendar  string `json:"calendar,omitempty"`
+	Since     uint64 `json:"since,omitempty"`
+	Height    uint32 `json:"height,omitempty"`
+	OTS       string `json:"ots,omitempty"`
+	When      uint64 `json:"when,omitempty"`
+}
+
+// SaveStamp stores one certificate's pending or finished stamp.
+func (s *Store) SaveStamp(certID string, rec *stampRecord) error {
+	data, err := json.Marshal(rec)
+	if err != nil {
+		return err
+	}
+	return s.db.Update(func(tx *bolt.Tx) error {
+		return tx.Bucket([]byte(bucketStamps)).Put([]byte(certID), data)
+	})
+}
+
+// LoadStamp loads one certificate's stamp.
+func (s *Store) LoadStamp(certID string) (*stampRecord, bool, error) {
+	var data []byte
+	if err := s.db.View(func(tx *bolt.Tx) error {
+		data = append([]byte(nil), tx.Bucket([]byte(bucketStamps)).Get([]byte(certID))...)
+		return nil
+	}); err != nil {
+		return nil, false, err
+	}
+	if data == nil {
+		return nil, false, nil
+	}
+	var rec stampRecord
+	if err := json.Unmarshal(data, &rec); err != nil {
+		return nil, false, err
+	}
+	return &rec, true, nil
 }
 
 type signatureRecord struct {

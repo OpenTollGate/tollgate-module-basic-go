@@ -1006,8 +1006,19 @@ tollgate reputation certificate   # sign the period certificate
 tollgate reputation certificate --period 701 --relays wss://relay.damus.io
 ```
 
-Run `reputation certificate --relays …` hourly from a timer, and make the next
-period's certificate before the period begins. The buyer asks for tokens on
+For the automatic path, name the relays and the router publishes the current
+and next period's certificates and advances their OpenTimestamps proofs by
+itself:
+
+```sh
+TOLLGATE_REPUTATION_RELAYS=wss://relay.damus.io,wss://nos.lol
+# optional test/operator override; default 3600
+TOLLGATE_REPUTATION_PUBLISH_SECONDS=3600
+```
+
+The loop runs immediately after the keys are ready and then every interval.
+`reputation certificate --relays …` remains the manual equivalent; run it from
+a timer if you prefer to control publication outside the daemon. The buyer asks for tokens on
 the purchase either with the TIP-11 headers:
 
 ```http

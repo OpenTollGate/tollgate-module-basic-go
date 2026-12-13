@@ -1,14 +1,17 @@
 package main
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/config_manager"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/reputation/seller"
@@ -61,7 +64,43 @@ func initReputationSeller() {
 		if _, err := svc.EnsurePeriod(period + 1); err != nil {
 			mainLogger.WithError(err).Warn("reputation seller: cannot make the next period's keys yet")
 		}
+		startReputationPublisher(svc)
 	}()
+}
+
+// startReputationPublisher runs the hourly certificate/publisher loop when
+// relays are configured. Publishing is opt-in: no relays, no timer.
+func startReputationPublisher(svc *seller.Service) {
+	relays := strings.Split(os.Getenv("TOLLGATE_REPUTATION_RELAYS"), ",")
+	var clean []string
+	for _, relay := range relays {
+		if relay = strings.TrimSpace(relay); relay != "" {
+			clean = append(clean, relay)
+		}
+	}
+	if len(clean) == 0 {
+		return
+	}
+	merchant, err := configManager.GetOwnedIdentity("merchant")
+	if err != nil {
+		mainLogger.WithError(err).Warn("reputation publisher: no merchant identity")
+		return
+	}
+	interval := time.Hour
+	if raw := os.Getenv("TOLLGATE_REPUTATION_PUBLISH_SECONDS"); raw != "" {
+		if seconds, err := strconv.Atoi(raw); err == nil && seconds > 0 {
+			interval = time.Duration(seconds) * time.Second
+		}
+	}
+	pub := seller.Publisher{
+		Service:      svc,
+		MerchantPriv: merchant.PrivateKey,
+		Relays:       clean,
+		Logger:       mainLogger.Infof,
+	}
+	go pub.RunLoop(context.Background(), interval)
+	mainLogger.WithFields(logrus.Fields{"relays": clean, "interval": interval}).
+		Info("reputation publisher: certificate/stamp loop started")
 }
 
 type preparedSellerRequest struct {

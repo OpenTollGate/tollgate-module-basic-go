@@ -349,3 +349,7 @@ func Hex(b []byte) string { return hex.EncodeToString(b) }
 
 // HexDecode decodes lowercase or uppercase hex bytes.
 func HexDecode(s string) ([]byte, error) { return hex.DecodeString(s) }
+
+// OTSHead returns the OpenTimestamps SHA-256 proof header, a copy so callers
+// cannot mutate the package's constant.
+func OTSHead() []byte { return append([]byte(nil), otsHead...) }

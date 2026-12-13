@@ -34,7 +34,10 @@ type Signature struct {
 type Service struct {
 	store *Store
 	now   func() time.Time
-	mu    sync.Mutex
+	// Headers fetches block headers for stamps; nil uses the public
+	// explorers. Tests inject a fake.
+	Headers exitproto.HeaderSource
+	mu      sync.Mutex
 }
 
 // NewService wraps a store. now may be nil (time.Now).
