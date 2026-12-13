@@ -451,6 +451,15 @@ func (m *MerchantDegraded) PurchaseSession(cashuToken string, macAddress string)
 	return noticeEvent, nil
 }
 
+// GrantAllotment refuses in degraded mode with the same wallet-not-initialized
+// error every other money method returns. A provider may well have taken the
+// customer's money; the honest answer is that this router cannot apply the
+// credit, which is what providercredit records as a grant failure for an
+// operator rather than a silent no-op.
+func (m *MerchantDegraded) GrantAllotment(macAddress string, allotment uint64) error {
+	return m.walletNotInitializedError()
+}
+
 func (m *MerchantDegraded) GetAdvertisement() string {
 	if m.StorageIncompatible() {
 		// The operator-facing advertisement is the portal's status surface:

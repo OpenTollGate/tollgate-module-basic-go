@@ -740,6 +740,21 @@ func (m *Merchant) grantAccessForAmount(macAddress string, amountSats uint64, mi
 	return session, allotment, nil
 }
 
+// GrantAllotment is the merchant seam for a payment a non-mint provider has
+// already confirmed (src/providercredit). It is deliberately a thin wrapper
+// over grantSessionAccess: the watermark bump, the gate open and the rollback
+// that restores the previous watermark when the gate refuses are the same
+// steps a Cashu or Lightning purchase takes after its own confirmation, and a
+// second copy of them is a second place to get the ordering wrong.
+//
+// The call is additive and not idempotent. Exactly-once is the CALLER's
+// obligation; providercredit satisfies it by persisting its "granting" intent
+// before calling here and refusing to repeat a grant it cannot prove.
+func (m *Merchant) GrantAllotment(macAddress string, allotment uint64) error {
+	_, err := m.grantSessionAccess(macAddress, allotment)
+	return err
+}
+
 func (m *Merchant) grantSessionAccess(macAddress string, allotment uint64) (*CustomerSession, error) {
 	macAddress = NormalizeMACAddress(macAddress)
 

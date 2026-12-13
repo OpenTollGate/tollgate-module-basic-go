@@ -63,6 +63,10 @@ type identityMerchant struct {
 	sessionStateHit bool
 	usageCalls      int
 	usageMAC        string
+
+	grantCalls     int
+	grantMAC       string
+	grantAllotment uint64
 }
 
 // GetUsage records which client the read-only routes asked about. It answers the
@@ -78,6 +82,16 @@ func (m *identityMerchant) PurchaseSession(cashuToken, macAddress string) (*nost
 	m.purchaseCalls++
 	m.purchaseMAC = macAddress
 	return &nostr.Event{Kind: 1022}, nil
+}
+
+// GrantAllotment records the call and succeeds, like PurchaseSession above:
+// this mock stands in for a healthy merchant, and no test in this file drives
+// the provider-credit path.
+func (m *identityMerchant) GrantAllotment(macAddress string, allotment uint64) error {
+	m.grantCalls++
+	m.grantMAC = macAddress
+	m.grantAllotment = allotment
+	return nil
 }
 
 func (m *identityMerchant) RequestLightningInvoice(macAddress, mintURL string, amount uint64) (*merchant.LightningInvoice, error) {
