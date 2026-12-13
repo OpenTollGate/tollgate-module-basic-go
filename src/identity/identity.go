@@ -1,6 +1,6 @@
 // Package identity derives deterministic network identity attributes — an IPv4
-// address, per-interface MAC addresses, and a BIP39 recovery seed — from an
-// existing TollGate merchant Nostr private key.
+// address, per-interface MAC addresses, the FIPS mesh address, and a BIP39
+// recovery seed — from an existing TollGate merchant Nostr private key.
 //
 // The merchant private key is a 32-byte secp256k1 scalar stored as lowercase
 // hex in /etc/tollgate/identities.json at owned_identities[0].privatekey (see
@@ -64,9 +64,10 @@ const cgnatSecondBase = 64
 // DerivedIdentity holds the public, non-sensitive attributes derived from a
 // merchant private key. It is safe to return from GET /identity.
 type DerivedIdentity struct {
-	Npub string            `json:"npub"` // bech32 npub1… public key
-	IPv4 string            `json:"ipv4"` // dotted-quad, e.g. 100.71.205.1
-	MACs map[string]string `json:"macs"` // interface → aa:bb:cc:dd:ee:ff
+	Npub     string            `json:"npub"`      // bech32 npub1… public key
+	IPv4     string            `json:"ipv4"`      // dotted-quad, e.g. 100.71.205.1
+	FIPSIPv6 string            `json:"fips_ipv6"` // fd00::/8 mesh address, e.g. fd10:93b2:…
+	MACs     map[string]string `json:"macs"`      // interface → aa:bb:cc:dd:ee:ff
 }
 
 // FullIdentity extends DerivedIdentity with the sensitive recovery material.
@@ -112,6 +113,30 @@ func DeriveIPv4(pubKeyHex string) string {
 	octet2 := cgnatSecondBase + int(h[0]%64)
 	octet3 := int(h[1])
 	return fmt.Sprintf("%d.%d.%d.%d", CGNATPrefix, octet2, octet3, 1)
+}
+
+// DeriveFIPSIPv6 maps a public key into the FIPS mesh ULA range fd00::/8.
+//
+// FIPS derives a node's address from its x-only Nostr public key as
+// 0xfd || SHA-256(pubkey)[0:15] (see fips core/src/identity/node_addr.rs and
+// fipsctl's `address` command). The derivation is deliberately independent of
+// TollGate's own HKDF domain separators: it must match the fips daemon
+// byte-for-byte so a router whose merchant key is also its fips key shows the
+// same address in both places.
+//
+// The argument is the same lowercase hex public key DeriveIPv4 and DeriveMAC
+// take. An unparseable key yields an empty string; callers that already hold a
+// validated key (Derive, after nostr.GetPublicKey) always get an address.
+func DeriveFIPSIPv6(pubKeyHex string) string {
+	raw, err := hex.DecodeString(pubKeyHex)
+	if err != nil || len(raw) != 32 {
+		return ""
+	}
+	sum := sha256.Sum256(raw)
+	var addr [16]byte
+	addr[0] = 0xfd
+	copy(addr[1:], sum[:15])
+	return net.IP(addr[:]).String()
 }
 
 // DeriveMAC returns a colon-separated, locally-administered MAC address for the
@@ -196,9 +221,10 @@ func Derive(hexPrivKey string) (*DerivedIdentity, error) {
 		macs[iface] = DeriveMAC(pubHex, iface)
 	}
 	return &DerivedIdentity{
-		Npub: npub,
-		IPv4: DeriveIPv4(pubHex),
-		MACs: macs,
+		Npub:     npub,
+		IPv4:     DeriveIPv4(pubHex),
+		FIPSIPv6: DeriveFIPSIPv6(pubHex),
+		MACs:     macs,
 	}, nil
 }
 
