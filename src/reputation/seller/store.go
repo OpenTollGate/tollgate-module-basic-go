@@ -116,6 +116,30 @@ type signatureRecord struct {
 	Signatures []string `json:"signatures"`
 }
 
+// SaveRequest stores the blinded messages before the purchase is redeemed, so
+// a crash after settlement can still sign on a retry. The same purchase key
+// with different blinded messages is refused.
+func (s *Store) SaveRequest(purchaseKey, keyset string, blinded [][]byte) error {
+	rec := signatureRecord{Keyset: keyset}
+	for _, b := range blinded {
+		rec.Blinded = append(rec.Blinded, base64.StdEncoding.EncodeToString(b))
+	}
+	data, err := json.Marshal(rec)
+	if err != nil {
+		return err
+	}
+	return s.db.Update(func(tx *bolt.Tx) error {
+		b := tx.Bucket([]byte(bucketRequests))
+		if existing := b.Get([]byte(purchaseKey)); existing != nil {
+			var old signatureRecord
+			if json.Unmarshal(existing, &old) == nil && old.Blinded != nil && !sameStrings(old.Blinded, rec.Blinded) {
+				return fmt.Errorf("seller: purchase %s already has different blinded messages", purchaseKey)
+			}
+		}
+		return b.Put([]byte(purchaseKey), data)
+	})
+}
+
 // SaveSignatures stores the signatures given for a purchase. It refuses to
 // replace an existing record with different blinded messages: one purchase
 // gets one set of signatures.

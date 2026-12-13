@@ -185,6 +185,13 @@ func (s *Service) Prepare(purchaseKey, keyset string, headers []string, paidSats
 			return nil, fmt.Errorf("seller: token denominations %v do not match the price's %v", actual, expected)
 		}
 	}
+	blinded := make([][]byte, 0, len(req.Tokens))
+	for _, token := range req.Tokens {
+		blinded = append(blinded, token.Blinded)
+	}
+	if err := s.store.SaveRequest(purchaseKey, keyset, blinded); err != nil {
+		return nil, err
+	}
 	return req, nil
 }
 

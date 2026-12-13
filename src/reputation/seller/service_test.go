@@ -134,3 +134,17 @@ func TestParseTokenHeader(t *testing.T) {
 		assert.Error(t, err, bad)
 	}
 }
+
+func TestService_PrepareRejectsDifferentBlindedForSamePurchase(t *testing.T) {
+	s := testService(t, 700)
+	set, err := s.EnsurePeriod(700)
+	require.NoError(t, err)
+	keyset, headers := blindedHeaders(t, set, 10)
+	_, err = s.Prepare("same-purchase", keyset, headers, 10)
+	require.NoError(t, err)
+
+	changed := append([]string(nil), headers...)
+	changed[0] = changed[0][:len(changed[0])-4] + "AAAA"
+	_, err = s.Prepare("same-purchase", keyset, changed, 10)
+	assert.Error(t, err)
+}
