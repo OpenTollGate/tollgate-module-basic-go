@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
+
+	"github.com/sirupsen/logrus"
 )
 
 // The HTTP surface: the two routes an ESP32 miner drives, byte-compatible with
@@ -20,6 +22,10 @@ import (
 // It is a programming error, not a request outcome: a gateway that answers
 // accepted:true and credits nobody is worse than one that refuses to start.
 var ErrNoCreditor = errors.New("mining: no Creditor configured: accepted shares could not grant access")
+
+// miningLog is the HTTP surface's logger, the same logrus field convention the
+// stratum side uses.
+var miningLog = logrus.WithField("module", "mining.http")
 
 // Service serves GET /mining/job and POST /mining/share.
 //
@@ -42,6 +48,11 @@ type Service struct {
 	// rotates, which is also when a share against the old job becomes stale.
 	seen map[seenShare]bool
 	mu   sync.Mutex
+
+	// prunedJobID is the job the seen map currently describes. It lets the
+	// handler notice a rotation once instead of scanning the map on every
+	// share, which would be O(entries) per request on a router.
+	prunedJobID uint32
 }
 
 // seenShare is the pair a miner resubmits to double-charge. The pool's share id
@@ -50,6 +61,36 @@ type Service struct {
 type seenShare struct {
 	jobID uint32
 	nonce uint32
+}
+
+// pruneSeenFor drops every credited-share entry that does not belong to jobID
+// and records jobID as the job the map now belongs to. It reports whether it
+// pruned, so the caller can log a rotation once rather than once per share.
+//
+// The map's lifetime is one job. Once the pool rotates, a share against the old
+// job is refused by the staleness check before the map is ever consulted, so an
+// old entry can never be read again — it is pure memory growth. That matters on
+// the target hardware: this runs on a router, the map is unbounded by design
+// (one entry per credited share), and a gateway that mines for days would grow
+// it monotonically. The comment on Service.seen always promised this pruning;
+// it was never implemented.
+//
+// It is called with the job the handler has just confirmed is current, so an
+// entry for the live job can never be dropped and a replay can never be paid
+// twice by pruning at the wrong moment.
+func (s *Service) pruneSeenFor(jobID uint32) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.prunedJobID == jobID {
+		return false
+	}
+	for key := range s.seen {
+		if key.jobID != jobID {
+			delete(s.seen, key)
+		}
+	}
+	s.prunedJobID = jobID
+	return true
 }
 
 // NewService wires a Service. store, stats, settings, identify and creditor are
@@ -183,6 +224,14 @@ func (s *Service) HandleShare(w http.ResponseWriter, r *http.Request) {
 	if !ok || job.ID != *req.JobID {
 		writeLiteral(w, http.StatusBadRequest, `{"error":"stale job"}`)
 		return
+	}
+
+	// 4b. the map now describes this job. A rotation makes every entry for the
+	// previous job unreadable (the staleness check above refuses that job id
+	// first), so they are dropped here rather than accumulating for the life of
+	// the process.
+	if s.pruneSeenFor(job.ID) {
+		miningLog.WithField("job_id", job.ID).Debug("credited-share ledger pruned to the current job")
 	}
 
 	// 5. replay. A (job_id, nonce) pair already credited must not be paid again.
