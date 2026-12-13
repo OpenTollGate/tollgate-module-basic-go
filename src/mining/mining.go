@@ -315,6 +315,9 @@ func MeetsTarget(header [80]byte, target [32]byte) bool {
 // MinerStats is one client's measured hashrate state, in the firmware's
 // tollgate_mining_client_stats_t shape. Only what the HTTP contract exposes is
 // exported here; the share counters are internal to Update.
+//
+// The fields are written under MemoryStats.mu and only ever read from a
+// snapshot (Lookup returns a copy), so HashrateGhs is safe on one.
 type MinerStats struct {
 	sharesAccepted uint64
 	sharesRejected uint64
@@ -452,11 +455,22 @@ func (m *MemoryStats) NoteUnattributed(accepted bool) {
 	}
 }
 
-// Lookup returns the client's current state without recording a share, or nil.
+// Lookup returns a snapshot of the client's current state without recording a
+// share, or nil when the client has never submitted one.
+//
+// It returns a COPY, not the live record. Handing out the shared pointer let a
+// caller read hashrate fields while HandleShare was writing them — the race
+// detector caught it once the replay guard made concurrent shares reach Update()
+// together — and any caller holding it could mutate the ledger without the lock.
 func (m *MemoryStats) Lookup(client string) *MinerStats {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.clients[client]
+	st, ok := m.clients[client]
+	if !ok {
+		return nil
+	}
+	snapshot := *st
+	return &snapshot
 }
 
 // Creditor grants access to a client. It is the seam onto the module's existing

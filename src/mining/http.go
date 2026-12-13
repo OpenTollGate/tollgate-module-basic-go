@@ -63,6 +63,29 @@ type seenShare struct {
 	nonce uint32
 }
 
+// claimShare atomically records that key is being paid, and reports whether the
+// caller may proceed. It is the whole replay guard: a share already claimed (or
+// already credited) is refused, and no other goroutine can be in the middle of
+// the same claim.
+func (s *Service) claimShare(key seenShare) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.seen[key] {
+		return false
+	}
+	s.seen[key] = true
+	return true
+}
+
+// releaseShare gives a claim back after a share was not credited, so the miner
+// can retry it. Deleting an absent key is a no-op, which keeps the call site
+// simple on paths that may or may not have claimed.
+func (s *Service) releaseShare(key seenShare) {
+	s.mu.Lock()
+	delete(s.seen, key)
+	s.mu.Unlock()
+}
+
 // pruneSeenFor drops every credited-share entry that does not belong to jobID
 // and records jobID as the job the map now belongs to. It reports whether it
 // pruned, so the caller can log a rotation once rather than once per share.
@@ -241,18 +264,21 @@ func (s *Service) HandleShare(w http.ResponseWriter, r *http.Request) {
 	// would make an ESP32 client unable to tell a duplicate from a bug, and the
 	// interop suite asserts the exact set.
 	//
-	// Only credited shares are remembered, so a rejected share can be retried
-	// after a fix (wrong ntime, too-low difficulty) without being locked out.
-	s.mu.Lock()
+	// The share is CLAIMED here, before any work is done, and the claim is
+	// rolled back on every path that does not credit it. Checking and marking in
+	// one locked step is what makes the refusal atomic: reading the map, dropping
+	// the lock, verifying, and re-locking to mark let two duplicates that arrived
+	// together both pass the check and both get paid. The ESP32 firmware retries
+	// a share whenever a response is lost, and a flaky link makes that retry
+	// overlap the original rather than follow it, so the window is not academic.
+	//
+	// Only a CREDITED share keeps its claim: a rejected share is released again
+	// so a miner that fixed its ntime or difficulty can retry it.
 	key := seenShare{jobID: *req.JobID, nonce: *req.Nonce}
-	if s.seen[key] {
-		s.mu.Unlock()
+	if !s.claimShare(key) {
 		writeLiteral(w, http.StatusBadRequest, `{"error":"stale job"}`)
 		return
 	}
-	// Entries belong to the job they were mined against; a rotated job already
-	// fails the staleness check above, so this map cannot grow across jobs.
-	s.mu.Unlock()
 
 	// 5. the share itself. A share that does not meet the target is a 200 with
 	// accepted:false (the firmware's "low difficulty" path): the request was
@@ -274,6 +300,7 @@ func (s *Service) HandleShare(w http.ResponseWriter, r *http.Request) {
 	// not, because the firmware's session key (an int) always exists.
 	client, idErr := s.identify(r)
 	if shareValid && idErr != nil {
+		s.releaseShare(key)
 		writeLiteral(w, http.StatusBadRequest, `{"error":"unknown client"}`)
 		return
 	}
@@ -309,6 +336,7 @@ func (s *Service) HandleShare(w http.ResponseWriter, r *http.Request) {
 				// firmware has no such path (its session table cannot fail), so
 				// this is a 500 the contract does not otherwise have — honest,
 				// and documented in REPORT.md rather than hidden.
+				s.releaseShare(key)
 				writeLiteral(w, http.StatusInternalServerError, `{"error":"credit failed"}`)
 				return
 			}
@@ -320,13 +348,11 @@ func (s *Service) HandleShare(w http.ResponseWriter, r *http.Request) {
 		g = stats.HashrateGhs()
 	}
 
-	// Remember a credited share so its (job, nonce) cannot be paid again. Done
-	// only after the credit landed: a rejected share must stay retryable, and
-	// marking it here would lock out a miner that fixed its ntime or difficulty.
-	if shareValid && stats != nil {
-		s.mu.Lock()
-		s.seen[key] = true
-		s.mu.Unlock()
+	// The claim taken above stands as the record that this share has been paid.
+	// A share that was NOT credited must give it back, or a miner that fixed its
+	// ntime or difficulty would be locked out of retrying it.
+	if !shareValid || stats == nil {
+		s.releaseShare(key)
 	}
 
 	// accepted is what the client is told; credit is what was granted. They are
