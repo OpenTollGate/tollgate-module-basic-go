@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/reputation"
+	"github.com/nbd-wtf/go-nostr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -56,4 +58,44 @@ func TestUpstreamReputation_ListsLocalStates(t *testing.T) {
 	assert.Equal(t, "avoid", states["avoid-key"].State)
 	assert.Equal(t, 3, states["avoid-key"].Sessions)
 	assert.Equal(t, 0, states["avoid-key"].Reached)
+}
+
+type fakeReputationSource struct {
+	err error
+}
+
+func (f fakeReputationSource) Certificates(context.Context, string, int64, int64) ([]*nostr.Event, error) {
+	return nil, f.err
+}
+func (f fakeReputationSource) Reports(context.Context, string, int64) ([]*nostr.Event, error) {
+	return nil, f.err
+}
+func (f fakeReputationSource) Proofs(context.Context, string, int64) ([]*nostr.Event, error) {
+	return nil, f.err
+}
+
+func TestUpstreamReputation_RelaySource(t *testing.T) {
+	store, err := reputation.Open(filepath.Join(t.TempDir(), "reputation.db"))
+	require.NoError(t, err)
+	defer store.Close()
+	now := time.Now().UTC()
+	pub := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	require.NoError(t, store.RecordSeen(pub, "10.0.0.1", now))
+	require.NoError(t, store.RecordUsage(pub, 1, 100, nil, now.Add(time.Second)))
+	require.NoError(t, store.EndSession(pub, "disconnect", now.Add(2*time.Second)))
+
+	s := &CLIServer{reputation: store, reputationSource: fakeReputationSource{}}
+	resp := s.handleUpstreamCommand([]string{"reputation"}, map[string]string{"relays": "wss://relay.example"})
+	require.True(t, resp.Success, resp.Error)
+	rows := resp.Data.([]UpstreamReputation)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "worked", rows[0].State)
+	assert.Empty(t, rows[0].ReportError)
+
+	s.reputationSource = fakeReputationSource{err: assert.AnError}
+	resp = s.handleUpstreamCommand([]string{"reputation"}, map[string]string{"relays": "wss://relay.example"})
+	require.True(t, resp.Success, resp.Error)
+	rows = resp.Data.([]UpstreamReputation)
+	require.Len(t, rows, 1)
+	assert.Contains(t, rows[0].ReportError, "assert.AnError")
 }
