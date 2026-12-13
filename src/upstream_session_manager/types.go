@@ -137,6 +137,21 @@ type TollGateProber interface {
 	TriggerCaptivePortalSession(ctx context.Context, gatewayIP string) error
 }
 
+// SessionRecorder observes upstream sessions for the local reputation
+// history. Implementations must not block or fail the payment path: a recorder
+// is a passive observer, and a nil recorder is a valid no-op.
+type SessionRecorder interface {
+	// UpstreamSeen records that a validated advertisement was seen.
+	UpstreamSeen(pubkey, gatewayIP string, at time.Time)
+	// PaymentSucceeded records a successful purchase: what it cost in sats and
+	// the allotment the upstream granted.
+	PaymentSucceeded(pubkey string, sats, allotment uint64, at time.Time)
+	// UsageObserved records one usage poll, including its error.
+	UsageObserved(pubkey string, usage, allotment uint64, pollErr error)
+	// SessionEnded closes the current session with a reason.
+	SessionEnded(pubkey, reason string)
+}
+
 // TimeUsageTracker tracks time-based usage
 type TimeUsageTracker struct {
 	upstreamPubkey   string

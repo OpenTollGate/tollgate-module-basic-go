@@ -25,6 +25,7 @@ import (
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/identity"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/merchant"
 	merchant_types "github.com/OpenTollGate/tollgate-module-basic-go/src/merchant_types"
+	"github.com/OpenTollGate/tollgate-module-basic-go/src/reputation"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/upstream_detector"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/upstream_session_manager"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/utils"
@@ -37,6 +38,14 @@ import (
 
 // Module-level logger with pre-configured module field
 var mainLogger = logrus.WithField("module", "main")
+
+// upstreamSessionRecorder is the passive reputation sink wired into the
+// upstream session manager. nil is a valid no-op (reputation disabled).
+var upstreamSessionRecorder upstream_session_manager.SessionRecorder
+
+// reputationStore is the process's history database; closed on shutdown so a
+// restart does not lose the working set.
+var reputationStore *reputation.Store
 
 var ipLimiters = make(map[string]*rate.Limiter)
 var ipLimitersMu sync.Mutex
@@ -567,6 +576,30 @@ func logFIPSIdentityStatus(cm *config_manager.ConfigManager) {
 	mainLogger.WithFields(fields).Info("identity: merchant and fips keys match")
 }
 
+// reputationDBPath is the local upstream history. It is not the wallet
+// database: the store owns its own bbolt file and lock.
+func reputationDBPath() string {
+	if dir := os.Getenv("TOLLGATE_TEST_CONFIG_DIR"); dir != "" {
+		return filepath.Join(dir, "reputation.db")
+	}
+	return "/etc/tollgate/reputation.db"
+}
+
+// initReputation opens the local history and wires the passive recorder. A
+// failure disables reputation for this boot; it never blocks the access path.
+func initReputation() {
+	store, err := reputation.Open(reputationDBPath())
+	if err != nil {
+		mainLogger.WithError(err).Warn("reputation: local history disabled")
+		return
+	}
+	reputationStore = store
+	recorder := reputation.NewRecorder(store)
+	upstreamSessionRecorder = recorder
+	go recorder.FlushLoop(context.Background(), time.Hour)
+	mainLogger.WithField("path", reputationDBPath()).Info("reputation: local upstream history enabled")
+}
+
 // getTollgatePaths returns the configuration file paths based on the environment.
 // If TOLLGATE_TEST_CONFIG_DIR is set, it uses paths within that directory for testing.
 // Otherwise, it defaults to /etc/tollgate.
@@ -640,6 +673,7 @@ func init() {
 
 	InitializeGlobalLogger(mainConfig.LogLevel)
 	logFIPSIdentityStatus(configManager)
+	initReputation()
 
 	if mainConfig.RedirectURL != "" {
 		delaySeconds := mainConfig.AuthDelaySeconds
@@ -849,7 +883,7 @@ func initUpstreamDetector() {
 		mainLogger.WithError(err).Fatal("Failed to create upstream detector instance")
 	}
 
-	usmInstance, err := upstream_session_manager.NewUpstreamSessionManager(configManager, merchantProvider)
+	usmInstance, err := upstream_session_manager.NewUpstreamSessionManager(configManager, merchantProvider, upstreamSessionRecorder)
 	if err != nil {
 		mainLogger.WithError(err).Fatal("Failed to create upstream session manager instance")
 	}
@@ -931,6 +965,10 @@ func (a peeringStatusAdapter) PeeringStatus() []cli.PeeringSession {
 	statuses := a.usm.PeeringStatus()
 	result := make([]cli.PeeringSession, 0, len(statuses))
 	for _, s := range statuses {
+		reputationState := ""
+		if reputationStore != nil && s.Pubkey != "" {
+			reputationState = string(reputationStore.Judge(s.Pubkey, time.Now().UTC()))
+		}
 		result = append(result, cli.PeeringSession{
 			GatewayIP:       s.GatewayIP,
 			InterfaceName:   s.InterfaceName,
@@ -945,6 +983,7 @@ func (a peeringStatusAdapter) PeeringStatus() []cli.PeeringSession {
 			Usage:           s.Usage,
 			Remaining:       s.Remaining,
 			Status:          s.Status,
+			Reputation:      reputationState,
 			BootstrapPhase:  s.BootstrapPhase,
 			BootstrapActive: s.BootstrapActive,
 		})
@@ -954,6 +993,9 @@ func (a peeringStatusAdapter) PeeringStatus() []cli.PeeringSession {
 
 func initCLIServer() {
 	cliServer = cli.NewCLIServer(configManager, merchantProvider.inner, sharedConnector, sharedScanner, upstreamManager)
+	if reputationStore != nil {
+		cliServer.SetReputationStore(reputationStore)
+	}
 
 	err := cliServer.Start()
 	if err != nil {
@@ -2173,6 +2215,11 @@ func installShutdownHandler() {
 		sig := <-signals
 		mainLogger.WithField("signal", sig.String()).Info("Stopping: draining the ndsctl invocations that are in flight, so a restart does not end a child that was about to answer")
 		valve.Stop()
+		if reputationStore != nil {
+			if err := reputationStore.Close(); err != nil {
+				mainLogger.WithError(err).Warn("reputation: cannot close the history database")
+			}
+		}
 		mainLogger.WithField("signal", sig.String()).Info("Stopped")
 		os.Exit(0)
 	}()

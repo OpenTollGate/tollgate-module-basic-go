@@ -20,6 +20,9 @@ type UpstreamUsageTracker struct {
 	gatewayIP       string
 	renewalOffset   uint64
 	renewalCallback func(gatewayIP string, currentUsage uint64) error
+	// observer is an optional passive sink for every poll result. It must not
+	// block or fail the poll path.
+	observer func(usage, allotment uint64, pollErr error)
 
 	// State (protected by mu)
 	totalAllotment     uint64
@@ -108,9 +111,29 @@ func (u *UpstreamUsageTracker) monitor() {
 	}
 }
 
+// SetObserver installs a passive sink for poll results. Passing nil clears it.
+func (u *UpstreamUsageTracker) SetObserver(observer func(usage, allotment uint64, pollErr error)) {
+	u.mu.Lock()
+	u.observer = observer
+	u.mu.Unlock()
+}
+
+// observe invokes the passive sink, if any. It reads the observer under the
+// lock so SetObserver and a poll cannot race.
+func (u *UpstreamUsageTracker) observe(usage, allotment uint64, pollErr error) {
+	u.mu.RLock()
+	observer := u.observer
+	u.mu.RUnlock()
+	if observer != nil {
+		observer(usage, allotment, pollErr)
+	}
+}
+
 // poll fetches current usage from upstream
 func (u *UpstreamUsageTracker) poll() {
 	usage, allotment, err := u.fetchUpstreamUsage()
+	u.observe(usage, allotment, err)
+
 	if err != nil {
 		logrus.WithFields(logrus.Fields{
 			"gateway": u.gatewayIP,
