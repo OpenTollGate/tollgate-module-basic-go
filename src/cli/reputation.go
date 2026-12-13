@@ -86,6 +86,9 @@ func (s *CLIServer) handleUpstreamReputation(flags map[string]string) CLIRespons
 	}
 	if source != nil {
 		reader := exitproto.Reader{Source: source}
+		if flags["age"] == "true" {
+			reader.Headers = exitproto.Explorer{}
+		}
 		for i := range result {
 			if result[i].Pubkey == "" {
 				continue

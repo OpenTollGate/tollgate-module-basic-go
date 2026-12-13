@@ -5,4 +5,5 @@
   only warn; they never change `worked` / `avoid` / `nothing`. The reader is
   held to the cross-implementation vectors from fips-exit (tokens, reports,
   stamps) and refuses an expired report, a future date, a duplicate token, or
-  a token that does not check.
+  a token that does not check. With `--age`, mempool.space and blockstream.info
+  must agree on the block header behind each OpenTimestamps proof.

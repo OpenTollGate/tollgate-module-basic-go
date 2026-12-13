@@ -346,3 +346,6 @@ func Hex32(s string) ([32]byte, error) { return hex32(s) }
 
 // Hex encodes bytes as lowercase hex.
 func Hex(b []byte) string { return hex.EncodeToString(b) }
+
+// HexDecode decodes lowercase or uppercase hex bytes.
+func HexDecode(s string) ([]byte, error) { return hex.DecodeString(s) }

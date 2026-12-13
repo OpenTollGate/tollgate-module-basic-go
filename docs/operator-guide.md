@@ -988,6 +988,7 @@ behind them.
 
 ```sh
 tollgate upstream reputation --relays wss://relay.damus.io,wss://nos.lol
+tollgate upstream reputation --relays wss://relay.damus.io --age
 ```
 
 With `--relays`, the command also reads each upstream's reports from the last
@@ -995,9 +996,10 @@ With `--relays`, the command also reads each upstream's reports from the last
 count, the sat they weigh, and the problems they name. Those reports **warn**:
 they never change the local `worked` / `avoid` / `nothing` state. A token that
 does not check against the exit's published certificate makes the report weigh
-nothing (and a token of a key the relay does not have counts for nothing). The
-age (OpenTimestamps) is shown when the reader has a block-header source; the
-CLI's relay read does not fetch headers yet, so `age` stays empty there.
+nothing (and a token of a key the relay does not have counts for nothing).
+With `--age`, it also asks mempool.space and blockstream.info for the block
+headers of the OpenTimestamps proofs, requires the two to agree, and shows how
+long the exit's key has provably been there.
 
 No client npub is ever part of a report. The relay sees the router's WAN
 address when it reads; reports are the buyer's choice, not an automatic
