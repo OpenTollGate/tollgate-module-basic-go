@@ -56,6 +56,11 @@ func initReputationSeller() {
 		reputationSellerReady.Store(true)
 		mainLogger.WithFields(logrus.Fields{"period": period, "path": reputationSellerDBPath()}).
 			Info("reputation seller: period keys ready")
+		// Make the next period's keys ahead of the boundary, so a buyer never
+		// has to fall back to an old key set.
+		if _, err := svc.EnsurePeriod(period + 1); err != nil {
+			mainLogger.WithError(err).Warn("reputation seller: cannot make the next period's keys yet")
+		}
 	}()
 }
 
