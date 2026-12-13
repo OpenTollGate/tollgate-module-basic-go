@@ -674,6 +674,7 @@ func init() {
 	InitializeGlobalLogger(mainConfig.LogLevel)
 	logFIPSIdentityStatus(configManager)
 	initReputation()
+	initReputationSeller()
 
 	if mainConfig.RedirectURL != "" {
 		delaySeconds := mainConfig.AuthDelaySeconds
@@ -995,6 +996,9 @@ func initCLIServer() {
 	cliServer = cli.NewCLIServer(configManager, merchantProvider.inner, sharedConnector, sharedScanner, upstreamManager)
 	if reputationStore != nil {
 		cliServer.SetReputationStore(reputationStore)
+	}
+	if reputationSeller != nil {
+		cliServer.SetSeller(reputationSeller)
 	}
 
 	err := cliServer.Start()
@@ -1381,6 +1385,14 @@ func HandleRootPost(w http.ResponseWriter, r *http.Request) {
 
 	cashuToken, nostrEvent := extractCashuToken(body)
 
+	prepared, prepErr := prepareSellerRequest(r, nostrEvent, cashuToken)
+	if prepErr != nil {
+		mainLogger.WithError(prepErr).Warn("Payment refused: invalid reputation token request")
+		sendNoticeResponse(w, merchantProvider.inner.GetMerchant(), http.StatusBadRequest, "error", "invalid-token-request",
+			"Invalid reputation token request: "+prepErr.Error(), "")
+		return
+	}
+
 	if nostrEvent != nil {
 		mainLogger.WithFields(logrus.Fields{
 			"event_id":   nostrEvent.ID,
@@ -1418,7 +1430,12 @@ func HandleRootPost(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		err = json.NewEncoder(w).Encode(responseEvent)
 	} else {
-		// It's a session event (success case), return with OK status
+		// It's a session event (success case). The reputation signatures are
+		// a side effect of the settled purchase: add them before the status
+		// line so the response headers and the re-signed event agree.
+		if attachErr := attachSellerSignatures(configManager, prepared, responseEvent, w); attachErr != nil {
+			mainLogger.WithError(attachErr).Warn("reputation: session granted without tokens")
+		}
 		w.WriteHeader(http.StatusOK)
 		err = json.NewEncoder(w).Encode(responseEvent)
 	}

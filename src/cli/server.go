@@ -19,6 +19,7 @@ import (
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/merchant"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/reputation"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/reputation/exitproto"
+	"github.com/OpenTollGate/tollgate-module-basic-go/src/reputation/seller"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/wireless_gateway_manager"
 	"github.com/sirupsen/logrus"
 )
@@ -47,6 +48,7 @@ type CLIServer struct {
 	peeringProvider  PeeringStatusProvider
 	reputation       *reputation.Store
 	reputationSource exitproto.Source
+	seller           *seller.Service
 	startTime        time.Time
 	listener         net.Listener
 	// running is read by the accept loop (another goroutine) and written
@@ -104,6 +106,11 @@ func (s *CLIServer) SetReputationStore(store *reputation.Store) {
 // `tollgate upstream reputation --relays`; tests inject a fake.
 func (s *CLIServer) SetReputationSource(source exitproto.Source) {
 	s.reputationSource = source
+}
+
+// SetSeller wires the seller-side token service used by `tollgate reputation`.
+func (s *CLIServer) SetSeller(svc *seller.Service) {
+	s.seller = svc
 }
 
 func (s *CLIServer) manualPauseDuration() time.Duration {
@@ -293,6 +300,8 @@ func (s *CLIServer) processCommand(msg CLIMessage) CLIResponse {
 		return s.handleHealthCommand()
 	case "identity":
 		return s.handleIdentityCommand(msg.Args, msg.Flags)
+	case "reputation":
+		return s.handleReputationCommand(msg.Args, msg.Flags)
 	default:
 		return CLIResponse{
 			Success:   false,

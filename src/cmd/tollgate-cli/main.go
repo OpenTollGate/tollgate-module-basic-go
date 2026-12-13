@@ -620,6 +620,40 @@ func identityFlags() map[string]string {
 	return flags
 }
 
+var reputationCmd = &cobra.Command{
+	Use:   "reputation",
+	Short: "Seller-side reputation keys and certificates",
+	Long:  "Show the current period's token keys, or sign and publish its certificate. The buyer side is `tollgate upstream reputation`.",
+}
+
+var reputationKeysCmd = &cobra.Command{
+	Use:   "keys",
+	Short: "Show the current period's token key set",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return sendCommandAndDisplay("reputation", []string{"keys"}, nil)
+	},
+}
+
+var reputationCertificateCmd = &cobra.Command{
+	Use:   "certificate",
+	Short: "Sign (and optionally publish) the period certificate",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		flags := map[string]string{}
+		if reputationPeriod != 0 {
+			flags["period"] = fmt.Sprintf("%d", reputationPeriod)
+		}
+		if reputationRelays != "" {
+			flags["relays"] = reputationRelays
+		}
+		return sendCommandAndDisplay("reputation", []string{"certificate"}, flags)
+	},
+}
+
+var (
+	reputationPeriod uint64
+	reputationRelays string
+)
+
 var healthCmd = &cobra.Command{
 	Use:   "health",
 	Short: "Check service health",
@@ -696,13 +730,17 @@ func init() {
 	identityCmd.PersistentFlags().StringVar(&identityPath, "path", "", "FIPS key path (default /etc/fips/fips.key)")
 	identityCmd.AddCommand(identityStatusCmd, identityAdoptFIPSCmd, identityProvisionFIPSCmd)
 
+	reputationCertificateCmd.Flags().Uint64Var(&reputationPeriod, "period", 0, "Period to certify (default: current)")
+	reputationCertificateCmd.Flags().StringVar(&reputationRelays, "relays", "", "Comma-separated relay URLs to publish the certificate to")
+	reputationCmd.AddCommand(reputationKeysCmd, reputationCertificateCmd)
+
 	drainCmd.AddCommand(drainCashuCmd)
 	walletCmd.AddCommand(drainCmd, balanceCmd, infoCmd, fundCmd, issueCmd)
 	privateCmd.AddCommand(privateStatusCmd, privateEnableCmd, privateDisableCmd, privateRenameCmd, privateSetPasswordCmd, privateSetEncryptionCmd, privateSetAddressCmd)
 	networkCmd.AddCommand(privateCmd)
 	upstreamCmd.AddCommand(upstreamScanCmd, upstreamConnectCmd, upstreamListCmd, upstreamRemoveCmd, upstreamKnownCmd, upstreamStatusCmd, upstreamDisconnectCmd, upstreamReputationCmd)
 	configCmd.AddCommand(configGetCmd, configSetCmd, configApplyCmd, configSchemaCmd, configSaveCmd, configSaveIdentitiesCmd)
-	rootCmd.AddCommand(walletCmd, networkCmd, upstreamCmd, identityCmd, statusCmd, versionCmd, startCmd, stopCmd, restartCmd, logsCmd, configCmd, healthCmd)
+	rootCmd.AddCommand(walletCmd, networkCmd, upstreamCmd, identityCmd, reputationCmd, statusCmd, versionCmd, startCmd, stopCmd, restartCmd, logsCmd, configCmd, healthCmd)
 	rootCmd.AddCommand(genManCmd)
 }
 

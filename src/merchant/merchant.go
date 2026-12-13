@@ -2218,6 +2218,11 @@ func (m *Merchant) GetAdvertisement() string {
 	return ad
 }
 
+// ReputationTokens advertises TIP-11 support. It returns the current period
+// and key set id, or ok=false while the seller has no keys. nil disables the
+// advertisement; the default keeps existing deployments unchanged.
+var ReputationTokens func() (period uint64, keySet string, ok bool)
+
 func CreateAdvertisement(configManager *config_manager.ConfigManager, tracker *MintHealthTracker) (string, error) {
 	config := configManager.GetConfig()
 	if config == nil {
@@ -2233,14 +2238,25 @@ func CreateAdvertisement(configManager *config_manager.ConfigManager, tracker *M
 	// keeps this from ever advertising nothing.
 	advertisedMints := tracker.GetAdvertisedMintConfigs()
 
+	tips := []string{"1", "2"}
+	var tokensTag nostr.Tag
+	if ReputationTokens != nil {
+		if period, keySet, ok := ReputationTokens(); ok {
+			tips = append(tips, "11")
+			tokensTag = nostr.Tag{"tokens", fmt.Sprintf("%d", period), keySet}
+		}
+	}
 	advertisementEvent := nostr.Event{
 		Kind: 10021,
 		Tags: nostr.Tags{
 			{"metric", config.Metric},
 			{"step_size", fmt.Sprintf("%d", config.StepSize)},
-			{"tips", "1", "2"},
+			append([]string{"tips"}, tips...),
 		},
 		Content: "",
+	}
+	if tokensTag != nil {
+		advertisementEvent.Tags = append(advertisementEvent.Tags, tokensTag)
 	}
 
 	for _, mintConfig := range advertisedMints {

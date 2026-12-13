@@ -984,6 +984,42 @@ be shown beside this state, but they never turn into `avoid` by themselves. No
 customer identifier is stored here; the history names upstreams, not the people
 behind them.
 
+### Selling reputation receipts
+
+A TollGate can give buyers a receipt for what they paid, so they can report a
+problem with a weight that cannot be forged. Enable the seller:
+
+```sh
+# /etc/config/tollgate or the service environment
+TOLLGATE_REPUTATION_SELLER=1
+```
+
+The first start generates five 2048-bit RSA keys for the current 30-day period
+in the background; until they are ready the router sells without tokens. The
+advertisement then carries `["tokens", "<period>", "<key set id>"]` and lists
+`11` in `tips`. The keys live in `/etc/tollgate/reputation-seller.db` (0600),
+separate from the wallet and the local history.
+
+```sh
+tollgate reputation keys          # period, key set id, number of keys
+tollgate reputation certificate   # sign the period certificate
+tollgate reputation certificate --period 701 --relays wss://relay.damus.io
+```
+
+Run `reputation certificate --relays …` hourly from a timer, and make the next
+period's certificate before the period begins. The buyer asks for tokens on
+the purchase either with the TIP-11 headers:
+
+```http
+X-TollGate-Token-Keys: <key set id>
+X-TollGate-Token: <key id>:<blinded message, base64>
+```
+
+or, on the legacy kind-21000 payment event, with `token-keys` and `token` tags.
+The session response carries the signatures as `token` tags (and as
+`X-TollGate-Token` headers). Signing happens after the purchase settled; a
+signing failure leaves the session valid and sells without tokens.
+
 ### Published reports and age
 
 ```sh
