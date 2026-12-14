@@ -901,7 +901,12 @@ func (s *CLIServer) handleUpstreamPublish(args []string) CLIResponse {
 	if cfg == nil {
 		return CLIResponse{Success: false, Error: "no configuration", Timestamp: time.Now()}
 	}
-	if isManagementSSID(ssid, cfg.PrivateSSID) {
+	// The management SSID is a device fact, not a config field: config's
+	// private_ssid is empty by default and means "keep what the router has",
+	// so the authoritative name is the one the private radio broadcasts. A
+	// hardware run published the management SSID before this was fixed.
+	privateSSID := resolvePrivateSSID(cfg.PrivateSSID, getUCIValue)
+	if isManagementSSID(ssid, privateSSID) {
 		return CLIResponse{Success: false, Error: "refusing to publish the management network", Timestamp: time.Now()}
 	}
 	geohash := strings.TrimSpace(cfg.UpstreamWifi.LocationGeohash)

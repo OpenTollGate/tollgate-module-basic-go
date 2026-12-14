@@ -135,3 +135,18 @@ func TestIsManagementSSID(t *testing.T) {
 		}
 	}
 }
+
+// The management SSID is a device fact: config's private_ssid is empty by
+// default, so a guard that reads config alone misses it. This pins the UCI
+// lookup as the authoritative source, which is what a hardware run caught.
+func TestResolvePrivateSSID(t *testing.T) {
+	uciReturns := func(value string, err error) func(string) (string, error) {
+		return func(string) (string, error) { return value, err }
+	}
+
+	assert.Equal(t, "noderunner-9BD4", resolvePrivateSSID("", uciReturns("noderunner-9BD4", nil)))
+	assert.Equal(t, "noderunner-9BD4", resolvePrivateSSID("stale-config", uciReturns("noderunner-9BD4", nil)))
+	assert.Equal(t, "from-config", resolvePrivateSSID("from-config", uciReturns("", nil)))
+	assert.Equal(t, "from-config", resolvePrivateSSID("from-config", uciReturns("", errors.New("uci missing"))))
+	assert.Equal(t, "from-config", resolvePrivateSSID("from-config", nil))
+}

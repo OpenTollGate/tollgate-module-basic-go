@@ -80,6 +80,21 @@ func isManagementSSID(ssid, privateSSID string) bool {
 	return strings.HasPrefix(ssid, "Private-")
 }
 
+// resolvePrivateSSID returns the management SSID to guard against.
+//
+// config's private_ssid is empty by default and means "keep what the router
+// has", so the authoritative name is the one the private radio broadcasts —
+// read here through a seam because the real source is uci. A hardware run
+// published the management SSID when this consulted config alone.
+func resolvePrivateSSID(cfgPrivate string, uciGet func(string) (string, error)) string {
+	if uciGet != nil {
+		if ssid, err := uciGet("wireless.private_radio0.ssid"); err == nil && strings.TrimSpace(ssid) != "" {
+			return ssid
+		}
+	}
+	return cfgPrivate
+}
+
 func toNostrTags(tags [][]string) nostr.Tags {
 	out := make(nostr.Tags, 0, len(tags))
 	for _, t := range tags {
