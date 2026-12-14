@@ -156,6 +156,43 @@ This policy is only about **joining**. It does not rotate a MAC address, a
 node key or an identity, and it does not retry a portal to obtain another free
 session.
 
+### Venue consent records and the tunnel precondition
+
+A manifest entry may name the venue's own answer and the transport that carries
+its traffic:
+
+```json
+{
+  "match": "Cafe-Guest",
+  "consent": "pre-accepted",
+  "consent_url": "https://cafe.example/.well-known/wifistr-claim.json",
+  "tunnel": "wg-cafe",
+  "publish": "deny"
+}
+```
+
+When `consent_url` is set, joining that network additionally requires **all** of:
+
+1. the named WireGuard interface exists and a peer has handshaked within three
+   minutes (`tunnel`; empty means the venue cannot be used at all);
+2. the record at `consent_url` is fetched over TLS, without following redirects,
+   and names this SSID;
+3. the record has not expired;
+4. the record does not deny resale — an absent `resale` is permission, recorded
+   as presumed.
+
+Failure to fetch the record is a refusal, never a fall back to operator-only
+consent: an unreachable record is not an absent objection.
+
+`auto_approve_consented` removes the per-venue click for `per-session` entries,
+but only when the record above validates. It cannot admit a network the manifest
+does not name, and it cannot rescue an expired or denying record.
+
+The tunnel precondition is the operational form of a simple position: the
+network is never trusted. Consent answers whether you may use someone's line;
+the tunnel answers whether that line can see the traffic. Neither substitutes
+for the other. A venue with no tunnel is refused even with perfect consent.
+
 ## Venue portal login window
 
 An associated venue Wi-Fi uplink that returns an unexpected HTTP probe response
