@@ -153,3 +153,19 @@ func TestParseConsentRecordPublishPolicy(t *testing.T) {
 		t.Fatal("an unknown publish policy must be refused")
 	}
 }
+
+func TestRetractionTags(t *testing.T) {
+	tags := RetractionTags([]string{"abc", "", "abc", " def "})
+	if len(tags) != 3 {
+		t.Fatalf("tags = %v, want two e tags plus k", tags)
+	}
+	if tags[0][0] != "e" || tags[0][1] != "abc" {
+		t.Errorf("first tag = %v", tags[0])
+	}
+	if tags[1][0] != "e" || tags[1][1] != "def" {
+		t.Errorf("second tag = %v", tags[1])
+	}
+	if tags[2][0] != "k" || tags[2][1] != "38787" {
+		t.Errorf("kind tag = %v", tags[2])
+	}
+}

@@ -216,3 +216,34 @@ func TestResolveGuestSSID(t *testing.T) {
 	assert.Equal(t, "", resolveGuestSSID(lookup(map[string]string{})))
 	assert.Equal(t, "", resolveGuestSSID(nil))
 }
+
+func TestBuildRetractionEvent(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0).UTC()
+	ev, err := buildRetractionEvent(testSK, []string{"id-a", "id-b"}, now)
+	require.NoError(t, err)
+	assert.Equal(t, 5, ev.Kind)
+	okSig, err := ev.CheckSignature()
+	require.NoError(t, err)
+	assert.True(t, okSig)
+
+	got := map[string][]string{}
+	for _, tag := range ev.Tags {
+		got[tag[0]] = append(got[tag[0]], tag[1])
+	}
+	assert.ElementsMatch(t, []string{"id-a", "id-b"}, got["e"])
+	assert.Equal(t, []string{"38787"}, got["k"])
+
+	if _, err := buildRetractionEvent(testSK, nil, now); err == nil {
+		t.Fatal("an empty id list must be refused")
+	}
+	if _, err := buildRetractionEvent("", []string{"id-a"}, now); err == nil {
+		t.Fatal("an empty signing key must be refused")
+	}
+}
+
+func TestHandleUpstreamRetractRequiresIds(t *testing.T) {
+	s := newConfigCLIServer(t)
+	resp := s.handleUpstreamRetract(nil)
+	assert.False(t, resp.Success)
+	assert.Contains(t, resp.Error, "event id")
+}

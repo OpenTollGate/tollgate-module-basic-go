@@ -119,3 +119,26 @@ func boolTag(v bool) string {
 	}
 	return "false"
 }
+
+// RetractionTags renders a NIP-09 deletion for the named events.
+//
+// Retraction is best-effort by design: a relay may ignore a deletion, and it
+// may already have served the event to someone. Publishing is therefore still
+// irreversible in practice, and the docs say so. This exists so an operator who
+// published by mistake has the only remedy the protocol offers.
+func RetractionTags(eventIDs []string) [][]string {
+	tags := make([][]string, 0, len(eventIDs)+1)
+	seen := make(map[string]bool, len(eventIDs))
+	for _, id := range eventIDs {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		tags = append(tags, []string{"e", id})
+	}
+	// NIP-09 lets a deletion name the kind being retracted; relays use it to
+	// decide whether the author is allowed to delete that kind.
+	tags = append(tags, []string{"k", "38787"})
+	return tags
+}

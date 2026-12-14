@@ -139,6 +139,54 @@ func resolveGuestSSID(uciGet func(string) (string, error)) string {
 	return ""
 }
 
+// buildRetractionEvent signs a NIP-09 deletion for the given published events.
+func buildRetractionEvent(sk string, eventIDs []string, now time.Time) (*nostr.Event, error) {
+	if strings.TrimSpace(sk) == "" {
+		return nil, fmt.Errorf("retract: no signing key")
+	}
+	tags := openwifi_source.RetractionTags(eventIDs)
+	if len(tags) <= 1 {
+		return nil, fmt.Errorf("retract: no event ids")
+	}
+	ev := &nostr.Event{
+		Kind:      5,
+		CreatedAt: nostr.Timestamp(now.Unix()),
+		Tags:      toNostrTags(tags),
+		Content:   "retracted: published in error",
+	}
+	if err := ev.Sign(sk); err != nil {
+		return nil, fmt.Errorf("retract: sign: %w", err)
+	}
+	return ev, nil
+}
+
+// retractEntry signs and sends one deletion, retrying like publish does.
+func retractEntry(ctx context.Context, sk string, relays []string, eventIDs []string, now time.Time) (*nostr.Event, error) {
+	if len(relays) == 0 {
+		return nil, fmt.Errorf("retract: no relays configured")
+	}
+	ev, err := buildRetractionEvent(sk, eventIDs, now)
+	if err != nil {
+		return nil, err
+	}
+	var lastErr error
+	for attempt := 1; attempt <= publishAttempts; attempt++ {
+		if err := nostrPublish(ctx, relays, ev); err == nil {
+			return ev, nil
+		} else {
+			lastErr = err
+		}
+		if attempt < publishAttempts {
+			select {
+			case <-ctx.Done():
+				return ev, ctx.Err()
+			case <-time.After(publishRetryDelay(attempt)):
+			}
+		}
+	}
+	return ev, fmt.Errorf("retract: no relay accepted the deletion after %d attempts: %w", publishAttempts, lastErr)
+}
+
 func toNostrTags(tags [][]string) nostr.Tags {
 	out := make(nostr.Tags, 0, len(tags))
 	for _, t := range tags {

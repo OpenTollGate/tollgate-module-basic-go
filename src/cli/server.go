@@ -861,6 +861,8 @@ func (s *CLIServer) handleUpstreamCommand(args []string, flags map[string]string
 		return s.handleUpstreamPublish(args[1:])
 	case "explain":
 		return s.handleUpstreamExplain(args[1:])
+	case "retract":
+		return s.handleUpstreamRetract(args[1:])
 	case "connect":
 		return s.handleUpstreamConnect(args[1:])
 	case "list-upstream":
@@ -882,6 +884,48 @@ func (s *CLIServer) handleUpstreamCommand(args []string, flags map[string]string
 			Error:     fmt.Sprintf("Unknown upstream subcommand: %s (supported: scan, connect, list-upstream, remove-upstream, known)", subcommand),
 			Timestamp: time.Now(),
 		}
+	}
+}
+
+// handleUpstreamRetract asks relays to delete previously published entries.
+//
+// This is the only remedy the protocol offers and it is best-effort: a relay
+// may ignore a deletion, and may already have served the event. The response
+// says so rather than implying the publication is gone.
+func (s *CLIServer) handleUpstreamRetract(args []string) CLIResponse {
+	ids := make([]string, 0, len(args))
+	for _, a := range args {
+		if id := strings.TrimSpace(a); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return CLIResponse{Success: false, Error: "retract requires at least one event id", Timestamp: time.Now()}
+	}
+	cfg := s.configManager.GetConfig()
+	if cfg == nil {
+		return CLIResponse{Success: false, Error: "no configuration", Timestamp: time.Now()}
+	}
+	relays := cfg.UpstreamWifi.DiscoveryRelays
+	if len(relays) == 0 {
+		return CLIResponse{Success: false, Error: "retraction is disabled: upstream_wifi.discovery_relays is empty", Timestamp: time.Now()}
+	}
+	sk, err := s.publishKey()
+	if err != nil {
+		return CLIResponse{Success: false, Error: err.Error(), Timestamp: time.Now()}
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	ev, err := retractEntry(ctx, sk, relays, ids, time.Now())
+	if err != nil {
+		return CLIResponse{Success: false, Error: err.Error(), Timestamp: time.Now()}
+	}
+	return CLIResponse{
+		Success:   true,
+		Message:   fmt.Sprintf("Asked %d relay(s) to delete %d entry/entries; relays may ignore it", len(relays), len(ids)),
+		Data:      map[string]string{"event_id": ev.ID, "pubkey": ev.PubKey},
+		Timestamp: time.Now(),
 	}
 }
 

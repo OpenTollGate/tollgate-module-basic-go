@@ -188,6 +188,18 @@ consent: an unreachable record is not an absent objection.
 but only when the record above validates. It cannot admit a network the manifest
 does not name, and it cannot rescue an expired or denying record.
 
+### Publication is replicated, so retraction is best-effort
+
+`tollgate upstream publish` sends a signed entry to every configured relay.
+`tollgate upstream retract <event-id>` publishes a NIP-09 deletion for it. A
+relay may ignore that deletion, and may already have served the event to
+someone else; there is no way to prove an entry is gone. Treat publication as
+irreversible and publish only networks you own.
+
+The event itself has no credential field: publishing an open guest network is
+all this path can do, and a password-protected network is refused rather than
+published without its key.
+
 The tunnel precondition is the operational form of a simple position: the
 network is never trusted. Consent answers whether you may use someone's line;
 the tunnel answers whether that line can see the traffic. Neither substitutes

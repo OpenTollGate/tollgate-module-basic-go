@@ -429,6 +429,17 @@ var upstreamPublishCmd = &cobra.Command{
 	},
 }
 
+var upstreamRetractCmd = &cobra.Command{
+	Use:   "retract <event-id> [event-id...]",
+	Short: "Ask relays to delete published entries",
+	Long: "Publish a NIP-09 deletion for entries you published. Best-effort: a " +
+		"relay may ignore it and may already have served the event.",
+	Args: cobra.MinimumNArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return sendCommandAndDisplay("upstream", append([]string{"retract"}, args...), nil)
+	},
+}
+
 var upstreamExplainCmd = &cobra.Command{
 	Use:   "explain <SSID>",
 	Short: "Show whether a venue would be admitted, and why",
@@ -664,7 +675,7 @@ func init() {
 	walletCmd.AddCommand(drainCmd, balanceCmd, infoCmd, fundCmd, issueCmd)
 	privateCmd.AddCommand(privateStatusCmd, privateEnableCmd, privateDisableCmd, privateRenameCmd, privateSetPasswordCmd, privateSetEncryptionCmd, privateSetAddressCmd)
 	networkCmd.AddCommand(privateCmd)
-	upstreamCmd.AddCommand(upstreamScanCmd, upstreamDiscoverCmd, upstreamPublishCmd, upstreamExplainCmd, upstreamConnectCmd, upstreamListCmd, upstreamRemoveCmd, upstreamKnownCmd, upstreamStatusCmd, upstreamDisconnectCmd)
+	upstreamCmd.AddCommand(upstreamScanCmd, upstreamDiscoverCmd, upstreamPublishCmd, upstreamRetractCmd, upstreamExplainCmd, upstreamConnectCmd, upstreamListCmd, upstreamRemoveCmd, upstreamKnownCmd, upstreamStatusCmd, upstreamDisconnectCmd)
 	configCmd.AddCommand(configGetCmd, configSetCmd, configApplyCmd, configSchemaCmd, configSaveCmd, configSaveIdentitiesCmd)
 	rootCmd.AddCommand(walletCmd, networkCmd, upstreamCmd, statusCmd, versionCmd, startCmd, stopCmd, restartCmd, logsCmd, configCmd, healthCmd)
 	rootCmd.AddCommand(genManCmd)
