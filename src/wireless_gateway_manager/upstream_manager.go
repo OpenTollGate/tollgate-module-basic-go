@@ -51,6 +51,12 @@ type UpstreamManager struct {
 	postSwitchVerifyFn  func(ssid, bssid string, generation uint64)
 	connectivityCheckFn func() bool
 	connectivityProbeFn func() ConnectivityResult
+	// consentFetcher and transportSource supply the two things the venue
+	// decision cannot compute itself: the network's own published consent, and
+	// the state of the tunnel its traffic would use. Both nil means a venue
+	// entry with a consent URL is refused rather than assumed.
+	consentFetcher  ConsentFetcher
+	transportSource TransportSource
 	// Command/proof seams keep manager control-flow tests off the host network.
 	runCommandFn       func(string, ...string) ([]byte, error)
 	tollGateProbeFn    func(string) bool

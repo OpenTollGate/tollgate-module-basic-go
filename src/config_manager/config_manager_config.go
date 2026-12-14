@@ -119,6 +119,28 @@ type UpstreamWifiConfig struct {
 	// AllowAnyOpen permits open networks with no manifest entry. Off by
 	// default: an unseen open AP cannot carry informed consent.
 	AllowAnyOpen bool `json:"allow_any_open"`
+	// AutoApproveConsented lets a venue be used without an individual
+	// per-venue approval, but ONLY when its consent record validates. It
+	// never substitutes for the record: a network with no consent_url, or
+	// with one that does not verify, stays refused however this is set.
+	// Bounded by ApproveRadiusKM and MaxBondedVenues.
+	AutoApproveConsented bool `json:"auto_approve_consented"`
+	// MaxBondedVenues caps how many venue upstreams may be bonded at once.
+	// Zero means the default (1); bonding several metered lines at the same
+	// time is the resource harm the consent record exists to prevent.
+	MaxBondedVenues int `json:"max_bonded_venues,omitempty"`
+	// ApproveRadiusKM bounds automatic approval by distance from the
+	// operator-declared location. Zero means no venue is auto-approved by
+	// location, only by an explicit manifest entry.
+	ApproveRadiusKM float64 `json:"approve_radius_km,omitempty"`
+	// LocationGeohash is the operator-supplied location discovery searches
+	// from. The router has no location source of its own and must not guess
+	// one; empty disables discovery entirely.
+	LocationGeohash string `json:"location_geohash,omitempty"`
+	// DiscoveryRelays are the relays a map subscription is made against.
+	// Empty disables discovery: a router does not talk to relays nobody
+	// configured.
+	DiscoveryRelays []string `json:"discovery_relays,omitempty"`
 }
 
 // ConsentEntryConfig is one operator-approved upstream network.
@@ -132,6 +154,19 @@ type ConsentEntryConfig struct {
 	TOSURL  string `json:"tos_url,omitempty"`
 	Consent string `json:"consent"`
 	Recipe  string `json:"recipe,omitempty"`
+	// ConsentURL is the venue's own published consent record, fetched over
+	// TLS from the venue's origin. When set, automatic joining additionally
+	// requires that record to validate: an SSID is not permission.
+	ConsentURL string `json:"consent_url,omitempty"`
+	// Publish records whether this network's credentials may be published to
+	// a map. Empty means deny: publishing someone else's key is a separate
+	// act from being allowed to relay it.
+	Publish string `json:"publish,omitempty"`
+	// Tunnel names the WireGuard interface that carries this venue's traffic
+	// to the operator's exit. Empty means the venue cannot be used: the rule
+	// refuses any upstream without a verified tunnel, and it will not guess
+	// which interface that would be.
+	Tunnel string `json:"tunnel,omitempty"`
 }
 
 // MPTCPBondingConfig describes an optional MPTCP multi-WAN bond.
@@ -534,6 +569,9 @@ func NewDefaultConfig() *Config {
 			VendorIEDiscovery:      true,
 			ConsentManifest:        []ConsentEntryConfig{},
 			AllowAnyOpen:           false,
+			AutoApproveConsented:   false,
+			MaxBondedVenues:        1,
+			DiscoveryRelays:        []string{},
 		},
 		// Empty means "keep what the router already has" — see the field
 		// comments on Config. These two are the literals the schema declares,

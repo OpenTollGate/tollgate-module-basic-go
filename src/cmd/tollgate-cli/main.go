@@ -401,6 +401,57 @@ var upstreamScanCmd = &cobra.Command{
 	},
 }
 
+var upstreamDiscoverCmd = &cobra.Command{
+	Use:   "discover",
+	Short: "List map entries matching your declared venues",
+	Long: "Query the configured map relays for networks near your declared " +
+		"location and show only those the consent manifest already names. " +
+		"Suggestions only: nothing is joined and no credential is used.",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return sendCommandAndDisplay("upstream", []string{"discover"}, nil)
+	},
+}
+
+var upstreamPublishCmd = &cobra.Command{
+	Use:   "publish <SSID>",
+	Short: "Announce your own open network on the map",
+	Long: "Publish the named open network as a kind-38787 entry at the configured " +
+		"location. With no SSID the router's own guest network is used. The " +
+		"management network is refused, the entry carries no credential, and an " +
+		"upstream venue's key is never published from here.",
+	Args: cobra.MaximumNArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		sub := []string{"publish"}
+		if len(args) > 0 {
+			sub = append(sub, args[0])
+		}
+		return sendCommandAndDisplay("upstream", sub, nil)
+	},
+}
+
+var upstreamRetractCmd = &cobra.Command{
+	Use:   "retract <event-id> [event-id...]",
+	Short: "Ask relays to delete published entries",
+	Long: "Publish a NIP-09 deletion for entries you published. Best-effort: a " +
+		"relay may ignore it and may already have served the event.",
+	Args: cobra.MinimumNArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return sendCommandAndDisplay("upstream", append([]string{"retract"}, args...), nil)
+	},
+}
+
+var upstreamExplainCmd = &cobra.Command{
+	Use:   "explain <SSID>",
+	Short: "Show whether a venue would be admitted, and why",
+	Long: "Run the venue admission rule for the named SSID without joining " +
+		"anything. Reports the verdict and the reason, including a missing or " +
+		"unreachable consent record and an unverified tunnel.",
+	Args: cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return sendCommandAndDisplay("upstream", []string{"explain", args[0]}, nil)
+	},
+}
+
 var upstreamConnectCmd = &cobra.Command{
 	Use:   "connect <SSID> [passphrase]",
 	Short: "Connect to an upstream WiFi network",
@@ -624,7 +675,7 @@ func init() {
 	walletCmd.AddCommand(drainCmd, balanceCmd, infoCmd, fundCmd, issueCmd)
 	privateCmd.AddCommand(privateStatusCmd, privateEnableCmd, privateDisableCmd, privateRenameCmd, privateSetPasswordCmd, privateSetEncryptionCmd, privateSetAddressCmd)
 	networkCmd.AddCommand(privateCmd)
-	upstreamCmd.AddCommand(upstreamScanCmd, upstreamConnectCmd, upstreamListCmd, upstreamRemoveCmd, upstreamKnownCmd, upstreamStatusCmd, upstreamDisconnectCmd)
+	upstreamCmd.AddCommand(upstreamScanCmd, upstreamDiscoverCmd, upstreamPublishCmd, upstreamRetractCmd, upstreamExplainCmd, upstreamConnectCmd, upstreamListCmd, upstreamRemoveCmd, upstreamKnownCmd, upstreamStatusCmd, upstreamDisconnectCmd)
 	configCmd.AddCommand(configGetCmd, configSetCmd, configApplyCmd, configSchemaCmd, configSaveCmd, configSaveIdentitiesCmd)
 	rootCmd.AddCommand(walletCmd, networkCmd, upstreamCmd, statusCmd, versionCmd, startCmd, stopCmd, restartCmd, logsCmd, configCmd, healthCmd)
 	rootCmd.AddCommand(genManCmd)

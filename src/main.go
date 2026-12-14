@@ -843,10 +843,13 @@ func initUpstreamManager() {
 		consent := make([]wireless_gateway_manager.ConsentEntry, 0, len(cfg.UpstreamWifi.ConsentManifest))
 		for _, entry := range cfg.UpstreamWifi.ConsentManifest {
 			consent = append(consent, wireless_gateway_manager.ConsentEntry{
-				Match:   entry.Match,
-				TOSURL:  entry.TOSURL,
-				Consent: entry.Consent,
-				Recipe:  entry.Recipe,
+				Match:      entry.Match,
+				TOSURL:     entry.TOSURL,
+				Consent:    entry.Consent,
+				Recipe:     entry.Recipe,
+				ConsentURL: entry.ConsentURL,
+				Publish:    entry.Publish,
+				Tunnel:     entry.Tunnel,
 			})
 		}
 		upstreamConfig = wireless_gateway_manager.UpstreamManagerConfig{
@@ -863,12 +866,23 @@ func initUpstreamManager() {
 			PostSwitchWait:         time.Duration(cfg.UpstreamWifi.PostSwitchWaitSeconds) * time.Second,
 			ConsentManifest:        consent,
 			AllowAnyOpen:           cfg.UpstreamWifi.AllowAnyOpen,
+			AutoApproveConsented:   cfg.UpstreamWifi.AutoApproveConsented,
+			MaxBondedVenues:        cfg.UpstreamWifi.MaxBondedVenues,
+			ApproveRadiusKM:        cfg.UpstreamWifi.ApproveRadiusKM,
 		}
 	}
 
 	resellerChecker := &resellerModeAdapter{cm: configManager}
 
 	upstreamManager = wireless_gateway_manager.NewUpstreamManager(sharedConnector, sharedScanner, resellerChecker, upstreamConfig)
+	// Venue consent: fetch the venue's own record over TLS and check the tunnel
+	// its manifest entry names. Both are inert until an entry carries a
+	// consent_url and a tunnel, so a manifest without venue records behaves
+	// exactly as before.
+	upstreamManager.SetVenueConsent(
+		&wireless_gateway_manager.HTTPConsentFetcher{},
+		&wireless_gateway_manager.WGTransport{},
+	)
 
 	go func() {
 		upstreamManager.Start(context.Background())

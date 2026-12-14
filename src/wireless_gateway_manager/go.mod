@@ -3,6 +3,7 @@ module tollgate-module-basic-go
 go 1.26.0
 
 require (
+	github.com/OpenTollGate/tollgate-module-basic-go/src/openwifi_source v0.0.0
 	github.com/sirupsen/logrus v1.9.3
 	github.com/stretchr/testify v1.12.1
 )
@@ -14,3 +15,5 @@ require (
 )
 
 replace github.com/OpenTollGate/tollgate-module-basic-go/src/config_manager => ../config_manager
+
+replace github.com/OpenTollGate/tollgate-module-basic-go/src/openwifi_source => ../openwifi_source

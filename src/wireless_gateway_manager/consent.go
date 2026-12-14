@@ -16,8 +16,6 @@ package wireless_gateway_manager
 
 import (
 	"strings"
-
-	"github.com/sirupsen/logrus"
 )
 
 const (
@@ -42,6 +40,17 @@ type ConsentEntry struct {
 	// Recipe names the portal recipe to use, if any. It is advisory until the
 	// recipe engine lands.
 	Recipe string
+	// ConsentURL is the venue's published consent record, fetched over TLS
+	// from its own origin. Empty means the operator-side manifest alone
+	// decides, which is #1264's behaviour.
+	ConsentURL string
+	// Publish records whether this network's credentials may be published to a
+	// map. Empty means deny.
+	Publish string
+	// Tunnel names the WireGuard interface carrying this venue's traffic.
+	// Empty means the venue cannot be used: no upstream is admitted without a
+	// verified tunnel.
+	Tunnel string
 }
 
 // consentEntryFor returns the first manifest entry matching ssid. Exact
@@ -108,17 +117,4 @@ func consentAllowsNetwork(ssid, encryption string, manifest []ConsentEntry, allo
 	default:
 		return false, "unknown-consent-value"
 	}
-}
-
-// consentAllows logs why a candidate was skipped and returns the decision.
-func (um *UpstreamManager) consentAllows(net NetworkInfo) bool {
-	ok, reason := consentAllowsNetwork(net.SSID, net.Encryption, um.config.ConsentManifest, um.config.AllowAnyOpen)
-	if !ok {
-		logger.WithFields(logrus.Fields{
-			"ssid":   net.SSID,
-			"bssid":  net.BSSID,
-			"reason": reason,
-		}).Debug("Skipping upstream: not in the consent manifest")
-	}
-	return ok
 }

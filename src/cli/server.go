@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/config_manager"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/merchant"
+	"github.com/OpenTollGate/tollgate-module-basic-go/src/openwifi_source"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/wireless_gateway_manager"
 	"github.com/sirupsen/logrus"
 )
@@ -853,6 +855,14 @@ func (s *CLIServer) handleUpstreamCommand(args []string, flags map[string]string
 	switch subcommand {
 	case "scan":
 		return s.handleUpstreamScan()
+	case "discover":
+		return s.handleUpstreamDiscover()
+	case "publish":
+		return s.handleUpstreamPublish(args[1:])
+	case "explain":
+		return s.handleUpstreamExplain(args[1:])
+	case "retract":
+		return s.handleUpstreamRetract(args[1:])
 	case "connect":
 		return s.handleUpstreamConnect(args[1:])
 	case "list-upstream":
@@ -874,6 +884,192 @@ func (s *CLIServer) handleUpstreamCommand(args []string, flags map[string]string
 			Error:     fmt.Sprintf("Unknown upstream subcommand: %s (supported: scan, connect, list-upstream, remove-upstream, known)", subcommand),
 			Timestamp: time.Now(),
 		}
+	}
+}
+
+// handleUpstreamRetract asks relays to delete previously published entries.
+//
+// This is the only remedy the protocol offers and it is best-effort: a relay
+// may ignore a deletion, and may already have served the event. The response
+// says so rather than implying the publication is gone.
+func (s *CLIServer) handleUpstreamRetract(args []string) CLIResponse {
+	ids := make([]string, 0, len(args))
+	for _, a := range args {
+		if id := strings.TrimSpace(a); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return CLIResponse{Success: false, Error: "retract requires at least one event id", Timestamp: time.Now()}
+	}
+	cfg := s.configManager.GetConfig()
+	if cfg == nil {
+		return CLIResponse{Success: false, Error: "no configuration", Timestamp: time.Now()}
+	}
+	relays := cfg.UpstreamWifi.DiscoveryRelays
+	if len(relays) == 0 {
+		return CLIResponse{Success: false, Error: "retraction is disabled: upstream_wifi.discovery_relays is empty", Timestamp: time.Now()}
+	}
+	sk, err := s.publishKey()
+	if err != nil {
+		return CLIResponse{Success: false, Error: err.Error(), Timestamp: time.Now()}
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	ev, err := retractEntry(ctx, sk, relays, ids, time.Now())
+	if err != nil {
+		return CLIResponse{Success: false, Error: err.Error(), Timestamp: time.Now()}
+	}
+	return CLIResponse{
+		Success:   true,
+		Message:   fmt.Sprintf("Asked %d relay(s) to delete %d entry/entries; relays may ignore it", len(relays), len(ids)),
+		Data:      map[string]string{"event_id": ev.ID, "pubkey": ev.PubKey},
+		Timestamp: time.Now(),
+	}
+}
+
+// handleUpstreamExplain answers "would this venue be admitted, and why" with
+// the same rule the candidate filter uses. Read-only: it joins nothing, writes
+// nothing, and fetches only the consent record the manifest names.
+func (s *CLIServer) handleUpstreamExplain(args []string) CLIResponse {
+	ssid := ""
+	if len(args) > 0 {
+		ssid = strings.TrimSpace(args[0])
+	}
+	if ssid == "" {
+		return CLIResponse{Success: false, Error: "explain requires an SSID argument", Timestamp: time.Now()}
+	}
+	if s.upstreamManager == nil {
+		return CLIResponse{Success: false, Error: "upstream manager not available", Timestamp: time.Now()}
+	}
+	admitted, reason := s.upstreamManager.ExplainVenue(ssid, "none")
+	return CLIResponse{
+		Success: true,
+		Message: ssid,
+		Data: map[string]interface{}{
+			"ssid":     ssid,
+			"admitted": admitted,
+			"reason":   reason,
+		},
+		Timestamp: time.Now(),
+	}
+}
+
+// handleUpstreamPublish announces the operator's own network on the map.
+//
+// Only an open network can be published here, and only one the operator names:
+// the guard refuses the management SSID, and the entry builder has no field
+// for a password. Publishing an upstream venue's credential is a different
+// path that requires the venue's explicit consent.
+func (s *CLIServer) handleUpstreamPublish(args []string) CLIResponse {
+	ssid := ""
+	if len(args) > 0 {
+		ssid = strings.TrimSpace(args[0])
+	}
+	if ssid == "" {
+		// No argument means "my guest network", which is the only network this
+		// path may publish without an operator naming something else.
+		ssid = resolveGuestSSID(getUCIValue)
+	}
+	if ssid == "" {
+		return CLIResponse{Success: false, Error: "publish requires an SSID argument", Timestamp: time.Now()}
+	}
+	cfg := s.configManager.GetConfig()
+	if cfg == nil {
+		return CLIResponse{Success: false, Error: "no configuration", Timestamp: time.Now()}
+	}
+	// The management SSID is a device fact, not a config field: config's
+	// private_ssid is empty by default and means "keep what the router has",
+	// so the authoritative name is the one the private radio broadcasts. A
+	// hardware run published the management SSID before this was fixed.
+	privateSSID := resolvePrivateSSID(cfg.PrivateSSID, getUCIValue)
+	if isManagementSSID(ssid, privateSSID) {
+		return CLIResponse{Success: false, Error: "refusing to publish the management network", Timestamp: time.Now()}
+	}
+	geohash := strings.TrimSpace(cfg.UpstreamWifi.LocationGeohash)
+	if geohash == "" {
+		return CLIResponse{Success: false, Error: "publishing is disabled: upstream_wifi.location_geohash is empty", Timestamp: time.Now()}
+	}
+	relays := cfg.UpstreamWifi.DiscoveryRelays
+	if len(relays) == 0 {
+		return CLIResponse{Success: false, Error: "publishing is disabled: upstream_wifi.discovery_relays is empty", Timestamp: time.Now()}
+	}
+	sk, err := s.publishKey()
+	if err != nil {
+		return CLIResponse{Success: false, Error: err.Error(), Timestamp: time.Now()}
+	}
+
+	entry := openwifi_source.PublishEntry{
+		SSID:     ssid,
+		Geohash:  geohash,
+		Security: "None",
+		Captive:  true,
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	ev, err := publishEntry(ctx, sk, relays, entry, time.Now())
+	if err != nil {
+		return CLIResponse{Success: false, Error: err.Error(), Timestamp: time.Now()}
+	}
+	return CLIResponse{
+		Success: true,
+		Message: fmt.Sprintf("Published '%s' as an open network", ssid),
+		Data: map[string]string{
+			"event_id": ev.ID,
+			"pubkey":   ev.PubKey,
+		},
+		Timestamp: time.Now(),
+	}
+}
+
+// publishKey returns the key that signs the operator's own announcements. The
+// owner identity is preferred; any owned identity with a key is a fallback.
+func (s *CLIServer) publishKey() (string, error) {
+	ids := s.configManager.GetIdentities()
+	if ids != nil {
+		for _, id := range ids.OwnedIdentities {
+			if id.Name == "owner" && strings.TrimSpace(id.PrivateKey) != "" {
+				return id.PrivateKey, nil
+			}
+		}
+		for _, id := range ids.OwnedIdentities {
+			if strings.TrimSpace(id.PrivateKey) != "" {
+				return id.PrivateKey, nil
+			}
+		}
+	}
+	return "", fmt.Errorf("publish: no owned identity with a private key")
+}
+
+// handleUpstreamDiscover runs one map subscription and returns suggestions for
+// networks the operator already declared. It writes nothing and adopts
+// nothing: an entry the manifest does not name is not even returned.
+func (s *CLIServer) handleUpstreamDiscover() CLIResponse {
+	cfg := s.configManager.GetConfig()
+	if cfg == nil {
+		return CLIResponse{Success: false, Error: "no configuration", Timestamp: time.Now()}
+	}
+
+	view := &configView{
+		Location: cfg.UpstreamWifi.LocationGeohash,
+		Relays:   cfg.UpstreamWifi.DiscoveryRelays,
+	}
+	for _, entry := range cfg.UpstreamWifi.ConsentManifest {
+		view.Manifest = append(view.Manifest, entry.Match)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	suggestions, err := discoverVenues(ctx, view, time.Now())
+	if err != nil {
+		return CLIResponse{Success: false, Error: err.Error(), Timestamp: time.Now()}
+	}
+	return CLIResponse{
+		Success:   true,
+		Message:   fmt.Sprintf("%d suggestion(s)", len(suggestions)),
+		Data:      suggestions,
+		Timestamp: time.Now(),
 	}
 }
 

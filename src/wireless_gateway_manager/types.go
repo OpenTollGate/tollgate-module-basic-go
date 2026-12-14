@@ -41,6 +41,16 @@ type UpstreamManagerConfig struct {
 	// manifest entry. Off by default: an unseen open AP cannot carry informed
 	// consent.
 	AllowAnyOpen bool
+	// AutoApproveConsented lets a venue whose manifest entry is per-session be
+	// used without a human, but only when its consent record validates. It
+	// never substitutes for the record, and never admits an entry the manifest
+	// does not name.
+	AutoApproveConsented bool
+	// MaxBondedVenues and ApproveRadiusKM bound automatic venue use. They are
+	// carried here so the manager can report them; admission itself is decided
+	// per candidate.
+	MaxBondedVenues int
+	ApproveRadiusKM float64
 }
 
 type Connector struct {
