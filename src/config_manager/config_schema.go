@@ -165,7 +165,12 @@ func GetConfigSchema() []FieldSchema {
 					{Name: "TOSURL", JSONKey: "tos_url", Type: "string", Description: "Terms the operator reviewed (advisory; never fetched automatically).", Required: false, Editable: true},
 					{Name: "Consent", JSONKey: "consent", Type: "string", Description: "pre-accepted allows automatic joins; per-session requires a human for each visit.", Required: true, Editable: true, Enum: []string{"pre-accepted", "per-session"}},
 					{Name: "Recipe", JSONKey: "recipe", Type: "string", Description: "Portal recipe id to use for this network (advisory until the recipe engine lands).", Required: false, Editable: true},
+					{Name: "ConsentURL", JSONKey: "consent_url", Type: "string", Description: "The venue's published consent record, fetched over TLS from its own origin. When set, joining additionally requires that record to validate.", Required: false, Editable: true},
+					{Name: "Publish", JSONKey: "publish", Type: "string", Description: "Whether this network's credentials may be published to a map. Empty denies: publishing someone else's key is a separate act from relaying it.", Required: false, Editable: true, Enum: []string{"", "allow", "deny"}},
 				}},
+				{Name: "AutoApproveConsented", JSONKey: "auto_approve_consented", Type: "bool", Description: "Use a venue without individual approval, but only when its consent record validates. Never substitutes for the record.", Default: false, Required: false, Editable: true},
+				{Name: "MaxBondedVenues", JSONKey: "max_bonded_venues", Type: "int", Description: "How many venue upstreams may be bonded at once. Zero means the default of one.", Default: 1, Required: false, Editable: true, Min: 0, Max: 8},
+				{Name: "ApproveRadiusKM", JSONKey: "approve_radius_km", Type: "float", Description: "Bounds automatic approval by distance from the operator-declared location. Zero disables location-based approval.", Default: 0.0, Required: false, Editable: true, Min: 0.0, Max: 100.0},
 			},
 		},
 		{
