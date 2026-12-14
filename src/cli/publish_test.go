@@ -150,3 +150,69 @@ func TestResolvePrivateSSID(t *testing.T) {
 	assert.Equal(t, "from-config", resolvePrivateSSID("from-config", uciReturns("", errors.New("uci missing"))))
 	assert.Equal(t, "from-config", resolvePrivateSSID("from-config", nil))
 }
+
+func TestPublishEntryRetriesTheSameSignedEvent(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0).UTC()
+	prev := publishRetryDelay
+	publishRetryDelay = func(int) time.Duration { return 0 }
+	t.Cleanup(func() { publishRetryDelay = prev })
+
+	var ids []string
+	attempts := 0
+	withFakePublisher(t, func(_ context.Context, _ []string, ev *nostr.Event) error {
+		attempts++
+		ids = append(ids, ev.ID)
+		if attempts < 3 {
+			return errors.New("relay said 503")
+		}
+		return nil
+	})
+
+	entry := openwifi_source.PublishEntry{SSID: "Cafe", Geohash: "ezjmq", Security: "None"}
+	_, err := publishEntry(context.Background(), testSK, []string{"wss://relay.example"}, entry, now)
+	require.NoError(t, err)
+	assert.Equal(t, 3, attempts)
+	// One event, retried: the id must not change between attempts.
+	assert.Len(t, ids, 3)
+	assert.Equal(t, ids[0], ids[1])
+	assert.Equal(t, ids[1], ids[2])
+}
+
+func TestPublishEntryGivesUpAfterBoundedAttempts(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0).UTC()
+	prev := publishRetryDelay
+	publishRetryDelay = func(int) time.Duration { return 0 }
+	t.Cleanup(func() { publishRetryDelay = prev })
+
+	attempts := 0
+	withFakePublisher(t, func(context.Context, []string, *nostr.Event) error {
+		attempts++
+		return errors.New("all relays refused")
+	})
+
+	entry := openwifi_source.PublishEntry{SSID: "Cafe", Geohash: "ezjmq", Security: "None"}
+	_, err := publishEntry(context.Background(), testSK, []string{"wss://relay.example"}, entry, now)
+	require.Error(t, err)
+	assert.Equal(t, publishAttempts, attempts)
+	assert.Contains(t, err.Error(), "after 3 attempts")
+}
+
+func TestResolveGuestSSID(t *testing.T) {
+	lookup := func(values map[string]string) func(string) (string, error) {
+		return func(key string) (string, error) {
+			if v, ok := values[key]; ok {
+				return v, nil
+			}
+			return "", errors.New("not found")
+		}
+	}
+
+	assert.Equal(t, "TollGate-9BD4", resolveGuestSSID(lookup(map[string]string{
+		"wireless.default_radio0.ssid": "TollGate-9BD4",
+	})))
+	assert.Equal(t, "guest-1", resolveGuestSSID(lookup(map[string]string{
+		"wireless.guest_radio0.ssid": "guest-1",
+	})))
+	assert.Equal(t, "", resolveGuestSSID(lookup(map[string]string{})))
+	assert.Equal(t, "", resolveGuestSSID(nil))
+}

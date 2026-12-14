@@ -50,7 +50,20 @@ func buildPublishEvent(sk string, entry openwifi_source.PublishEntry, now time.T
 	return ev, nil
 }
 
-// publishEntry signs and sends one entry.
+// publishAttempts bounds how many times one publish is retried. A relay can
+// refuse transiently (503, rate limit) and a signed event is idempotent —
+// relays deduplicate by id — so retrying the same event is safe.
+const publishAttempts = 3
+
+// publishRetryDelay is a seam so tests do not sleep.
+var publishRetryDelay = func(attempt int) time.Duration {
+	return time.Duration(attempt) * 2 * time.Second
+}
+
+// publishEntry signs and sends one entry, retrying the send.
+//
+// The event is built and signed once: retrying must not mint a second event,
+// or the map would accumulate near-duplicates that differ only in timestamp.
 func publishEntry(ctx context.Context, sk string, relays []string, entry openwifi_source.PublishEntry, now time.Time) (*nostr.Event, error) {
 	if len(relays) == 0 {
 		return nil, fmt.Errorf("publish: no relays configured")
@@ -59,10 +72,23 @@ func publishEntry(ctx context.Context, sk string, relays []string, entry openwif
 	if err != nil {
 		return nil, err
 	}
-	if err := nostrPublish(ctx, relays, ev); err != nil {
-		return ev, err
+
+	var lastErr error
+	for attempt := 1; attempt <= publishAttempts; attempt++ {
+		if err := nostrPublish(ctx, relays, ev); err == nil {
+			return ev, nil
+		} else {
+			lastErr = err
+		}
+		if attempt < publishAttempts {
+			select {
+			case <-ctx.Done():
+				return ev, ctx.Err()
+			case <-time.After(publishRetryDelay(attempt)):
+			}
+		}
 	}
-	return ev, nil
+	return ev, fmt.Errorf("publish: no relay accepted the event after %d attempts: %w", publishAttempts, lastErr)
 }
 
 // isManagementSSID reports whether ssid is the router's own private network.
@@ -93,6 +119,24 @@ func resolvePrivateSSID(cfgPrivate string, uciGet func(string) (string, error)) 
 		}
 	}
 	return cfgPrivate
+}
+
+// resolveGuestSSID returns the router's own guest network, the one an operator
+// publishes. It is the first open AP the module serves, not the management one.
+func resolveGuestSSID(uciGet func(string) (string, error)) string {
+	if uciGet == nil {
+		return ""
+	}
+	for _, key := range []string{
+		"wireless.default_radio0.ssid",
+		"wireless.guest_radio0.ssid",
+		"wireless.tollgate.ssid",
+	} {
+		if ssid, err := uciGet(key); err == nil && strings.TrimSpace(ssid) != "" {
+			return ssid
+		}
+	}
+	return ""
 }
 
 func toNostrTags(tags [][]string) nostr.Tags {

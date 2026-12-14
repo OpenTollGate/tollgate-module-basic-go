@@ -924,6 +924,11 @@ func (s *CLIServer) handleUpstreamPublish(args []string) CLIResponse {
 		ssid = strings.TrimSpace(args[0])
 	}
 	if ssid == "" {
+		// No argument means "my guest network", which is the only network this
+		// path may publish without an operator naming something else.
+		ssid = resolveGuestSSID(getUCIValue)
+	}
+	if ssid == "" {
 		return CLIResponse{Success: false, Error: "publish requires an SSID argument", Timestamp: time.Now()}
 	}
 	cfg := s.configManager.GetConfig()
