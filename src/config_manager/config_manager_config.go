@@ -154,6 +154,11 @@ type ConsentEntryConfig struct {
 	// a map. Empty means deny: publishing someone else's key is a separate
 	// act from being allowed to relay it.
 	Publish string `json:"publish,omitempty"`
+	// Tunnel names the WireGuard interface that carries this venue's traffic
+	// to the operator's exit. Empty means the venue cannot be used: the rule
+	// refuses any upstream without a verified tunnel, and it will not guess
+	// which interface that would be.
+	Tunnel string `json:"tunnel,omitempty"`
 }
 
 // MPTCPBondingConfig describes an optional MPTCP multi-WAN bond.
