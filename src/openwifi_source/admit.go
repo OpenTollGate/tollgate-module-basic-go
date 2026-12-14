@@ -63,6 +63,9 @@ type ConsentRecord struct {
 	Expires      time.Time
 	Resale       ResalePolicy
 	ResaleSource ResaleSource
+	// Publish is whether this network's credentials may be published to a map.
+	// Empty denies: publishing a key is a separate act from relaying traffic.
+	Publish PublishPolicy
 }
 
 // Candidate is the network under consideration.
@@ -193,6 +196,7 @@ func ParseConsentRecord(data []byte) (ConsentRecord, error) {
 		PubKey  string `json:"pubkey"`
 		Expires *int64 `json:"expires"`
 		Resale  string `json:"resale"`
+		Publish string `json:"publish"`
 	}
 	if err := json.Unmarshal(data, &wire); err != nil {
 		return ConsentRecord{}, fmt.Errorf("consent record: %w", err)
@@ -220,6 +224,16 @@ func ParseConsentRecord(data []byte) (ConsentRecord, error) {
 	}
 	if wire.Expires != nil {
 		rec.Expires = time.Unix(*wire.Expires, 0).UTC()
+	}
+	switch strings.TrimSpace(wire.Publish) {
+	case "":
+		rec.Publish = PublishDeny
+	case string(PublishAllow):
+		rec.Publish = PublishAllow
+	case string(PublishDeny):
+		rec.Publish = PublishDeny
+	default:
+		return ConsentRecord{}, fmt.Errorf("consent record: unknown publish policy %q", wire.Publish)
 	}
 
 	return rec, nil

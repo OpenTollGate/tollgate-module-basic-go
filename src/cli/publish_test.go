@@ -1,0 +1,137 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/OpenTollGate/tollgate-module-basic-go/src/openwifi_source"
+	"github.com/nbd-wtf/go-nostr"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// A fixed key so the signature can be verified without randomness.
+const testSK = "0000000000000000000000000000000000000000000000000000000000000003"
+
+func withFakePublisher(t *testing.T, fn func(context.Context, []string, *nostr.Event) error) {
+	t.Helper()
+	prev := nostrPublish
+	nostrPublish = fn
+	t.Cleanup(func() { nostrPublish = prev })
+}
+
+func TestBuildPublishEventIsSignedAndCredentialFree(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0).UTC()
+	entry := openwifi_source.PublishEntry{
+		SSID:     "!TollGate-AB12",
+		Geohash:  "ezjmq",
+		Security: "None",
+		Captive:  true,
+	}
+
+	ev, err := buildPublishEvent(testSK, entry, now)
+	require.NoError(t, err)
+
+	assert.Equal(t, 38787, ev.Kind)
+	assert.Equal(t, int64(1_800_000_000), int64(ev.CreatedAt))
+	okSig, err := ev.CheckSignature()
+	require.NoError(t, err)
+	assert.True(t, okSig, "the event must carry a valid signature")
+	wantPub, err := nostr.GetPublicKey(testSK)
+	require.NoError(t, err)
+	assert.Equal(t, wantPub, ev.PubKey)
+
+	for _, tag := range ev.Tags {
+		require.NotEmpty(t, tag)
+		assert.NotEqual(t, "password", strings.ToLower(tag[0]), "a password must never be published here")
+	}
+
+	// The tag set is exactly what the pure builder produced.
+	got := make([][]string, 0, len(ev.Tags))
+	for _, tag := range ev.Tags {
+		got = append(got, []string(tag))
+	}
+	assert.Equal(t, entry.Tags(0), got)
+}
+
+func TestBuildPublishEventRefusesBadInput(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0).UTC()
+	valid := openwifi_source.PublishEntry{SSID: "Cafe", Geohash: "ezjmq", Security: "None"}
+
+	if _, err := buildPublishEvent("", valid, now); err == nil {
+		t.Fatal("an empty signing key must be refused")
+	}
+
+	wpa := valid
+	wpa.Security = "WPA2"
+	if _, err := buildPublishEvent(testSK, wpa, now); err == nil {
+		t.Fatal("a password-protected network must not be published without consent")
+	}
+
+	noGeo := valid
+	noGeo.Geohash = ""
+	if _, err := buildPublishEvent(testSK, noGeo, now); err == nil {
+		t.Fatal("an entry without a geohash must be refused")
+	}
+}
+
+func TestPublishEntrySendsTheSignedEvent(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0).UTC()
+	var sent *nostr.Event
+	var relays []string
+	withFakePublisher(t, func(_ context.Context, r []string, ev *nostr.Event) error {
+		relays = r
+		sent = ev
+		return nil
+	})
+
+	entry := openwifi_source.PublishEntry{SSID: "Cafe", Geohash: "ezjmq", Security: "None"}
+	ev, err := publishEntry(context.Background(), testSK, []string{"wss://relay.example"}, entry, now)
+	require.NoError(t, err)
+	require.NotNil(t, sent)
+	assert.Equal(t, ev.ID, sent.ID)
+	assert.Equal(t, []string{"wss://relay.example"}, relays)
+	okSent, err := sent.CheckSignature()
+	require.NoError(t, err)
+	assert.True(t, okSent)
+}
+
+func TestPublishEntryRequiresRelays(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0).UTC()
+	entry := openwifi_source.PublishEntry{SSID: "Cafe", Geohash: "ezjmq", Security: "None"}
+	if _, err := publishEntry(context.Background(), testSK, nil, entry, now); err == nil {
+		t.Fatal("publishing to no relays must be refused")
+	}
+}
+
+func TestPublishEntrySurfacesRelayFailure(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0).UTC()
+	withFakePublisher(t, func(context.Context, []string, *nostr.Event) error {
+		return errors.New("all relays rejected the event")
+	})
+	entry := openwifi_source.PublishEntry{SSID: "Cafe", Geohash: "ezjmq", Security: "None"}
+	_, err := publishEntry(context.Background(), testSK, []string{"wss://relay.example"}, entry, now)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "all relays rejected")
+}
+
+func TestIsManagementSSID(t *testing.T) {
+	cases := []struct {
+		ssid, private string
+		want          bool
+	}{
+		{"Private-c08r4d0r-AB12", "", true},
+		{"MyManagement", "MyManagement", true},
+		{"!TollGate-AB12", "Private-x-AB12", false},
+		{"Cafe-Guest", "", false},
+		{"", "", false},
+	}
+	for _, c := range cases {
+		if got := isManagementSSID(c.ssid, c.private); got != c.want {
+			t.Errorf("isManagementSSID(%q, %q) = %v, want %v", c.ssid, c.private, got, c.want)
+		}
+	}
+}

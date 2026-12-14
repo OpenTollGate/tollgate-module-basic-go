@@ -412,6 +412,18 @@ var upstreamDiscoverCmd = &cobra.Command{
 	},
 }
 
+var upstreamPublishCmd = &cobra.Command{
+	Use:   "publish <SSID>",
+	Short: "Announce your own open network on the map",
+	Long: "Publish the named open network as a kind-38787 entry at the configured " +
+		"location. The management network is refused, the entry carries no " +
+		"credential, and an upstream venue's key is never published from here.",
+	Args: cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return sendCommandAndDisplay("upstream", []string{"publish", args[0]}, nil)
+	},
+}
+
 var upstreamConnectCmd = &cobra.Command{
 	Use:   "connect <SSID> [passphrase]",
 	Short: "Connect to an upstream WiFi network",
@@ -635,7 +647,7 @@ func init() {
 	walletCmd.AddCommand(drainCmd, balanceCmd, infoCmd, fundCmd, issueCmd)
 	privateCmd.AddCommand(privateStatusCmd, privateEnableCmd, privateDisableCmd, privateRenameCmd, privateSetPasswordCmd, privateSetEncryptionCmd, privateSetAddressCmd)
 	networkCmd.AddCommand(privateCmd)
-	upstreamCmd.AddCommand(upstreamScanCmd, upstreamDiscoverCmd, upstreamConnectCmd, upstreamListCmd, upstreamRemoveCmd, upstreamKnownCmd, upstreamStatusCmd, upstreamDisconnectCmd)
+	upstreamCmd.AddCommand(upstreamScanCmd, upstreamDiscoverCmd, upstreamPublishCmd, upstreamConnectCmd, upstreamListCmd, upstreamRemoveCmd, upstreamKnownCmd, upstreamStatusCmd, upstreamDisconnectCmd)
 	configCmd.AddCommand(configGetCmd, configSetCmd, configApplyCmd, configSchemaCmd, configSaveCmd, configSaveIdentitiesCmd)
 	rootCmd.AddCommand(walletCmd, networkCmd, upstreamCmd, statusCmd, versionCmd, startCmd, stopCmd, restartCmd, logsCmd, configCmd, healthCmd)
 	rootCmd.AddCommand(genManCmd)

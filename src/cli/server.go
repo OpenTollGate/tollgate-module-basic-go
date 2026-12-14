@@ -18,6 +18,7 @@ import (
 
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/config_manager"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/merchant"
+	"github.com/OpenTollGate/tollgate-module-basic-go/src/openwifi_source"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/wireless_gateway_manager"
 	"github.com/sirupsen/logrus"
 )
@@ -856,6 +857,8 @@ func (s *CLIServer) handleUpstreamCommand(args []string, flags map[string]string
 		return s.handleUpstreamScan()
 	case "discover":
 		return s.handleUpstreamDiscover()
+	case "publish":
+		return s.handleUpstreamPublish(args[1:])
 	case "connect":
 		return s.handleUpstreamConnect(args[1:])
 	case "list-upstream":
@@ -878,6 +881,82 @@ func (s *CLIServer) handleUpstreamCommand(args []string, flags map[string]string
 			Timestamp: time.Now(),
 		}
 	}
+}
+
+// handleUpstreamPublish announces the operator's own network on the map.
+//
+// Only an open network can be published here, and only one the operator names:
+// the guard refuses the management SSID, and the entry builder has no field
+// for a password. Publishing an upstream venue's credential is a different
+// path that requires the venue's explicit consent.
+func (s *CLIServer) handleUpstreamPublish(args []string) CLIResponse {
+	ssid := ""
+	if len(args) > 0 {
+		ssid = strings.TrimSpace(args[0])
+	}
+	if ssid == "" {
+		return CLIResponse{Success: false, Error: "publish requires an SSID argument", Timestamp: time.Now()}
+	}
+	cfg := s.configManager.GetConfig()
+	if cfg == nil {
+		return CLIResponse{Success: false, Error: "no configuration", Timestamp: time.Now()}
+	}
+	if isManagementSSID(ssid, cfg.PrivateSSID) {
+		return CLIResponse{Success: false, Error: "refusing to publish the management network", Timestamp: time.Now()}
+	}
+	geohash := strings.TrimSpace(cfg.UpstreamWifi.LocationGeohash)
+	if geohash == "" {
+		return CLIResponse{Success: false, Error: "publishing is disabled: upstream_wifi.location_geohash is empty", Timestamp: time.Now()}
+	}
+	relays := cfg.UpstreamWifi.DiscoveryRelays
+	if len(relays) == 0 {
+		return CLIResponse{Success: false, Error: "publishing is disabled: upstream_wifi.discovery_relays is empty", Timestamp: time.Now()}
+	}
+	sk, err := s.publishKey()
+	if err != nil {
+		return CLIResponse{Success: false, Error: err.Error(), Timestamp: time.Now()}
+	}
+
+	entry := openwifi_source.PublishEntry{
+		SSID:     ssid,
+		Geohash:  geohash,
+		Security: "None",
+		Captive:  true,
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	ev, err := publishEntry(ctx, sk, relays, entry, time.Now())
+	if err != nil {
+		return CLIResponse{Success: false, Error: err.Error(), Timestamp: time.Now()}
+	}
+	return CLIResponse{
+		Success: true,
+		Message: fmt.Sprintf("Published '%s' as an open network", ssid),
+		Data: map[string]string{
+			"event_id": ev.ID,
+			"pubkey":   ev.PubKey,
+		},
+		Timestamp: time.Now(),
+	}
+}
+
+// publishKey returns the key that signs the operator's own announcements. The
+// owner identity is preferred; any owned identity with a key is a fallback.
+func (s *CLIServer) publishKey() (string, error) {
+	ids := s.configManager.GetIdentities()
+	if ids != nil {
+		for _, id := range ids.OwnedIdentities {
+			if id.Name == "owner" && strings.TrimSpace(id.PrivateKey) != "" {
+				return id.PrivateKey, nil
+			}
+		}
+		for _, id := range ids.OwnedIdentities {
+			if strings.TrimSpace(id.PrivateKey) != "" {
+				return id.PrivateKey, nil
+			}
+		}
+	}
+	return "", fmt.Errorf("publish: no owned identity with a private key")
 }
 
 // handleUpstreamDiscover runs one map subscription and returns suggestions for
