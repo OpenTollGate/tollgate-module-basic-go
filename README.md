@@ -408,6 +408,7 @@ tollgate upstream connect <SSID> [passphrase]         Join upstream; omitted pas
 tollgate upstream list                                Configured upstream STA interfaces, active and disabled
 tollgate upstream remove <SSID>                       Remove a disabled upstream STA from the config
 tollgate upstream known                               TollGate APs discovered in scan history
+tollgate upstream reputation                          This router's own history with upstreams
 
 # Configuration
 tollgate config get                                   Current config plus identities
@@ -423,6 +424,11 @@ tollgate ssl status                                   TLS identity, certificate 
 tollgate ssl apply [<cert-file> [key-file]]           Install a real certificate, or generate a self-signed one
 tollgate ssl remove                                   Revert an apply and record the opt-out
 tollgate ssl covers [<cert-file>]                     Does a certificate cover this router? (exit 0 = yes)
+
+# Router identity and FIPS
+tollgate identity status                              Merchant npub, FIPS npub and fd… address, and whether they match
+tollgate identity adopt-fips                          Keep the FIPS identity; import its key as the merchant key
+tollgate identity provision-fips                      Keep the merchant identity; write it as the FIPS node key
 
 # Shell completion
 tollgate completion bash|zsh|fish|powershell          Print a completion script for that shell

@@ -61,7 +61,7 @@ func TestCorsMiddleware_SetsCORSHeaders(t *testing.T) {
 	assert.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, "http://192.168.1.1:8080", rec.Header().Get("Access-Control-Allow-Origin"))
 	assert.Equal(t, "GET, POST, OPTIONS", rec.Header().Get("Access-Control-Allow-Methods"))
-	assert.Equal(t, "Content-Type, Authorization", rec.Header().Get("Access-Control-Allow-Headers"))
+	assert.Equal(t, "Content-Type, Authorization, X-TollGate-Token-Keys, X-TollGate-Token", rec.Header().Get("Access-Control-Allow-Headers"))
 }
 
 func TestCorsMiddleware_PassesThroughNonOptions(t *testing.T) {

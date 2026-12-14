@@ -100,6 +100,8 @@ func TestGenerateIdentity_AllFields(t *testing.T) {
 	assert.Len(t, full.PrivateKey, 64)
 	assert.Contains(t, full.Npub, "npub1")
 	assert.True(t, ipv4Re.MatchString(full.IPv4))
+	assert.NotEmpty(t, full.FIPSIPv6)
+	assert.Equal(t, byte(0xfd), net.ParseIP(full.FIPSIPv6).To16()[0], "FIPS IPv6 must be inside fd00::/8")
 	for _, iface := range StandardInterfaces {
 		m, ok := full.MACs[iface]
 		require.True(t, ok, "missing MAC for %s", iface)
@@ -167,6 +169,52 @@ func TestDeriveIPv4_Deterministic(t *testing.T) {
 	assert.Equal(t, DeriveIPv4(pubHex), DeriveIPv4(pubHex))
 }
 
+// fipsAddressVectors are cross-generated with an independent Python
+// implementation (bech32 reference code + hashlib), matching the vectors the
+// fips reference implementation and fips-exit-gate carry. The first entry is
+// the NIP-19 spec example pubkey; all three are pinned so a drift in the
+// 0xfd || SHA-256(pubkey)[0:15] derivation is caught immediately.
+var fipsAddressVectors = []struct {
+	pubkey  string
+	address string
+}{
+	{
+		pubkey:  "3bf0c63fcb93463407af97a5e5ee64fa883d107ef9e558472c4eb9aaaefa459d",
+		address: "fd10:93b2:8586:6046:e42d:c089:3228:ccff",
+	},
+	{
+		pubkey:  "fa984bd7dbb282f07e16e7ae87b26a2a7b9b90b7246a44771f0cf5ae58018f52",
+		address: "fd54:dc85:5ad5:c438:acd6:aa8:8495:13dd",
+	},
+	{
+		pubkey:  "17162c921dc4d2518f9a101db33695df1afb56ab82f5ff3e5da6eec3ca5cd917",
+		address: "fde4:f76c:6665:7548:be86:45ec:3f9b:fbb5",
+	},
+}
+
+func TestDeriveFIPSIPv6_ReferenceVectors(t *testing.T) {
+	for _, v := range fipsAddressVectors {
+		got := DeriveFIPSIPv6(v.pubkey)
+		assert.Equal(t, v.address, got, "fips address for pubkey %s", v.pubkey)
+
+		ip := net.ParseIP(got)
+		require.NotNil(t, ip, "fips address %q must parse as IPv6", got)
+		require.NotNil(t, ip.To16(), "fips address %q must be 16 bytes", got)
+		assert.Equal(t, byte(0xfd), ip.To16()[0], "fips address must be inside fd00::/8")
+	}
+}
+
+func TestDeriveFIPSIPv6_Deterministic(t *testing.T) {
+	pubHex := mustPubHex(t, freshKey(t))
+	assert.Equal(t, DeriveFIPSIPv6(pubHex), DeriveFIPSIPv6(pubHex))
+}
+
+func TestDeriveFIPSIPv6_RejectsInvalid(t *testing.T) {
+	for _, bad := range []string{"", "bad", "00", strings.Repeat("0", 63)} {
+		assert.Empty(t, DeriveFIPSIPv6(bad), "invalid pubkey %q must yield no address", bad)
+	}
+}
+
 func TestDeriveMAC_FormatAndLocallyAdministered(t *testing.T) {
 	for _, iface := range StandardInterfaces {
 		mac := DeriveMAC(goldenPubHex, iface)
@@ -214,6 +262,8 @@ func TestDerive_AllFields(t *testing.T) {
 
 	assert.Equal(t, goldenNpub, d.Npub)
 	assert.Equal(t, goldenIPv4, d.IPv4)
+	assert.NotEmpty(t, d.FIPSIPv6)
+	assert.Equal(t, byte(0xfd), net.ParseIP(d.FIPSIPv6).To16()[0], "FIPS IPv6 must be inside fd00::/8")
 	require.Len(t, d.MACs, len(StandardInterfaces), "MACs must cover all standard interfaces")
 	for _, iface := range StandardInterfaces {
 		m, ok := d.MACs[iface]

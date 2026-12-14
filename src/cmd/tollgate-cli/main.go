@@ -461,6 +461,27 @@ var upstreamKnownCmd = &cobra.Command{
 	},
 }
 
+var upstreamReputationCmd = &cobra.Command{
+	Use:   "reputation",
+	Short: "Show this router's own history with upstreams",
+	Long:  "List every upstream this router has used, with the local verdict (worked / avoid / nothing), session count, reached count, spend and unserved seconds. --relays also shows the published reports and age; those warn and never change the local state.",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		flags := map[string]string{}
+		if upstreamReputationRelays != "" {
+			flags["relays"] = upstreamReputationRelays
+		}
+		if upstreamReputationAge {
+			flags["age"] = "true"
+		}
+		return sendCommandAndDisplay("upstream", []string{"reputation"}, flags)
+	},
+}
+
+var (
+	upstreamReputationRelays string
+	upstreamReputationAge    bool
+)
+
 var logsCmd = &cobra.Command{
 	Use:   "logs",
 	Short: "Show TollGate logs",
@@ -550,6 +571,89 @@ var configSaveIdentitiesCmd = &cobra.Command{
 	},
 }
 
+var identityCmd = &cobra.Command{
+	Use:   "identity",
+	Short: "Router identity and FIPS key",
+	Long:  "Inspect the merchant identity, and deliberately adopt or provision the FIPS node key so both identities are the same key.",
+}
+
+var identityStatusCmd = &cobra.Command{
+	Use:   "status",
+	Short: "Show the merchant identity and the FIPS key match",
+	Long:  "Show the merchant npub and derived FIPS address beside the FIPS key file's npub, whether it is present, and whether both keys match.",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return sendCommandAndDisplay("identity", []string{"status"}, identityFlags())
+	},
+}
+
+var identityAdoptFIPSCmd = &cobra.Command{
+	Use:   "adopt-fips",
+	Short: "Adopt the FIPS node key as the merchant identity",
+	Long:  "Import /etc/fips/fips.key as the merchant key. The FIPS identity (and mesh address) is kept; the merchant npub changes. identities.json is backed up first, and the service must be restarted afterwards.",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return sendCommandAndDisplay("identity", []string{"adopt-fips"}, identityFlags())
+	},
+}
+
+var identityProvisionFIPSCmd = &cobra.Command{
+	Use:   "provision-fips",
+	Short: "Provision the FIPS node key from the merchant identity",
+	Long:  "Write the merchant key to /etc/fips/fips.key (nsec, 0600) and fips.pub beside it. The FIPS mesh address changes; restart fips and update peers/allowlists. An existing different key is replaced only with --force, after a backup.",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return sendCommandAndDisplay("identity", []string{"provision-fips"}, identityFlags())
+	},
+}
+
+var (
+	identityForce bool
+	identityPath  string
+)
+
+func identityFlags() map[string]string {
+	flags := map[string]string{}
+	if identityForce {
+		flags["force"] = "true"
+	}
+	if identityPath != "" {
+		flags["path"] = identityPath
+	}
+	return flags
+}
+
+var reputationCmd = &cobra.Command{
+	Use:   "reputation",
+	Short: "Seller-side reputation keys and certificates",
+	Long:  "Show the current period's token keys, or sign and publish its certificate. The buyer side is `tollgate upstream reputation`.",
+}
+
+var reputationKeysCmd = &cobra.Command{
+	Use:   "keys",
+	Short: "Show the current period's token key set",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return sendCommandAndDisplay("reputation", []string{"keys"}, nil)
+	},
+}
+
+var reputationCertificateCmd = &cobra.Command{
+	Use:   "certificate",
+	Short: "Sign (and optionally publish) the period certificate",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		flags := map[string]string{}
+		if reputationPeriod != 0 {
+			flags["period"] = fmt.Sprintf("%d", reputationPeriod)
+		}
+		if reputationRelays != "" {
+			flags["relays"] = reputationRelays
+		}
+		return sendCommandAndDisplay("reputation", []string{"certificate"}, flags)
+	},
+}
+
+var (
+	reputationPeriod uint64
+	reputationRelays string
+)
+
 var healthCmd = &cobra.Command{
 	Use:   "health",
 	Short: "Check service health",
@@ -620,13 +724,23 @@ func init() {
 
 	drainCashuCmd.Flags().BoolVarP(&drainAssumeYes, "yes", "y", false, "Assume yes; skip the interactive confirmation prompt (for automation)")
 
+	upstreamReputationCmd.Flags().StringVar(&upstreamReputationRelays, "relays", "", "Comma-separated relay URLs to read published reports from")
+	upstreamReputationCmd.Flags().BoolVar(&upstreamReputationAge, "age", false, "Also fetch block headers and show the exit's proven age (needs --relays)")
+	identityProvisionFIPSCmd.Flags().BoolVar(&identityForce, "force", false, "Replace an existing different FIPS key after backing it up")
+	identityCmd.PersistentFlags().StringVar(&identityPath, "path", "", "FIPS key path (default /etc/fips/fips.key)")
+	identityCmd.AddCommand(identityStatusCmd, identityAdoptFIPSCmd, identityProvisionFIPSCmd)
+
+	reputationCertificateCmd.Flags().Uint64Var(&reputationPeriod, "period", 0, "Period to certify (default: current)")
+	reputationCertificateCmd.Flags().StringVar(&reputationRelays, "relays", "", "Comma-separated relay URLs to publish the certificate to")
+	reputationCmd.AddCommand(reputationKeysCmd, reputationCertificateCmd)
+
 	drainCmd.AddCommand(drainCashuCmd)
 	walletCmd.AddCommand(drainCmd, balanceCmd, infoCmd, fundCmd, issueCmd)
 	privateCmd.AddCommand(privateStatusCmd, privateEnableCmd, privateDisableCmd, privateRenameCmd, privateSetPasswordCmd, privateSetEncryptionCmd, privateSetAddressCmd)
 	networkCmd.AddCommand(privateCmd)
-	upstreamCmd.AddCommand(upstreamScanCmd, upstreamConnectCmd, upstreamListCmd, upstreamRemoveCmd, upstreamKnownCmd, upstreamStatusCmd, upstreamDisconnectCmd)
+	upstreamCmd.AddCommand(upstreamScanCmd, upstreamConnectCmd, upstreamListCmd, upstreamRemoveCmd, upstreamKnownCmd, upstreamStatusCmd, upstreamDisconnectCmd, upstreamReputationCmd)
 	configCmd.AddCommand(configGetCmd, configSetCmd, configApplyCmd, configSchemaCmd, configSaveCmd, configSaveIdentitiesCmd)
-	rootCmd.AddCommand(walletCmd, networkCmd, upstreamCmd, statusCmd, versionCmd, startCmd, stopCmd, restartCmd, logsCmd, configCmd, healthCmd)
+	rootCmd.AddCommand(walletCmd, networkCmd, upstreamCmd, identityCmd, reputationCmd, statusCmd, versionCmd, startCmd, stopCmd, restartCmd, logsCmd, configCmd, healthCmd)
 	rootCmd.AddCommand(genManCmd)
 }
 

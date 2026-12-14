@@ -21,6 +21,7 @@ type PeeringSession struct {
 	Usage           uint64 `json:"usage"`
 	Remaining       uint64 `json:"remaining"`
 	Status          string `json:"status"`
+	Reputation      string `json:"reputation,omitempty"`
 	BootstrapPhase  string `json:"bootstrap_phase,omitempty"`
 	BootstrapActive bool   `json:"bootstrap_active,omitempty"`
 }

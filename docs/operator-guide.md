@@ -42,6 +42,7 @@ tollgate upstream remove <SSID>           Remove a disabled upstream STA
 tollgate upstream known                   Known TollGate peers from scan history
 tollgate upstream status                  Live peer session / SAT spend
 tollgate upstream disconnect              Stop peering; fall back to a known good non-TollGate upstream
+tollgate upstream reputation              This router's own history with upstreams (worked / avoid)
 
 tollgate config get                       Print current config + identities
 tollgate config set <key> <value>         Set one value by dot-path
@@ -54,6 +55,10 @@ tollgate ssl status                       Admin HTTPS identity and coverage
 tollgate ssl apply [<cert> [key]]         Install a real cert, or self-signed
 tollgate ssl remove                       Revert an apply (records an opt-out)
 tollgate ssl covers [<cert-file>]         Does the certificate cover this router?
+
+tollgate identity status                  Merchant npub vs FIPS key match
+tollgate identity adopt-fips              Adopt /etc/fips/fips.key as the merchant key
+tollgate identity provision-fips          Write the merchant key as /etc/fips/fips.key
 
 tollgate ui links                         Which admin UI answers which port
 ```
@@ -901,6 +906,153 @@ A `wallet drain cashu` response with `"success": false` may still
 carry a `"tokens"` array inside `data`: those tokens were produced
 irreversibly and belong to you — persist them before investigating the
 `errors` entries.
+
+## Router identity and the FIPS mesh address
+
+`GET /identity` returns the public attributes TollGate derives from the
+merchant key in `/etc/tollgate/identities.json`:
+
+```json
+{
+  "npub": "npub1…",
+  "ipv4": "100.71.205.1",
+  "fips_ipv6": "fd10:93b2:8586:6046:e42d:c089:3228:ccff",
+  "macs": {"br-lan": "02:…", "wlan0": "02:…", "wlan1": "02:…"}
+}
+```
+
+`fips_ipv6` is the FIPS mesh address for the same key, derived exactly as the
+fips daemon derives it: `0xfd` followed by the first 15 bytes of
+`SHA-256(pubkey)` (see `fipsctl address`). It is shown so an operator can see
+whether the router's merchant identity and its FIPS identity are the same key;
+it does not configure fips.
+
+Making them the same key is a deliberate migration:
+
+```sh
+tollgate identity status          # merchant npub, FIPS npub, fd… address, match?
+tollgate identity adopt-fips      # keep the mesh identity; import its key as merchant
+tollgate identity provision-fips  # keep the merchant identity; write it as the fips key
+```
+
+- `adopt-fips` keeps the mesh identity (and therefore the mesh address and every
+  peer/allowlist that names it) and changes the merchant npub. It backs up
+  `identities.json` first and requires a service restart. The 12-word TollGate
+  mnemonic no longer recovers the imported key: back up `/etc/fips/fips.key`
+  and `identities.json`.
+- `provision-fips` keeps the merchant identity and writes `/etc/fips/fips.key`
+  (`nsec`, 0600) plus `fips.pub` (0644). The mesh address changes; restart fips
+  and update peers/allowlists. An existing different key is replaced only with
+  `--force`, after a timestamped backup.
+- Both commands accept `--path` to name another key file; the default is
+  `/etc/fips/fips.key`. `TOLLGATE_FIPS_KEY_PATH` is the automation seam.
+- A boot-time check logs a warning when the two keys differ. It never blocks
+  boot: a router may not have fips installed, and a mismatch is a migration to
+  run, not a failure.
+
+Publishing a FIPS advert is **not** implied by a matching key. A TollGate does
+not speak the fips-exit tunnel/payment protocol; a `d=fips-exit` advert would
+list it as an exit that then fails to serve.
+
+## Upstream reputation (local history)
+
+TollGate keeps the router's own experience with each upstream it used. This is
+the local half of the fips-exit reputation design: states, not a score, and no
+probing.
+
+```sh
+tollgate upstream reputation
+```
+
+For each upstream it shows:
+
+- `worked` — at least one recent session reached it, and no rule says avoid;
+- `avoid` — the newest three sessions did not reach it and they were on at
+  least two days, or the packages it did not serve weigh more (in sats) than
+  those it served;
+- `nothing` — not enough recent history to say either way.
+
+The history is the router's own sessions and purchases, keyed by the upstream
+advertisement pubkey. It holds at most 50 sessions and 50 packages per
+upstream, 200 upstreams, and 90 days for the verdict (sessions are retained for
+a year). It is stored at `/etc/tollgate/reputation.db` with mode 0600 and is
+not the wallet database. Writes happen at session end and hourly, not on every
+usage poll.
+
+Published reports and certificates are a separate, warn-only layer: they may
+be shown beside this state, but they never turn into `avoid` by themselves. No
+customer identifier is stored here; the history names upstreams, not the people
+behind them.
+
+### Selling reputation receipts
+
+A TollGate can give buyers a receipt for what they paid, so they can report a
+problem with a weight that cannot be forged. Enable the seller:
+
+```sh
+# /etc/config/tollgate or the service environment
+TOLLGATE_REPUTATION_SELLER=1
+```
+
+The first start generates five 2048-bit RSA keys for the current 30-day period
+in the background; until they are ready the router sells without tokens. The
+advertisement then carries `["tokens", "<period>", "<key set id>"]` and lists
+`11` in `tips`. The keys live in `/etc/tollgate/reputation-seller.db` (0600),
+separate from the wallet and the local history.
+
+```sh
+tollgate reputation keys          # period, key set id, number of keys
+tollgate reputation certificate   # sign the period certificate
+tollgate reputation certificate --period 701 --relays wss://relay.damus.io
+```
+
+For the automatic path, name the relays and the router publishes the current
+and next period's certificates and advances their OpenTimestamps proofs by
+itself:
+
+```sh
+TOLLGATE_REPUTATION_RELAYS=wss://relay.damus.io,wss://nos.lol
+# optional test/operator override; default 3600
+TOLLGATE_REPUTATION_PUBLISH_SECONDS=3600
+```
+
+The loop runs immediately after the keys are ready and then every interval.
+`reputation certificate --relays …` remains the manual equivalent; run it from
+a timer if you prefer to control publication outside the daemon. The buyer asks for tokens on
+the purchase either with the TIP-11 headers:
+
+```http
+X-TollGate-Token-Keys: <key set id>
+X-TollGate-Token: <key id>:<blinded message, base64>
+```
+
+or, on the legacy kind-21000 payment event, with `token-keys` and `token` tags.
+The session response carries the signatures as `token` tags (and as
+`X-TollGate-Token` headers). Signing happens after the purchase settled; a
+signing failure leaves the session valid and sells without tokens.
+
+### Published reports and age
+
+```sh
+tollgate upstream reputation --relays wss://relay.damus.io,wss://nos.lol
+tollgate upstream reputation --relays wss://relay.damus.io --age
+```
+
+With `--relays`, the command also reads each upstream's reports from the last
+30 days, checks their tokens against the exit's certificates, and shows the
+count, the sat they weigh, and the problems they name. Those reports **warn**:
+they never change the local `worked` / `avoid` / `nothing` state. A token that
+does not check against the exit's published certificate makes the report weigh
+nothing (and a token of a key the relay does not have counts for nothing).
+With `--age`, it also asks mempool.space and blockstream.info for the block
+headers of the OpenTimestamps proofs, requires the two to agree, and shows how
+long the exit's key has provably been there.
+
+No client npub is ever part of a report. The relay sees the router's WAN
+address when it reads; reports are the buyer's choice, not an automatic
+background action. The reader refuses anything dated more than ten minutes
+ahead, an expired report, a token shown twice, and a report whose expiration is
+not its date's.
 
 ## Client identity, MAC addresses, and what changing one does
 

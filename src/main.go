@@ -25,6 +25,7 @@ import (
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/identity"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/merchant"
 	merchant_types "github.com/OpenTollGate/tollgate-module-basic-go/src/merchant_types"
+	"github.com/OpenTollGate/tollgate-module-basic-go/src/reputation"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/upstream_detector"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/upstream_session_manager"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/utils"
@@ -37,6 +38,14 @@ import (
 
 // Module-level logger with pre-configured module field
 var mainLogger = logrus.WithField("module", "main")
+
+// upstreamSessionRecorder is the passive reputation sink wired into the
+// upstream session manager. nil is a valid no-op (reputation disabled).
+var upstreamSessionRecorder upstream_session_manager.SessionRecorder
+
+// reputationStore is the process's history database; closed on shutdown so a
+// restart does not lose the working set.
+var reputationStore *reputation.Store
 
 var ipLimiters = make(map[string]*rate.Limiter)
 var ipLimitersMu sync.Mutex
@@ -526,6 +535,71 @@ func registerReachableSetChangedCallback(m merchant.MerchantInterface) {
 	})
 }
 
+// logFIPSIdentityStatus reports whether the merchant key and the fips node key
+// are the same key. It is informational and never fatal: a router may not have
+// fips installed, and a mismatch is a migration to run, not a boot failure.
+func logFIPSIdentityStatus(cm *config_manager.ConfigManager) {
+	if cm == nil {
+		return
+	}
+	ids := cm.GetIdentities()
+	if ids == nil {
+		return
+	}
+	merchantKey := ""
+	for i := range ids.OwnedIdentities {
+		if ids.OwnedIdentities[i].Name == "merchant" {
+			merchantKey = ids.OwnedIdentities[i].PrivateKey
+			break
+		}
+	}
+	if merchantKey == "" {
+		return
+	}
+	status, err := identity.InspectFIPSKey(identity.FIPSKeyPath(), merchantKey)
+	if err != nil {
+		mainLogger.WithError(err).Warn("identity: cannot inspect the fips key")
+		return
+	}
+	if !status.Present {
+		return
+	}
+	fields := logrus.Fields{
+		"path":      status.Path,
+		"fips_npub": status.Npub,
+		"fips_ipv6": status.FIPSIPv6,
+	}
+	if status.MatchesMerchant != nil && !*status.MatchesMerchant {
+		mainLogger.WithFields(fields).Warn("identity: merchant npub and fips npub differ — run `tollgate identity adopt-fips` (or provision-fips) to unify them before reputation publishing")
+		return
+	}
+	mainLogger.WithFields(fields).Info("identity: merchant and fips keys match")
+}
+
+// reputationDBPath is the local upstream history. It is not the wallet
+// database: the store owns its own bbolt file and lock.
+func reputationDBPath() string {
+	if dir := os.Getenv("TOLLGATE_TEST_CONFIG_DIR"); dir != "" {
+		return filepath.Join(dir, "reputation.db")
+	}
+	return "/etc/tollgate/reputation.db"
+}
+
+// initReputation opens the local history and wires the passive recorder. A
+// failure disables reputation for this boot; it never blocks the access path.
+func initReputation() {
+	store, err := reputation.Open(reputationDBPath())
+	if err != nil {
+		mainLogger.WithError(err).Warn("reputation: local history disabled")
+		return
+	}
+	reputationStore = store
+	recorder := reputation.NewRecorder(store)
+	upstreamSessionRecorder = recorder
+	go recorder.FlushLoop(context.Background(), time.Hour)
+	mainLogger.WithField("path", reputationDBPath()).Info("reputation: local upstream history enabled")
+}
+
 // getTollgatePaths returns the configuration file paths based on the environment.
 // If TOLLGATE_TEST_CONFIG_DIR is set, it uses paths within that directory for testing.
 // Otherwise, it defaults to /etc/tollgate.
@@ -598,6 +672,9 @@ func init() {
 	mainConfig = configManager.GetConfig()
 
 	InitializeGlobalLogger(mainConfig.LogLevel)
+	logFIPSIdentityStatus(configManager)
+	initReputation()
+	initReputationSeller()
 
 	if mainConfig.RedirectURL != "" {
 		delaySeconds := mainConfig.AuthDelaySeconds
@@ -807,7 +884,7 @@ func initUpstreamDetector() {
 		mainLogger.WithError(err).Fatal("Failed to create upstream detector instance")
 	}
 
-	usmInstance, err := upstream_session_manager.NewUpstreamSessionManager(configManager, merchantProvider)
+	usmInstance, err := upstream_session_manager.NewUpstreamSessionManager(configManager, merchantProvider, upstreamSessionRecorder)
 	if err != nil {
 		mainLogger.WithError(err).Fatal("Failed to create upstream session manager instance")
 	}
@@ -889,6 +966,10 @@ func (a peeringStatusAdapter) PeeringStatus() []cli.PeeringSession {
 	statuses := a.usm.PeeringStatus()
 	result := make([]cli.PeeringSession, 0, len(statuses))
 	for _, s := range statuses {
+		reputationState := ""
+		if reputationStore != nil && s.Pubkey != "" {
+			reputationState = string(reputationStore.Judge(s.Pubkey, time.Now().UTC()))
+		}
 		result = append(result, cli.PeeringSession{
 			GatewayIP:       s.GatewayIP,
 			InterfaceName:   s.InterfaceName,
@@ -903,6 +984,7 @@ func (a peeringStatusAdapter) PeeringStatus() []cli.PeeringSession {
 			Usage:           s.Usage,
 			Remaining:       s.Remaining,
 			Status:          s.Status,
+			Reputation:      reputationState,
 			BootstrapPhase:  s.BootstrapPhase,
 			BootstrapActive: s.BootstrapActive,
 		})
@@ -912,6 +994,12 @@ func (a peeringStatusAdapter) PeeringStatus() []cli.PeeringSession {
 
 func initCLIServer() {
 	cliServer = cli.NewCLIServer(configManager, merchantProvider.inner, sharedConnector, sharedScanner, upstreamManager)
+	if reputationStore != nil {
+		cliServer.SetReputationStore(reputationStore)
+	}
+	if reputationSeller != nil {
+		cliServer.SetSeller(reputationSeller)
+	}
 
 	err := cliServer.Start()
 	if err != nil {
@@ -1155,7 +1243,7 @@ func CorsMiddleware(next http.HandlerFunc) http.HandlerFunc {
 		// credential-protected, so "*" would let any website read responses
 		// from a browser on the TollGate network (OWASP).
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-TollGate-Token-Keys, X-TollGate-Token")
 		// Expose the identity headers reportClientIdentity sets on every
 		// client-scoped response. Cross-origin reads are denied by default, and
 		// the portal (:2050/:2051) and any harness page are cross-origin to this
@@ -1163,7 +1251,7 @@ func CorsMiddleware(next http.HandlerFunc) http.HandlerFunc {
 		// MAC I sent honoured?" would be readable by curl only, which is how a
 		// tool ends up believing a `?mac=` it sent decided the purchase.
 		w.Header().Set("Access-Control-Expose-Headers",
-			headerClientMAC+", "+headerMacClaimIgnored+", Retry-After")
+			headerClientMAC+", "+headerMacClaimIgnored+", Retry-After, X-TollGate-Token")
 		origin := r.Header.Get("Origin")
 		if origin != "" && origin != "null" && (isLocalOrigin(origin) || isSameHost(origin, r.Host)) {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
@@ -1297,6 +1385,14 @@ func HandleRootPost(w http.ResponseWriter, r *http.Request) {
 
 	cashuToken, nostrEvent := extractCashuToken(body)
 
+	prepared, prepErr := prepareSellerRequest(r, nostrEvent, cashuToken)
+	if prepErr != nil {
+		mainLogger.WithError(prepErr).Warn("Payment refused: invalid reputation token request")
+		sendNoticeResponse(w, merchantProvider.inner.GetMerchant(), http.StatusBadRequest, "error", "invalid-token-request",
+			"Invalid reputation token request: "+prepErr.Error(), "")
+		return
+	}
+
 	if nostrEvent != nil {
 		mainLogger.WithFields(logrus.Fields{
 			"event_id":   nostrEvent.ID,
@@ -1334,7 +1430,12 @@ func HandleRootPost(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		err = json.NewEncoder(w).Encode(responseEvent)
 	} else {
-		// It's a session event (success case), return with OK status
+		// It's a session event (success case). The reputation signatures are
+		// a side effect of the settled purchase: add them before the status
+		// line so the response headers and the re-signed event agree.
+		if attachErr := attachSellerSignatures(configManager, prepared, responseEvent, w); attachErr != nil {
+			mainLogger.WithError(attachErr).Warn("reputation: session granted without tokens")
+		}
 		w.WriteHeader(http.StatusOK)
 		err = json.NewEncoder(w).Encode(responseEvent)
 	}
@@ -2131,6 +2232,11 @@ func installShutdownHandler() {
 		sig := <-signals
 		mainLogger.WithField("signal", sig.String()).Info("Stopping: draining the ndsctl invocations that are in flight, so a restart does not end a child that was about to answer")
 		valve.Stop()
+		if reputationStore != nil {
+			if err := reputationStore.Close(); err != nil {
+				mainLogger.WithError(err).Warn("reputation: cannot close the history database")
+			}
+		}
 		mainLogger.WithField("signal", sig.String()).Info("Stopped")
 		os.Exit(0)
 	}()
