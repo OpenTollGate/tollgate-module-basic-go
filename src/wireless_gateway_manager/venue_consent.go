@@ -168,6 +168,20 @@ func (um *UpstreamManager) SetVenueConsent(f ConsentFetcher, t TransportSource) 
 	um.transportSource = t
 }
 
+// SetVenueManifestForTest replaces the venue manifest for a caller outside this
+// package. Production fills it from config at construction; the CLI tests need
+// to supply a manifest without a ConfigManager.
+func (um *UpstreamManager) SetVenueManifestForTest(manifest []ConsentEntry) {
+	um.config.ConsentManifest = manifest
+}
+
+// ExplainVenue reports whether a venue would be admitted right now, and why.
+// It runs the same decision the candidate filter runs, and changes nothing:
+// no join, no config write, no cached state.
+func (um *UpstreamManager) ExplainVenue(ssid, encryption string) (bool, string) {
+	return um.venueAllows(NetworkInfo{SSID: ssid, Encryption: encryption})
+}
+
 // venueAllows is the full decision for one candidate: the operator-side
 // manifest, then the venue's own record, then the transport.
 //

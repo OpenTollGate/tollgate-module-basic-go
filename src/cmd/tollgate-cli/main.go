@@ -424,6 +424,18 @@ var upstreamPublishCmd = &cobra.Command{
 	},
 }
 
+var upstreamExplainCmd = &cobra.Command{
+	Use:   "explain <SSID>",
+	Short: "Show whether a venue would be admitted, and why",
+	Long: "Run the venue admission rule for the named SSID without joining " +
+		"anything. Reports the verdict and the reason, including a missing or " +
+		"unreachable consent record and an unverified tunnel.",
+	Args: cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return sendCommandAndDisplay("upstream", []string{"explain", args[0]}, nil)
+	},
+}
+
 var upstreamConnectCmd = &cobra.Command{
 	Use:   "connect <SSID> [passphrase]",
 	Short: "Connect to an upstream WiFi network",
@@ -647,7 +659,7 @@ func init() {
 	walletCmd.AddCommand(drainCmd, balanceCmd, infoCmd, fundCmd, issueCmd)
 	privateCmd.AddCommand(privateStatusCmd, privateEnableCmd, privateDisableCmd, privateRenameCmd, privateSetPasswordCmd, privateSetEncryptionCmd, privateSetAddressCmd)
 	networkCmd.AddCommand(privateCmd)
-	upstreamCmd.AddCommand(upstreamScanCmd, upstreamDiscoverCmd, upstreamPublishCmd, upstreamConnectCmd, upstreamListCmd, upstreamRemoveCmd, upstreamKnownCmd, upstreamStatusCmd, upstreamDisconnectCmd)
+	upstreamCmd.AddCommand(upstreamScanCmd, upstreamDiscoverCmd, upstreamPublishCmd, upstreamExplainCmd, upstreamConnectCmd, upstreamListCmd, upstreamRemoveCmd, upstreamKnownCmd, upstreamStatusCmd, upstreamDisconnectCmd)
 	configCmd.AddCommand(configGetCmd, configSetCmd, configApplyCmd, configSchemaCmd, configSaveCmd, configSaveIdentitiesCmd)
 	rootCmd.AddCommand(walletCmd, networkCmd, upstreamCmd, statusCmd, versionCmd, startCmd, stopCmd, restartCmd, logsCmd, configCmd, healthCmd)
 	rootCmd.AddCommand(genManCmd)

@@ -859,6 +859,8 @@ func (s *CLIServer) handleUpstreamCommand(args []string, flags map[string]string
 		return s.handleUpstreamDiscover()
 	case "publish":
 		return s.handleUpstreamPublish(args[1:])
+	case "explain":
+		return s.handleUpstreamExplain(args[1:])
 	case "connect":
 		return s.handleUpstreamConnect(args[1:])
 	case "list-upstream":
@@ -880,6 +882,33 @@ func (s *CLIServer) handleUpstreamCommand(args []string, flags map[string]string
 			Error:     fmt.Sprintf("Unknown upstream subcommand: %s (supported: scan, connect, list-upstream, remove-upstream, known)", subcommand),
 			Timestamp: time.Now(),
 		}
+	}
+}
+
+// handleUpstreamExplain answers "would this venue be admitted, and why" with
+// the same rule the candidate filter uses. Read-only: it joins nothing, writes
+// nothing, and fetches only the consent record the manifest names.
+func (s *CLIServer) handleUpstreamExplain(args []string) CLIResponse {
+	ssid := ""
+	if len(args) > 0 {
+		ssid = strings.TrimSpace(args[0])
+	}
+	if ssid == "" {
+		return CLIResponse{Success: false, Error: "explain requires an SSID argument", Timestamp: time.Now()}
+	}
+	if s.upstreamManager == nil {
+		return CLIResponse{Success: false, Error: "upstream manager not available", Timestamp: time.Now()}
+	}
+	admitted, reason := s.upstreamManager.ExplainVenue(ssid, "none")
+	return CLIResponse{
+		Success: true,
+		Message: ssid,
+		Data: map[string]interface{}{
+			"ssid":     ssid,
+			"admitted": admitted,
+			"reason":   reason,
+		},
+		Timestamp: time.Now(),
 	}
 }
 
