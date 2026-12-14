@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/config_manager"
+	"github.com/OpenTollGate/tollgate-module-basic-go/src/merchant"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/reputation/seller"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/tollwallet"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/utils"
@@ -50,6 +51,18 @@ func initReputationSeller() {
 	}
 	svc := seller.NewService(store)
 	reputationSeller = svc
+	// Wire the advertisement's TIP-11 tag to the seller. The hook must be
+	// installed here, not by a caller: GetAdvertisement is per-request, so the
+	// tag appears as soon as the period keys are ready and stays absent (the
+	// router sells without tokens) while they are not.
+	merchant.ReputationTokens = func() (uint64, string, bool) {
+		if !reputationSellerReady.Load() {
+			return 0, "", false
+		}
+		period := svc.CurrentPeriod()
+		keySet, ok := svc.KeySetID(period)
+		return period, keySet, ok
+	}
 	go func() {
 		period := svc.CurrentPeriod()
 		if _, err := svc.EnsurePeriod(period); err != nil {

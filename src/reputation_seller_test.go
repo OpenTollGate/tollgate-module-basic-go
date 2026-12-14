@@ -3,11 +3,15 @@ package main
 import (
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/config_manager"
+	"github.com/OpenTollGate/tollgate-module-basic-go/src/merchant"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/reputation/exitproto"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/reputation/seller"
 	"github.com/nbd-wtf/go-nostr"
@@ -106,4 +110,69 @@ func TestAttachSellerSignatures_AddsTagsAndResigns(t *testing.T) {
 
 func TestAttachSellerSignatures_NilIsNoOp(t *testing.T) {
 	assert.NoError(t, attachSellerSignatures(nil, nil, nil, nil))
+}
+
+// TestInitReputationSeller_AdvertisesTokens is the integration test the
+// advertisement unit test could not be: it calls the production initializer and
+// never assigns merchant.ReputationTokens itself. The unit test in the merchant
+// package set the hook by hand, which hid the fact that production never did.
+func TestInitReputationSeller_AdvertisesTokens(t *testing.T) {
+	oldSeller, oldReady, oldHook := reputationSeller, reputationSellerReady.Load(), merchant.ReputationTokens
+	t.Cleanup(func() {
+		reputationSeller = oldSeller
+		reputationSellerReady.Store(oldReady)
+		merchant.ReputationTokens = oldHook
+	})
+	t.Setenv("TOLLGATE_REPUTATION_SELLER", "1")
+	t.Setenv("TOLLGATE_REPUTATION_RELAYS", "")
+
+	initReputationSeller()
+	require.NotNil(t, reputationSeller, "initReputationSeller did not create the service")
+	require.Eventually(t, reputationSellerReady.Load, 60*time.Second, 100*time.Millisecond,
+		"seller keys were not ready")
+	require.NotNil(t, merchant.ReputationTokens,
+		"production never installed the advertisement hook")
+
+	period, keySet, ok := merchant.ReputationTokens()
+	require.True(t, ok, "hook says the keys are not ready")
+	require.NotZero(t, period)
+	require.Len(t, keySet, 64)
+
+	// The hook is the gate: while the keys are not ready the advertisement must
+	// not claim TIP 11 (the router sells without tokens).
+	reputationSellerReady.Store(false)
+	_, _, ok = merchant.ReputationTokens()
+	assert.False(t, ok, "hook advertised a key set before the keys were ready")
+	reputationSellerReady.Store(true)
+
+	dir := t.TempDir()
+	cm, err := config_manager.NewConfigManager(
+		filepath.Join(dir, "config.json"),
+		filepath.Join(dir, "install.json"),
+		filepath.Join(dir, "identities.json"),
+	)
+	require.NoError(t, err)
+	tracker := merchant.NewMintHealthTracker(cm)
+	ad, err := merchant.CreateAdvertisement(cm, tracker)
+	require.NoError(t, err)
+
+	var event nostr.Event
+	require.NoError(t, json.Unmarshal([]byte(ad), &event))
+	var tips, tokens bool
+	for _, tag := range event.Tags {
+		switch tag[0] {
+		case "tips":
+			for _, word := range tag[1:] {
+				if word == "11" {
+					tips = true
+				}
+			}
+		case "tokens":
+			tokens = len(tag) == 3 &&
+				tag[1] == fmt.Sprintf("%d", period) &&
+				tag[2] == keySet
+		}
+	}
+	assert.True(t, tips, "advertisement does not list TIP 11 in tips: %v", event.Tags)
+	assert.True(t, tokens, "advertisement does not carry the tokens tag: %v", event.Tags)
 }
