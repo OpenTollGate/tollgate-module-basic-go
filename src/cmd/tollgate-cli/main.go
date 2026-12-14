@@ -416,11 +416,16 @@ var upstreamPublishCmd = &cobra.Command{
 	Use:   "publish <SSID>",
 	Short: "Announce your own open network on the map",
 	Long: "Publish the named open network as a kind-38787 entry at the configured " +
-		"location. The management network is refused, the entry carries no " +
-		"credential, and an upstream venue's key is never published from here.",
-	Args: cobra.ExactArgs(1),
+		"location. With no SSID the router's own guest network is used. The " +
+		"management network is refused, the entry carries no credential, and an " +
+		"upstream venue's key is never published from here.",
+	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return sendCommandAndDisplay("upstream", []string{"publish", args[0]}, nil)
+		sub := []string{"publish"}
+		if len(args) > 0 {
+			sub = append(sub, args[0])
+		}
+		return sendCommandAndDisplay("upstream", sub, nil)
 	},
 }
 
