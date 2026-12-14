@@ -133,6 +133,14 @@ type UpstreamWifiConfig struct {
 	// operator-declared location. Zero means no venue is auto-approved by
 	// location, only by an explicit manifest entry.
 	ApproveRadiusKM float64 `json:"approve_radius_km,omitempty"`
+	// LocationGeohash is the operator-supplied location discovery searches
+	// from. The router has no location source of its own and must not guess
+	// one; empty disables discovery entirely.
+	LocationGeohash string `json:"location_geohash,omitempty"`
+	// DiscoveryRelays are the relays a map subscription is made against.
+	// Empty disables discovery: a router does not talk to relays nobody
+	// configured.
+	DiscoveryRelays []string `json:"discovery_relays,omitempty"`
 }
 
 // ConsentEntryConfig is one operator-approved upstream network.
@@ -563,6 +571,7 @@ func NewDefaultConfig() *Config {
 			AllowAnyOpen:           false,
 			AutoApproveConsented:   false,
 			MaxBondedVenues:        1,
+			DiscoveryRelays:        []string{},
 		},
 		// Empty means "keep what the router already has" — see the field
 		// comments on Config. These two are the literals the schema declares,

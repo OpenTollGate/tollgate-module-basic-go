@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -853,6 +854,8 @@ func (s *CLIServer) handleUpstreamCommand(args []string, flags map[string]string
 	switch subcommand {
 	case "scan":
 		return s.handleUpstreamScan()
+	case "discover":
+		return s.handleUpstreamDiscover()
 	case "connect":
 		return s.handleUpstreamConnect(args[1:])
 	case "list-upstream":
@@ -874,6 +877,37 @@ func (s *CLIServer) handleUpstreamCommand(args []string, flags map[string]string
 			Error:     fmt.Sprintf("Unknown upstream subcommand: %s (supported: scan, connect, list-upstream, remove-upstream, known)", subcommand),
 			Timestamp: time.Now(),
 		}
+	}
+}
+
+// handleUpstreamDiscover runs one map subscription and returns suggestions for
+// networks the operator already declared. It writes nothing and adopts
+// nothing: an entry the manifest does not name is not even returned.
+func (s *CLIServer) handleUpstreamDiscover() CLIResponse {
+	cfg := s.configManager.GetConfig()
+	if cfg == nil {
+		return CLIResponse{Success: false, Error: "no configuration", Timestamp: time.Now()}
+	}
+
+	view := &configView{
+		Location: cfg.UpstreamWifi.LocationGeohash,
+		Relays:   cfg.UpstreamWifi.DiscoveryRelays,
+	}
+	for _, entry := range cfg.UpstreamWifi.ConsentManifest {
+		view.Manifest = append(view.Manifest, entry.Match)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	suggestions, err := discoverVenues(ctx, view, time.Now())
+	if err != nil {
+		return CLIResponse{Success: false, Error: err.Error(), Timestamp: time.Now()}
+	}
+	return CLIResponse{
+		Success:   true,
+		Message:   fmt.Sprintf("%d suggestion(s)", len(suggestions)),
+		Data:      suggestions,
+		Timestamp: time.Now(),
 	}
 }
 

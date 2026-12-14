@@ -401,6 +401,17 @@ var upstreamScanCmd = &cobra.Command{
 	},
 }
 
+var upstreamDiscoverCmd = &cobra.Command{
+	Use:   "discover",
+	Short: "List map entries matching your declared venues",
+	Long: "Query the configured map relays for networks near your declared " +
+		"location and show only those the consent manifest already names. " +
+		"Suggestions only: nothing is joined and no credential is used.",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return sendCommandAndDisplay("upstream", []string{"discover"}, nil)
+	},
+}
+
 var upstreamConnectCmd = &cobra.Command{
 	Use:   "connect <SSID> [passphrase]",
 	Short: "Connect to an upstream WiFi network",
@@ -624,7 +635,7 @@ func init() {
 	walletCmd.AddCommand(drainCmd, balanceCmd, infoCmd, fundCmd, issueCmd)
 	privateCmd.AddCommand(privateStatusCmd, privateEnableCmd, privateDisableCmd, privateRenameCmd, privateSetPasswordCmd, privateSetEncryptionCmd, privateSetAddressCmd)
 	networkCmd.AddCommand(privateCmd)
-	upstreamCmd.AddCommand(upstreamScanCmd, upstreamConnectCmd, upstreamListCmd, upstreamRemoveCmd, upstreamKnownCmd, upstreamStatusCmd, upstreamDisconnectCmd)
+	upstreamCmd.AddCommand(upstreamScanCmd, upstreamDiscoverCmd, upstreamConnectCmd, upstreamListCmd, upstreamRemoveCmd, upstreamKnownCmd, upstreamStatusCmd, upstreamDisconnectCmd)
 	configCmd.AddCommand(configGetCmd, configSetCmd, configApplyCmd, configSchemaCmd, configSaveCmd, configSaveIdentitiesCmd)
 	rootCmd.AddCommand(walletCmd, networkCmd, upstreamCmd, statusCmd, versionCmd, startCmd, stopCmd, restartCmd, logsCmd, configCmd, healthCmd)
 	rootCmd.AddCommand(genManCmd)

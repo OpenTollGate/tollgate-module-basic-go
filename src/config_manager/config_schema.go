@@ -172,6 +172,8 @@ func GetConfigSchema() []FieldSchema {
 				{Name: "AutoApproveConsented", JSONKey: "auto_approve_consented", Type: "bool", Description: "Use a venue without individual approval, but only when its consent record validates. Never substitutes for the record.", Default: false, Required: false, Editable: true},
 				{Name: "MaxBondedVenues", JSONKey: "max_bonded_venues", Type: "int", Description: "How many venue upstreams may be bonded at once. Zero means the default of one.", Default: 1, Required: false, Editable: true, Min: 0, Max: 8},
 				{Name: "ApproveRadiusKM", JSONKey: "approve_radius_km", Type: "float", Description: "Bounds automatic approval by distance from the operator-declared location. Zero disables location-based approval.", Default: 0.0, Required: false, Editable: true, Min: 0.0, Max: 100.0},
+				{Name: "LocationGeohash", JSONKey: "location_geohash", Type: "string", Description: "Operator-supplied location for map discovery. Empty disables discovery: the router has no location source of its own and must not guess one.", Default: "", Required: false, Editable: true, MaxLength: 12},
+				{Name: "DiscoveryRelays", JSONKey: "discovery_relays", Type: "array", Description: "Relays a map subscription is made against. Empty disables discovery.", Required: false, Editable: true},
 			},
 		},
 		{
