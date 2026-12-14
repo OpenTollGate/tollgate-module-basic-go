@@ -96,6 +96,7 @@ type Reason string
 
 const (
 	ReasonOpen             Reason = "open-network"
+	ReasonNoConsent        Reason = "no-venue-consent-record"
 	ReasonConsentAllowed   Reason = "venue-consent-allows-resale"
 	ReasonConsentMismatch  Reason = "venue-consent-does-not-name-this-network"
 	ReasonExpired          Reason = "consent-expired"
@@ -154,16 +155,27 @@ func AdmitDeclared(c Candidate, rec ConsentRecord, t Transport, now time.Time) (
 	if ok, reason := transportAllows(t); !ok {
 		return false, reason
 	}
+
+	// A record that names an SSID is the venue speaking, and it governs. An
+	// "open network needs no authorization" shortcut must not override a venue
+	// that published a refusal: deny is not the absence of permission, it is a
+	// decision to honour.
+	if rec.SSID != "" {
+		if c.SSID != "" && rec.SSID != c.SSID {
+			return false, ReasonConsentMismatch
+		}
+		if ok, reason := policyAllows(rec.Resale, rec.Expires, now); !ok {
+			return false, reason
+		}
+		return true, ReasonConsentAllowed
+	}
+
+	// No record was supplied. An open network is still admissible — it is the
+	// one case that never needed a credential — but nothing else is.
 	if c.Open {
 		return true, ReasonOpen
 	}
-	if rec.SSID == "" || (c.SSID != "" && rec.SSID != c.SSID) {
-		return false, ReasonConsentMismatch
-	}
-	if ok, reason := policyAllows(rec.Resale, rec.Expires, now); !ok {
-		return false, reason
-	}
-	return true, ReasonConsentAllowed
+	return false, ReasonNoConsent
 }
 
 // ParseConsentRecord decodes the venue-authored JSON fetched from

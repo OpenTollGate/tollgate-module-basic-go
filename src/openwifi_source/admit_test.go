@@ -103,12 +103,41 @@ func TestAdmitDeclared(t *testing.T) {
 			reason: ReasonConsentMismatch,
 		},
 		{
-			name:   "record with no SSID refuses",
+			name:   "no record and not open refuses",
 			cand:   Candidate{SSID: "Cafe-Guest"},
 			rec:    func() ConsentRecord { r := validRecord(now); r.SSID = ""; return r }(),
 			tr:     tunneled(),
 			want:   false,
+			reason: ReasonNoConsent,
+		},
+		{
+			name: "a record governs an open network and can deny it",
+			cand: Candidate{SSID: "Cafe-Guest", Open: true},
+			rec: func() ConsentRecord {
+				r := validRecord(now)
+				r.Resale = ResaleDeny
+				r.ResaleSource = ResaleExplicit
+				return r
+			}(),
+			tr:     tunneled(),
+			want:   false,
+			reason: ReasonResaleDenied,
+		},
+		{
+			name:   "a record for another network does not bless an open one",
+			cand:   Candidate{SSID: "Cafe-Guest", Open: true},
+			rec:    func() ConsentRecord { r := validRecord(now); r.SSID = "Other"; return r }(),
+			tr:     tunneled(),
+			want:   false,
 			reason: ReasonConsentMismatch,
+		},
+		{
+			name:   "an expired record does not admit an open network",
+			cand:   Candidate{SSID: "Cafe-Guest", Open: true},
+			rec:    func() ConsentRecord { r := validRecord(now); r.Expires = now.Add(-time.Hour); return r }(),
+			tr:     tunneled(),
+			want:   false,
+			reason: ReasonExpired,
 		},
 		{
 			name:   "expired record refuses",
