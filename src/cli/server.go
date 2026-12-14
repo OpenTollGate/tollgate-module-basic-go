@@ -904,6 +904,7 @@ func (s *CLIServer) handleUpstreamScan() CLIResponse {
 			OpenNetwork:            net.OpenNetwork,
 			MintURL:                net.MintURL,
 			Pubkey:                 hex.EncodeToString(net.Pubkey),
+			FirmwareRisk:           net.FirmwareRisk,
 		})
 	}
 
@@ -953,6 +954,22 @@ func bestBSSIDForSSID(networks []wireless_gateway_manager.NetworkInfo, ssid, rad
 		}
 	}
 	return best
+}
+
+// joinedAPRisk returns the advisory hint for the AP a connect actually landed
+// on. It is deliberately scoped to the joined BSSID: the hint exists so an
+// operator can judge the upstream they now depend on, not to annotate a
+// neighbourhood inventory.
+func joinedAPRisk(networks []wireless_gateway_manager.NetworkInfo, bssid string) *wireless_gateway_manager.FirmwareRisk {
+	if bssid == "" {
+		return nil
+	}
+	for _, n := range networks {
+		if n.BSSID == bssid {
+			return n.FirmwareRisk
+		}
+	}
+	return nil
 }
 
 // savedUpstreamPassphrase resolves exactly one personal/open STA on wwan.
@@ -1170,9 +1187,15 @@ func (s *CLIServer) handleUpstreamConnect(connectArgs []string) CLIResponse {
 		s.upstreamManager.ClearSavedNetworkFailure(ssid, bestBSSIDForSSID(networks, ssid, bestRadio))
 	}
 
+	joinedBSSID := bestBSSIDForSSID(networks, ssid, bestRadio)
+	message := fmt.Sprintf("Connected to '%s'", ssid)
+	if risk := joinedAPRisk(networks, joinedBSSID); risk != nil {
+		message += "\n" + risk.AdvisoryLine()
+	}
+
 	return CLIResponse{
 		Success:   true,
-		Message:   fmt.Sprintf("Connected to '%s'", ssid),
+		Message:   message,
 		Timestamp: time.Now(),
 	}
 }
@@ -1291,9 +1314,13 @@ func (s *CLIServer) handleUpstreamConnectStreaming(conn net.Conn, msg CLIMessage
 	}
 
 	step++
+	message := fmt.Sprintf("Connected to '%s' via %s%s", ssid, staIface, signalStr)
+	if risk := joinedAPRisk(networks, bestBSSIDForSSID(networks, ssid, bestRadio)); risk != nil {
+		message += "\n" + risk.AdvisoryLine()
+	}
 	s.sendResponse(conn, CLIResponse{
 		Success:   true,
-		Message:   fmt.Sprintf("Connected to '%s' via %s%s", ssid, staIface, signalStr),
+		Message:   message,
 		Timestamp: time.Now(),
 	})
 }
