@@ -139,8 +139,8 @@
   "balance_rate": "料金: {{price}} {{unit}}/{{step}}",
   "balance_summary": "{{token}} トークンは、{{access}} のインターネット アクセスを許可します。",
   "balance_go_purchase": "インターネットアクセスを購入する",
-  "balance_active_label": "アクティブなセッション",
-  "balance_active_message": "このトークンは有効ですが、まだ引き換えられていません。",
+  "balance_active_label": "残りの有効残高",
+  "balance_active_message": "セッションは有効です。",
   "balance_no_session_message": "このデバイスのアクティブなセッションが見つかりません。",
   "balance_remaining": "残り",
   "balance_used": "中古",
@@ -160,5 +160,15 @@
   "gateway.current": "現在のゲートウェイ",
   "gateway.unavailable": "このルーターではゲートウェイを選択できません。",
   "gateway.choice_locked": "このルーターによってロックされています",
-  "gateway.use_for_next_session": "次回のセッションに使用します"
+  "gateway.use_for_next_session": "次回のセッションに使用します",
+  "LN005_label": "ミントが請求書を作成できませんでした",
+  "LN005_message": "選択したミントはLightning請求書を作成できませんでした。別のミントを選択するか、後でもう一度お試しください。",
+  "LN006_label": "ミントがリクエストを制限しています",
+  "LN006_message": "選択したミントは請求書リクエストを制限しています。別のミントを選択するか、数秒後にもう一度お試しください。",
+  "LN007_label": "未払いの請求書が多すぎます",
+  "LN007_message": "未払いの請求書がすでに多数待機しています。既存の請求書を支払うか、数分後にもう一度お試しください。",
+  "LN008_label": "ミントが混雑しています",
+  "LN008_message": "選択したミントは現在混雑しています。数秒後にもう一度お試しください。",
+  "LN009_label": "リクエスト上限に達しました",
+  "LN009_message": "このTollGateは現在混雑しています。数秒後にもう一度お試しください。"
 }

@@ -139,8 +139,8 @@
   "balance_rate": "Preis: {{price}} {{unit}} pro {{step}}",
   "balance_summary": "Ein {{token}}-Token gewährt {{access}} Internetzugang.",
   "balance_go_purchase": "Kaufen Sie einen Internetzugang",
-  "balance_active_label": "Aktive Sitzung",
-  "balance_active_message": "Dieser Token ist gültig und wurde noch nicht eingelöst.",
+  "balance_active_label": "Verbleibendes aktives Guthaben",
+  "balance_active_message": "Ihre Sitzung ist aktiv.",
   "balance_no_session_message": "Für dieses Gerät wurde keine aktive Sitzung gefunden.",
   "balance_remaining": "Verbleibend",
   "balance_used": "Gebraucht",
@@ -160,5 +160,15 @@
   "gateway.current": "Aktuelles Gateway",
   "gateway.unavailable": "Die Gateway-Auswahl ist auf diesem Router nicht verfügbar.",
   "gateway.choice_locked": "Von diesem Router gesperrt",
-  "gateway.use_for_next_session": "Für die nächste Sitzung verwenden"
+  "gateway.use_for_next_session": "Für die nächste Sitzung verwenden",
+  "LN005_label": "Mint konnte keine Rechnung erstellen",
+  "LN005_message": "Die ausgewählte Mint konnte keine Lightning-Rechnung erstellen. Bitte wählen Sie eine andere Mint oder versuchen Sie es später erneut.",
+  "LN006_label": "Mint begrenzt Anfragen",
+  "LN006_message": "Die ausgewählte Mint begrenzt derzeit Rechnungsanfragen. Bitte wählen Sie eine andere Mint oder versuchen Sie es in einigen Sekunden erneut.",
+  "LN007_label": "Zu viele unbezahlte Rechnungen",
+  "LN007_message": "Es warten bereits zu viele unbezahlte Rechnungen. Bezahlen Sie eine vorhandene Rechnung oder versuchen Sie es in einigen Minuten erneut.",
+  "LN008_label": "Mint ist ausgelastet",
+  "LN008_message": "Die ausgewählte Mint ist gerade ausgelastet. Bitte versuchen Sie es in einigen Sekunden erneut.",
+  "LN009_label": "Anfragelimit erreicht",
+  "LN009_message": "Dieses TollGate ist gerade ausgelastet. Bitte versuchen Sie es in einigen Sekunden erneut."
 }
