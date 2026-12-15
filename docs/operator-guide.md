@@ -56,6 +56,7 @@ tollgate ssl remove                       Revert an apply (records an opt-out)
 tollgate ssl covers [<cert-file>]         Does the certificate cover this router?
 
 tollgate ui links                         Which admin UI answers which port
+tollgate network address-plan           Inventory + collision check for router/upstream/DHCP subnets
 ```
 
 Every command accepts the global `--json` (`-j`) flag for
