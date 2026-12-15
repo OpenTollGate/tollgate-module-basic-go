@@ -129,11 +129,13 @@ const (
 	// Stable refusal codes, additive to the status/error pair the shipped portal
 	// already reads, so an operator can tell "we are being flooded" from "the
 	// network is slow" without reading logs.
-	codeQuoteRateLimited = "quote-rate-limited"
-	codeQuoteTableFull   = "quote-table-full"
-	codeMintBusyLocal    = "mint-busy-local"
-	codeRequestTooLarge  = "request-too-large"
-	codeAmountTooLarge   = "amount-too-large"
+	codeQuoteRateLimited  = "quote-rate-limited"
+	codeQuoteTableFull    = "quote-table-full"
+	codeMintBusyLocal     = "mint-busy-local"
+	codeMintRateLimited   = "mint-rate-limited"
+	codeMintInvoiceFailed = "mint-invoice-failed"
+	codeRequestTooLarge   = "request-too-large"
+	codeAmountTooLarge    = "amount-too-large"
 
 	// codeAccessGrantFailed is the refusal code for a purchase that was PAID and
 	// whose access could not be applied to the enforcement layer. It is
@@ -1857,12 +1859,23 @@ func handleLightningInvoicePost(w http.ResponseWriter, r *http.Request) {
 			// down", and the client is asked to come back rather than to retry
 			// immediately against a full table.
 			writeLightningRefusal(w, http.StatusTooManyRequests, codeQuoteTableFull,
-				"This TollGate is holding as many unpaid invoices as it can — please retry in a few minutes.", 60)
+				"Too many unpaid invoices are already waiting. Pay an existing invoice or retry in a few minutes.", 60)
 		case errors.Is(err, merchant.ErrMintBusyLocal):
 			// Our own outbound budget toward the mint is spent. Refusing here is
 			// what keeps our traffic from being the reason the mint answers 429.
 			writeLightningRefusal(w, http.StatusTooManyRequests, codeMintBusyLocal,
 				"The mint is receiving as many requests as it accepts right now — please retry in a few seconds.", 2)
+		case errors.Is(err, merchant.ErrMintRateLimited):
+			// The mint itself rate-limited our quote request. It is reachable
+			// but refusing this client, so the tracker has demoted it from the
+			// advertisement and the customer is told which condition happened.
+			writeLightningRefusal(w, http.StatusTooManyRequests, codeMintRateLimited,
+				"The mint is rate-limiting invoice requests right now — please choose another mint or retry in a few seconds.", 5)
+		case errors.Is(err, merchant.ErrMintInvoiceFailed):
+			// The mint answered/failed while creating the invoice. Return a
+			// sanitized structured refusal; the full error stays in the log.
+			writeLightningRefusal(w, http.StatusBadGateway, codeMintInvoiceFailed,
+				"The mint could not create a Lightning invoice — please choose another mint or try again later.", 0)
 		default:
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusBadRequest)
