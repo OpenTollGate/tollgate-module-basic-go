@@ -139,8 +139,8 @@
   "balance_rate": "Tarif : {{price}} {{unit}} par {{step}}",
   "balance_summary": "Un jeton {{token}} accorde {{access}} d'accès à Internet.",
   "balance_go_purchase": "Acheter un accès Internet",
-  "balance_active_label": "Séance active",
-  "balance_active_message": "Ce jeton est valide et n'a pas encore été utilisé.",
+  "balance_active_label": "Solde actif restant",
+  "balance_active_message": "Votre session est active.",
   "balance_no_session_message": "Aucune session active trouvée pour cet appareil.",
   "balance_remaining": "Restant",
   "balance_used": "Utilisé",
@@ -160,5 +160,15 @@
   "gateway.current": "Passerelle actuelle",
   "gateway.unavailable": "Le choix de la passerelle n'est pas disponible sur ce routeur.",
   "gateway.choice_locked": "Verrouillé par ce routeur",
-  "gateway.use_for_next_session": "A utiliser pour la prochaine session"
+  "gateway.use_for_next_session": "A utiliser pour la prochaine session",
+  "LN005_label": "La mint n'a pas pu créer la facture",
+  "LN005_message": "La mint sélectionnée n'a pas pu créer de facture Lightning. Choisissez une autre mint ou réessayez plus tard.",
+  "LN006_label": "La mint limite les requêtes",
+  "LN006_message": "La mint sélectionnée limite les demandes de facture. Choisissez une autre mint ou réessayez dans quelques secondes.",
+  "LN007_label": "Trop de factures impayées",
+  "LN007_message": "Trop de factures impayées sont déjà en attente. Payez une facture existante ou réessayez dans quelques minutes.",
+  "LN008_label": "La mint est occupée",
+  "LN008_message": "La mint sélectionnée est occupée pour le moment. Réessayez dans quelques secondes.",
+  "LN009_label": "Limite de requêtes atteinte",
+  "LN009_message": "Ce TollGate est occupé pour le moment. Réessayez dans quelques secondes."
 }
