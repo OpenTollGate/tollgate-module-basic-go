@@ -34,7 +34,7 @@
   },
   "portal": {
     "repo": "https://github.com/OpenTollGate/tollgate-captive-portal-site.git",
-    "commit": "bd9b8fad80a1a2d710de637f523d8d8ec2ec7a36"
+    "commit": "1dd9d61a9194a5bedac7f81cd782b3aeaf2082cd"
   },
   "openwrt_sdk": {
     "image": "openwrt/sdk",

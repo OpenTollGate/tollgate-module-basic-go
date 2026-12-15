@@ -32,6 +32,19 @@ var ErrTooManyQuotes = errors.New("too many active lightning quotes")
 // is what keeps our traffic from being the reason the mint answers 429.
 var ErrMintBusyLocal = errors.New("local mint quote budget exhausted")
 
+// ErrMintRateLimited is returned when the mint itself rate-limits our
+// invoice-creation request. Unlike ErrMintBusyLocal, this answer came from the
+// mint: the mint is reachable but not currently willing to issue a quote for
+// this client, so the edge demotes it from the advertisement and returns a
+// distinct structured error instead of the generic 400.
+var ErrMintRateLimited = errors.New("mint rate limited invoice creation")
+
+// ErrMintInvoiceFailed is returned when the mint refuses or fails to create a
+// Lightning invoice. It is distinct from validation/allotment errors so the API
+// can return a structured, sanitized error and the health tracker can stop
+// advertising a mint that passes /v1/keysets but cannot serve purchases.
+var ErrMintInvoiceFailed = errors.New("mint failed to create invoice")
+
 // ErrAccessGrantNotApplied reports a purchase that was PAID and whose access
 // could NOT be applied: the invoice settled (the value is in the operator's
 // wallet), and the gate could not be opened for the client, so the customer has
@@ -167,7 +180,16 @@ func (m *Merchant) RequestLightningInvoice(macAddress, mintURL string, amount ui
 
 	quote, err := m.tollwallet.RequestMintQuote(amount, mintURL)
 	if err != nil {
-		return nil, err
+		if m.mintHealthTracker != nil {
+			m.mintHealthTracker.RecordQuoteFailure(mintURL, err)
+		}
+		if isRateLimitError(err) {
+			return nil, fmt.Errorf("%w: %s: %v", ErrMintRateLimited, mintURL, err)
+		}
+		return nil, fmt.Errorf("%w: %s: %v", ErrMintInvoiceFailed, mintURL, err)
+	}
+	if m.mintHealthTracker != nil {
+		m.mintHealthTracker.RecordQuoteSuccess(mintURL)
 	}
 
 	m.lightningQuoteMu.Lock()
