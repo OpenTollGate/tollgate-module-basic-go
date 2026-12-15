@@ -39,7 +39,7 @@
   },
   "portal": {
     "repo": "https://github.com/OpenTollGate/tollgate-captive-portal-site.git",
-    "commit": "739bf456c28c948c305e2991e57a47f1ffb95c2f"
+    "commit": "c05972b11ed467d98c03f497b1474d3399e4f3fa"
   },
   "nodogsplash": {
     "comment": "The captive-portal daemon the module gates the network THROUGH. A RUNTIME dependency, not a byte of ours: we ship no part of it, we ship a DEPENDS on it (packaging/Makefile) and the SDK/feed resolves which one that is. Until this pin existed nothing in the repo named the version, so a feed bump silently changed what we ship. SOURCE OF TRUTH: the OpenWrt feed branch of each era (openwrt/routing, branch openwrt-<series>), which is what the era's digest-pinned SDK compiles against and what a router installs from. tests/contract/check-nodogsplash-pin.py audits this block three ways (offline identity, live feed, resolved artifact) and REFUSES on mismatch; it never edits, because bumping the daemon is a decision with its own risk, not a refresh.",
