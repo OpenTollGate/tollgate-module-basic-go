@@ -350,6 +350,22 @@ runs from — must reconnect on the new one.`,
 	},
 }
 
+var networkAddressPlanCmd = &cobra.Command{
+	Use:   "address-plan",
+	Short: "Show the router address plan and collisions",
+	Long: `Show the router's IPv4 address inventory (guest/LAN, management/private,
+upstream, DHCP pools), operator-declared reservations, and any detected
+overlapping subnets or gateways.
+
+Read-only: use 'tollgate network private set-address <a.b.c.1/24>' to pin a
+non-overlapping management subnet, and uci tollgate.address_plan
+(reserved_cidr / reserved_gateway lists) to declare ranges the router must
+avoid.`,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return sendCommandAndDisplay("network", []string{"address-plan"}, nil)
+	},
+}
+
 var versionCmd = &cobra.Command{
 	Use:   "version",
 	Short: "Show version information",
@@ -623,7 +639,7 @@ func init() {
 	drainCmd.AddCommand(drainCashuCmd)
 	walletCmd.AddCommand(drainCmd, balanceCmd, infoCmd, fundCmd, issueCmd)
 	privateCmd.AddCommand(privateStatusCmd, privateEnableCmd, privateDisableCmd, privateRenameCmd, privateSetPasswordCmd, privateSetEncryptionCmd, privateSetAddressCmd)
-	networkCmd.AddCommand(privateCmd)
+	networkCmd.AddCommand(privateCmd, networkAddressPlanCmd)
 	upstreamCmd.AddCommand(upstreamScanCmd, upstreamConnectCmd, upstreamListCmd, upstreamRemoveCmd, upstreamKnownCmd, upstreamStatusCmd, upstreamDisconnectCmd)
 	configCmd.AddCommand(configGetCmd, configSetCmd, configApplyCmd, configSchemaCmd, configSaveCmd, configSaveIdentitiesCmd)
 	rootCmd.AddCommand(walletCmd, networkCmd, upstreamCmd, statusCmd, versionCmd, startCmd, stopCmd, restartCmd, logsCmd, configCmd, healthCmd)
