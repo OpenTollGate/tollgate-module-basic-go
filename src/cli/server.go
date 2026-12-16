@@ -306,10 +306,12 @@ func (s *CLIServer) handleWalletCommand(args []string, flags map[string]string) 
 		return s.handleWalletFund(args[1:], flags)
 	case "issue":
 		return s.handleWalletIssue(args[1:], flags)
+	case "migrate-closing":
+		return s.handleWalletMigrateClosing(flags)
 	default:
 		return CLIResponse{
 			Success:   false,
-			Error:     fmt.Sprintf("Unknown wallet action: %s (supported: drain, balance, info, fund, issue)", action),
+			Error:     fmt.Sprintf("Unknown wallet action: %s (supported: drain, balance, info, fund, issue, migrate-closing)", action),
 			Timestamp: time.Now(),
 		}
 	}
@@ -604,6 +606,44 @@ func partialDrainResponse(flags map[string]string, tokens []CashuToken, drainErr
 	}
 }
 
+// handleWalletMigrateClosing runs guarded migration/export for closing mints.
+// Flags: dry_run=true|false, export=true|false, mint=<url>, output=<path>,
+// payout=<lightning address>, max_fee=<sats>.
+func (s *CLIServer) handleWalletMigrateClosing(flags map[string]string) CLIResponse {
+	m := s.merchantProvider.GetMerchant()
+	if m == nil {
+		return CLIResponse{Success: false, Error: "Merchant not available", Timestamp: time.Now()}
+	}
+	migrator, ok := m.(interface {
+		MigrateClosingMints(merchant.ClosingMintMigrationOptions) merchant.ClosingMintMigrationReport
+	})
+	if !ok {
+		return CLIResponse{Success: false, Error: "This merchant/wallet does not support closing-mint migration", Timestamp: time.Now()}
+	}
+	opts := merchant.ClosingMintMigrationOptions{
+		MintURL:       strings.TrimSpace(flags["mint"]),
+		DryRun:        strings.EqualFold(flags["dry_run"], "true") || flags["dry_run"] == "1",
+		Export:        strings.EqualFold(flags["export"], "true") || flags["export"] == "1",
+		ExportPath:    strings.TrimSpace(flags["output"]),
+		PayoutAddress: strings.TrimSpace(flags["payout"]),
+	}
+	if v := strings.TrimSpace(flags["max_fee"]); v != "" {
+		if n, err := strconv.ParseUint(v, 10, 64); err == nil {
+			opts.MaxFeeSats = n
+		}
+	}
+	report := migrator.MigrateClosingMints(opts)
+	resp := CLIResponse{Success: report.Success, Message: report.Message, Data: report, Timestamp: time.Now()}
+	if !report.Success {
+		if len(report.Errors) > 0 {
+			resp.Error = strings.Join(report.Errors, "; ")
+		} else {
+			resp.Error = report.Message
+		}
+	}
+	return resp
+}
+
 // handleWalletBalance returns the current wallet balance
 func (s *CLIServer) handleWalletBalance() CLIResponse {
 	m := s.merchantProvider.GetMerchant()
@@ -807,6 +847,13 @@ func (s *CLIServer) handleHealthCommand() CLIResponse {
 					if closing := tracker.GetClosingMints(); len(closing) > 0 {
 						health["closing_mints"] = closing
 					}
+				}
+			}
+			if provider, ok := m.(interface {
+				GetClosingMintMigrations() map[string]merchant.ClosingMintMigrationRecord
+			}); ok {
+				if migrations := provider.GetClosingMintMigrations(); len(migrations) > 0 {
+					health["closing_mint_migrations"] = migrations
 				}
 			}
 		}

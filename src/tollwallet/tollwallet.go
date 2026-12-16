@@ -698,6 +698,73 @@ func (w *TollWallet) MeltToLightning(mintUrl string, targetAmount uint64, maxCos
 	return fmt.Errorf("failed to melt after %d attempts: %w", attempts, meltError)
 }
 
+// mapNut05State converts a gonuts NUT-05 melt state string to the port's
+// MintQuoteState representation.
+func mapNut05State(state string) MintQuoteState {
+	switch strings.ToUpper(state) {
+	case "UNPAID":
+		return StateUnpaid
+	case "PENDING":
+		return StatePending
+	case "PAID":
+		return StatePaid
+	default:
+		return StateUnknown
+	}
+}
+
+// RequestMeltQuote asks the mint for a NUT-05 melt quote for a bolt11 invoice.
+// It is the single-step primitive used by guarded closing-mint migration: the
+// caller checks the fee reserve and persists the quote before calling Melt, and
+// reconciles ambiguous outcomes with CheckMeltQuoteState instead of retrying.
+func (w *TollWallet) RequestMeltQuote(invoice, mintURL string) (*MeltQuote, error) {
+	normalized := normalizeMintURL(mintURL)
+	w.ensureMintRegistered(normalized)
+	resp, err := w.wallet.RequestMeltQuote(invoice, normalized)
+	if err != nil {
+		return nil, err
+	}
+	return &MeltQuote{
+		QuoteID:    resp.Quote,
+		Amount:     resp.Amount,
+		FeeReserve: resp.FeeReserve,
+		State:      mapNut05State(resp.State.String()),
+		Expiry:     resp.Expiry,
+	}, nil
+}
+
+// CheckMeltQuoteState queries the mint (NUT-05) for a previously persisted
+// melt quote so an ambiguous or interrupted melt can be reconciled without
+// sending a second melt request.
+func (w *TollWallet) CheckMeltQuoteState(quoteID string) (*MeltQuote, error) {
+	resp, err := w.wallet.CheckMeltQuoteState(quoteID)
+	if err != nil {
+		return nil, err
+	}
+	return &MeltQuote{
+		QuoteID:    resp.Quote,
+		Amount:     resp.Amount,
+		FeeReserve: resp.FeeReserve,
+		State:      mapNut05State(resp.State.String()),
+		Expiry:     resp.Expiry,
+	}, nil
+}
+
+// Melt executes a persisted melt quote. Callers must have persisted the quote
+// intent before invoking it and must reconcile errors via CheckMeltQuoteState;
+// the underlying wallet keeps input proofs pending on ambiguous failures.
+func (w *TollWallet) Melt(quoteID string) (*MeltResult, error) {
+	resp, err := w.wallet.Melt(quoteID)
+	if err != nil {
+		return nil, err
+	}
+	return &MeltResult{
+		QuoteID:  resp.Quote,
+		Paid:     strings.EqualFold(resp.State.String(), "PAID"),
+		Preimage: resp.Preimage,
+	}, nil
+}
+
 // CheckTokenSpent implements WalletPort: NUT-07 checkstate over every proof
 // secret of the token, against the token's own mint. See the interface
 // contract for the exact (any-spent ⇒ spent; all-unspent ⇒ unspent; pending

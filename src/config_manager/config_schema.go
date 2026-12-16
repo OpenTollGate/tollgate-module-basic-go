@@ -275,6 +275,16 @@ func GetConfigSchema() []FieldSchema {
 			},
 		},
 		{
+			Name: "ClosingMintMigration", JSONKey: "closing_mint_migration", Type: "object",
+			Description: "Guarded migration of funds held at a closing/sunset Cashu mint (opt-in auto_migrate; destination defaults to owner lightning_address)", Required: false, Editable: true,
+			Children: []FieldSchema{
+				{Name: "AutoMigrate", JSONKey: "auto_migrate", Type: "bool", Description: "Automatically attempt melt migration when a mint is classified closing and holds balance > 0 (default false; opt-in)", Required: false, Editable: true},
+				{Name: "DryRun", JSONKey: "dry_run", Type: "bool", Description: "Simulate closing-mint migration without moving funds (default false)", Required: false, Editable: true},
+				{Name: "MaxFeeSats", JSONKey: "max_fee_sats", Type: "uint64", Description: "Maximum melt fee reserve in sats (0 = default guard: min(amount, 10 sats + 10%))", Default: uint64(0), Required: false, Editable: true},
+				{Name: "PayoutLightningAddress", JSONKey: "payout_lightning_address", Type: "string", Description: "Lightning address receiving migrated funds (empty = owner identity lightning_address)", Default: "", Required: false, Editable: true},
+			},
+		},
+		{
 			Name: "MaintainerNpub", JSONKey: "maintainer_npub", Type: "string",
 			Description: "The maintainer's Nostr public key (bech32 npub1…). Authorizes CVM control-plane write tools and is the discovery key the maintainer dashboard subscribes to, so one npub finds every tollgate it owns. Empty = unclaimed: the router still serves customers but cannot be managed remotely and appears in no fleet view.",
 			Default:     "", Required: false, Editable: true,
