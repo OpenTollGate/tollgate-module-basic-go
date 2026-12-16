@@ -250,19 +250,17 @@ func (w *GonutsWallet) MintTokens(quoteID string) (uint64, error) {
 }
 
 // --- Lightning melt quotes (NUT-05) ---
-// NOTE: TollWallet exposes MeltToLightning (a higher-level wrapper), not
-// the lower-level RequestMeltQuote/Melt pair. Wave 4 does not touch melt
-// code paths, so these return an error for now. A follow-up wave can wire
-// them by either adding passthrough methods to TollWallet or refactoring
-// MeltToLightning to use the port pattern.
-
-// NUT #05: To request a melt quote, the wallet of `Alice` makes a `POST /v1/melt/quote/{method}` request where `method` is the payment method requested (e.g., `bolt11`, `bolt12`, etc.). `method` **MUST** match `[a-z0-9_-]+`.
+// NUT #05: To request a melt quote, the wallet of `Alice` makes a `POST /v1/melt/quote/{method}` request where `method` is the payment method requested (e.g., `bolt11`, `bolt12`, etc.), `method` **MUST** match `[a-z0-9_-]+`.
 func (w *GonutsWallet) RequestMeltQuote(invoice string, mintUrl string) (*MeltQuote, error) {
-	return nil, fmt.Errorf("GonutsWallet.RequestMeltQuote: not yet wired; TollWallet uses MeltToLightning at a higher level")
+	return w.inner.RequestMeltQuote(invoice, mintUrl)
+}
+
+func (w *GonutsWallet) CheckMeltQuoteState(quoteID string) (*MeltQuote, error) {
+	return w.inner.CheckMeltQuoteState(quoteID)
 }
 
 func (w *GonutsWallet) Melt(quoteID string) (*MeltResult, error) {
-	return nil, fmt.Errorf("GonutsWallet.Melt: not yet wired; TollWallet uses MeltToLightning at a higher level")
+	return w.inner.Melt(quoteID)
 }
 
 // --- Lifecycle ---
