@@ -172,6 +172,63 @@ var balanceCmd = &cobra.Command{
 	},
 }
 
+var migrateClosingFlags struct {
+	dryRun bool
+	export bool
+	mint   string
+	output string
+	payout string
+	maxFee uint64
+}
+
+var migrateClosingCmd = &cobra.Command{
+	Use:   "migrate-closing",
+	Short: "Safely migrate or export funds from a closing mint",
+	Long: `Handle funds held at a closing/sunset Cashu mint.
+
+Without flags this attempts a guarded melt to the operator payout Lightning address
+(closing_mint_migration.payout_lightning_address or identities.json owner), refusing
+when withdrawals are disabled, a fee/amount guard trips, or a payout destination is
+missing. Use --dry-run to simulate without moving funds, or --export to extract the
+raw ecash token to a 0600 file when withdrawals are blocked.`,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		flags := map[string]string{}
+		if migrateClosingFlags.dryRun {
+			flags["dry_run"] = "true"
+		}
+		if migrateClosingFlags.export {
+			flags["export"] = "true"
+		}
+		if migrateClosingFlags.mint != "" {
+			flags["mint"] = migrateClosingFlags.mint
+		}
+		if migrateClosingFlags.output != "" {
+			flags["output"] = migrateClosingFlags.output
+		}
+		if migrateClosingFlags.payout != "" {
+			flags["payout"] = migrateClosingFlags.payout
+		}
+		if migrateClosingFlags.maxFee > 0 {
+			flags["max_fee"] = fmt.Sprintf("%d", migrateClosingFlags.maxFee)
+		}
+		if jsonOutput {
+			return sendCommandRaw("wallet", []string{"migrate-closing"}, flags)
+		}
+		if !migrateClosingFlags.dryRun {
+			if migrateClosingFlags.export {
+				fmt.Println("\n⚠️  WARNING: Export converts the closing-mint balance into a raw Cashu token saved to a 0600 file.")
+				fmt.Println("Any holder of that token can spend the funds; keep it private. This is NOT a Lightning migration.")
+			} else {
+				fmt.Println("\n⚠️  WARNING: This will attempt to melt the closing mint balance to your payout Lightning address.")
+			}
+			if !drainAssumeYes && !askConfirmation("\nAre you sure you want to continue?") {
+				return errors.New("migrate-closing cancelled: no confirmation given (use --yes to run non-interactively)")
+			}
+		}
+		return sendCommandAndDisplay("wallet", []string{"migrate-closing"}, flags)
+	},
+}
+
 var infoCmd = &cobra.Command{
 	Use:   "info",
 	Short: "Show wallet information",
@@ -550,11 +607,16 @@ func init() {
 
 	drainCashuCmd.Flags().BoolVarP(&drainAssumeYes, "yes", "y", false, "Assume yes; skip the interactive confirmation prompt (for automation)")
 
+	migrateClosingCmd.Flags().BoolVar(&migrateClosingFlags.dryRun, "dry-run", false, "Simulate without moving funds")
+	migrateClosingCmd.Flags().BoolVar(&migrateClosingFlags.export, "export", false, "Export raw ecash token to a 0600 file instead of melting")
+	migrateClosingCmd.Flags().StringVar(&migrateClosingFlags.mint, "mint", "", "Specific closing mint URL (empty = all closing mints)")
+	migrateClosingCmd.Flags().StringVar(&migrateClosingFlags.output, "output", "", "Output path for --export (default: state dir/closing-mint-export-*.txt)")
+	migrateClosingCmd.Flags().StringVar(&migrateClosingFlags.payout, "payout", "", "Lightning address to receive migrated funds")
+	migrateClosingCmd.Flags().Uint64Var(&migrateClosingFlags.maxFee, "max-fee", 0, "Maximum melt fee reserve in sats")
+	migrateClosingCmd.Flags().BoolVarP(&drainAssumeYes, "yes", "y", false, "Assume yes; skip the interactive confirmation prompt (for automation)")
+
 	drainCmd.AddCommand(drainCashuCmd)
-	walletCmd.AddCommand(drainCmd, balanceCmd, infoCmd, fundCmd)
-	privateCmd.AddCommand(privateStatusCmd, privateEnableCmd, privateDisableCmd, privateRenameCmd, privateSetPasswordCmd, privateSetEncryptionCmd)
-	networkCmd.AddCommand(privateCmd)
-	upstreamCmd.AddCommand(upstreamScanCmd, upstreamConnectCmd, upstreamListCmd, upstreamRemoveCmd, upstreamKnownCmd)
+	walletCmd.AddCommand(drainCmd, balanceCmd, infoCmd, fundCmd, migrateClosingCmd)
 	configCmd.AddCommand(configGetCmd, configSetCmd, configApplyCmd, configSchemaCmd, configSaveCmd, configSaveIdentitiesCmd)
 	rootCmd.AddCommand(walletCmd, networkCmd, upstreamCmd, statusCmd, versionCmd, startCmd, stopCmd, restartCmd, logsCmd, configCmd, healthCmd)
 	rootCmd.AddCommand(genManCmd)

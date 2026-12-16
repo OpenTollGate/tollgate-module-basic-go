@@ -380,6 +380,25 @@ func (s *SidecarWallet) RequestMeltQuote(invoice string, mintUrl string) (*MeltQ
 	}, nil
 }
 
+// CheckMeltQuoteState queries a persisted melt quote state over the sidecar
+// protocol (read-only; safe to retry).
+func (s *SidecarWallet) CheckMeltQuoteState(quoteID string) (*MeltQuote, error) {
+	var wire struct {
+		QuoteID    string         `json:"quote_id"`
+		Amount     uint64         `json:"amount"`
+		FeeReserve uint64         `json:"fee_reserve"`
+		State      MintQuoteState `json:"state"`
+		Expiry     uint64         `json:"expiry"`
+	}
+	if err := s.call("melt_quote_state", map[string]string{"quote_id": quoteID}, &wire); err != nil {
+		return nil, err
+	}
+	return &MeltQuote{
+		QuoteID: wire.QuoteID, Amount: wire.Amount, FeeReserve: wire.FeeReserve,
+		State: wire.State, Expiry: wire.Expiry,
+	}, nil
+}
+
 // Melt executes a melt quote.
 func (s *SidecarWallet) Melt(quoteID string) (*MeltResult, error) {
 	var wire struct {
