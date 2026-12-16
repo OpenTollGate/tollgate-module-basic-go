@@ -8,9 +8,36 @@
 useDefault = true
 
 # Allowlists go here as real findings land (test fixtures, remediated
-# historical paths). Entries suppressing generic-api-key need
-# regexTarget = "match" — the "secret" target does not apply to that
-# rule's group resolution.
-[allowlist]
-description = "tollgate-module-basic-go allowlist (empty until first triaged finding)"
-paths = []
+# historical paths).
+#
+# No empty table. gitleaks 8.30.1, the version both lanes pin, refuses to
+# load a config whose allowlist holds no check: "[[allowlists]] must contain
+# at least one check for: commits, paths, regexes, or stopwords". A table
+# with a description and `paths = []` counts as none, and the scan stops
+# before it starts. That was the state of this file from 2026-10-26, in both
+# lanes. Until a finding needs one, there is no allowlist here beyond the one
+# below.
+#
+# The form, once there is a reason:
+#
+#   [[allowlists]]
+#   description = "what the finding is, and why it is not a secret"
+#   paths = ['''(^|/)path/to/the/file$''']
+#
+# Measured on 8.30.1: the conditions of one allowlist are alternatives (a
+# finding is suppressed when it meets any one of them), so keep each
+# allowlist to one condition and make that condition narrow. A regex with
+# regexTarget = "match" runs over the text the rule matched, and that text
+# begins at the keyword: for a field named hashed_secret it is
+# `secret": "…"`, not the start of the line.
+
+# The detect-secrets baseline (.pre-commit-config.yaml) is tracked on purpose
+# (#378). By that tool's design it holds metadata and SHA-1 digests, in a field
+# named hashed_secret; generic-api-key reads the field name as a key. 54 lines
+# of the history are this and nothing else. Allowlisted by path, which covers
+# everything in that one file. The same field anywhere else is still reported.
+[[allowlists]]
+description = "detect-secrets baseline: SHA-1 digests of accepted values, by the tool's design"
+paths = [
+  '''(^|/)\.secrets\.baseline$''',
+]
