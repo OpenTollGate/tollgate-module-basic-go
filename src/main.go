@@ -134,6 +134,7 @@ const (
 	codeMintBusyLocal     = "mint-busy-local"
 	codeMintRateLimited   = "mint-rate-limited"
 	codeMintInvoiceFailed = "mint-invoice-failed"
+	codeMintClosing       = "mint-closing"
 	codeRequestTooLarge   = "request-too-large"
 	codeAmountTooLarge    = "amount-too-large"
 
@@ -1871,6 +1872,13 @@ func handleLightningInvoicePost(w http.ResponseWriter, r *http.Request) {
 			// advertisement and the customer is told which condition happened.
 			writeLightningRefusal(w, http.StatusTooManyRequests, codeMintRateLimited,
 				"The mint is rate-limiting invoice requests right now — please choose another mint or retry in a few seconds.", 5)
+		case errors.Is(err, merchant.ErrMintClosing):
+			// The mint reported it is closing/sunsetting (NUT-04/NUT-05
+			// disabled or a closing refusal): sticky lifecycle state removes it
+			// from the advertisement; tell the customer clearly and keep the
+			// structured code distinct from transient invoice failures.
+			writeLightningRefusal(w, http.StatusBadGateway, codeMintClosing,
+				"The selected mint is closing and cannot create invoices — please choose another mint.", 0)
 		case errors.Is(err, merchant.ErrMintInvoiceFailed):
 			// The mint answered/failed while creating the invoice. Return a
 			// sanitized structured refusal; the full error stays in the log.
