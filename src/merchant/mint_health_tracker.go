@@ -6,6 +6,8 @@ import (
 	"log"
 	"math"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -150,6 +152,11 @@ type MintHealthTracker struct {
 	// preserved for the operator to migrate or export. ClearClosingMint is the
 	// explicit operator override.
 	closingMints map[string]string
+	// closingStatePath is where sticky closing classifications are persisted
+	// so a quote-refusal closing mint stays excluded across service restarts
+	// and reboots. Empty disables persistence (unit tests constructing the
+	// tracker directly); production sets it next to the wallet/config files.
+	closingStatePath string
 
 	// retryAfterCap is how long a mint's own Retry-After may hold our probes off
 	// (see defaultRetryAfterCap). A field rather than a constant read at the call
@@ -457,6 +464,114 @@ func (t *MintHealthTracker) resolveMintKey(mintURL string) string {
 	return mintURL
 }
 
+type closingMintsStateFile struct {
+	Version      int               `json:"version"`
+	ClosingMints map[string]string `json:"closing_mints"`
+}
+
+// SetClosingMintsPath enables persistence of sticky closing-mint state at path
+// and restores any previously persisted classifications before the initial
+// probe runs. Restored mints are not re-probed/re-admitted until an explicit
+// ClearClosingMint operator override.
+func (t *MintHealthTracker) SetClosingMintsPath(path string) {
+	if path == "" {
+		return
+	}
+	var persisted map[string]string
+	if data, err := os.ReadFile(path); err == nil && len(data) > 0 {
+		var state closingMintsStateFile
+		if err := json.Unmarshal(data, &state); err == nil {
+			persisted = state.ClosingMints
+		} else {
+			log.Printf("MINT LIFECYCLE: ignoring unreadable closing state file %s: %v", path, err)
+		}
+	}
+
+	type restoredEntry struct{ url, reason string }
+	var restored []restoredEntry
+	t.mu.Lock()
+	t.closingStatePath = path
+	for url, reason := range persisted {
+		url = strings.TrimSpace(url)
+		if url == "" {
+			continue
+		}
+		reason = strings.TrimSpace(reason)
+		if reason == "" {
+			reason = "mint is closing"
+		}
+		if _, exists := t.closingMints[url]; exists {
+			continue
+		}
+		t.closingMints[url] = reason
+		t.reachableMints[url] = false
+		t.consecutiveSuccesses[url] = 0
+		restored = append(restored, restoredEntry{url: url, reason: reason})
+	}
+	t.mu.Unlock()
+	for _, entry := range restored {
+		log.Printf("MINT LIFECYCLE: restored closing state for mint=%s (%s) — kept excluded from advertisement/customer mint list; wallet balance and mint record preserved for operator migration/export", entry.url, entry.reason)
+	}
+}
+
+// persistClosingLocked atomically writes the current closing map to the
+// configured path. Caller holds t.mu.
+func (t *MintHealthTracker) persistClosingLocked() {
+	if t.closingStatePath == "" {
+		return
+	}
+	state := closingMintsStateFile{Version: 1, ClosingMints: make(map[string]string, len(t.closingMints))}
+	for url, reason := range t.closingMints {
+		state.ClosingMints[url] = reason
+	}
+	data, err := json.MarshalIndent(state, "", "  ")
+	if err != nil {
+		log.Printf("MINT LIFECYCLE: failed to encode closing state: %v", err)
+		return
+	}
+	dir := filepath.Dir(t.closingStatePath)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		log.Printf("MINT LIFECYCLE: failed to prepare closing state dir %s: %v", dir, err)
+		return
+	}
+	tmp, err := os.CreateTemp(dir, ".closing-mints-*.tmp")
+	if err != nil {
+		log.Printf("MINT LIFECYCLE: failed to create closing state temp file: %v", err)
+		return
+	}
+	tmpName := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpName)
+		}
+	}()
+	if err := tmp.Chmod(0600); err != nil {
+		_ = tmp.Close()
+		log.Printf("MINT LIFECYCLE: failed to chmod closing state temp file: %v", err)
+		return
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		log.Printf("MINT LIFECYCLE: failed to write closing state: %v", err)
+		return
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		log.Printf("MINT LIFECYCLE: failed to sync closing state: %v", err)
+		return
+	}
+	if err := tmp.Close(); err != nil {
+		log.Printf("MINT LIFECYCLE: failed to close closing state temp file: %v", err)
+		return
+	}
+	if err := os.Rename(tmpName, t.closingStatePath); err != nil {
+		log.Printf("MINT LIFECYCLE: failed to persist closing state: %v", err)
+		return
+	}
+	cleanup = false
+}
+
 // RecordQuoteClosing marks a mint as closing/sunset permanently (sticky) and
 // removes it from the customer-facing set immediately. The mint's wallet
 // balance/records are NOT deleted; an operator warning is logged once per
@@ -496,6 +611,7 @@ func (t *MintHealthTracker) setClosingLocked(key, reason string) (newly bool, fi
 	t.consecutiveSuccesses[key] = 0
 	t.consecutiveFailures[key] = t.failureThreshold
 	delete(t.quoteDemoted, key)
+	t.persistClosingLocked()
 	return !existed, fireSetChanged
 }
 
@@ -529,6 +645,9 @@ func (t *MintHealthTracker) ClearClosingMint(mintURL string) {
 	t.mu.Lock()
 	_, was := t.closingMints[key]
 	delete(t.closingMints, key)
+	if was {
+		t.persistClosingLocked()
+	}
 	t.mu.Unlock()
 	if was {
 		log.Printf("MINT LIFECYCLE: operator cleared closing state for mint=%s; it will be re-probed", key)
@@ -663,6 +782,9 @@ func (t *MintHealthTracker) RunInitialProbe() {
 	closingReasons := make(map[string]string, len(config.AcceptedMints))
 	var unprobed []string
 	for _, mint := range config.AcceptedMints {
+		if isClosing, _ := t.IsClosing(mint.URL); isClosing {
+			continue
+		}
 		remaining := time.Until(deadline)
 		if remaining <= 0 {
 			unprobed = append(unprobed, mint.URL)
@@ -700,6 +822,9 @@ func (t *MintHealthTracker) RunInitialProbe() {
 			log.Printf("MINT LIFECYCLE: mint=%s is CLOSING/SUNSET (%s) — removed from advertisement/customer mint list; wallet balance and mint record preserved for operator migration/export", url, closingReasons[url])
 			continue
 		}
+		if t.closingMints[url] != "" {
+			continue
+		}
 		if outcome.reachable() {
 			t.reachableMints[url] = true
 			t.consecutiveSuccesses[url] = t.recoveryThreshold
@@ -717,7 +842,7 @@ func (t *MintHealthTracker) RunInitialProbe() {
 
 	t.reachableCount = 0
 	for _, mint := range config.AcceptedMints {
-		if t.reachableMints[mint.URL] {
+		if t.reachableMints[mint.URL] && t.closingMints[mint.URL] == "" {
 			t.hadReachableMint = true
 			t.reachableCount++
 		}

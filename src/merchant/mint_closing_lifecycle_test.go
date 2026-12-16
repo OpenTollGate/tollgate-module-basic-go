@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -191,5 +193,75 @@ func TestClosingQuoteErrorIsStructuredAndDemotesSticky(t *testing.T) {
 	localErr := fmt.Errorf("%w: too many", ErrTooManyQuotes)
 	if isMintClosingError(localErr) {
 		t.Fatal("local quote-table refusal misclassified as closing")
+	}
+}
+
+func TestClosingMintsPersistAcrossTrackerRestart(t *testing.T) {
+	const mintClosing = "http://closing.test"
+	const mintLate = "http://late.test"
+	dir := t.TempDir()
+	statePath := filepath.Join(dir, "closing-mints.json")
+	cfg := mintConfigWithURLs(mintClosing, mintLate)
+	cfg.AcceptedMints[0].URL = mintClosing
+	cfg.AcceptedMints[1].URL = mintLate
+
+	tr1 := NewMintHealthTracker(&mockConfigProvider{config: cfg})
+	tr1.SetClosingMintsPath(statePath)
+	tr1.RecordQuoteClosing(mintClosing, "mint is closing: NUT-05 disabled")
+	tr1.RecordQuoteClosing(mintLate, "This mint is closing. Deposits and Lightning withdrawals are off.")
+
+	info, err := os.Stat(statePath)
+	if err != nil {
+		t.Fatalf("closing state file not written: %v", err)
+	}
+	if perm := info.Mode().Perm(); perm != 0600 {
+		t.Fatalf("closing state file mode=%o want 600", perm)
+	}
+
+	// Simulated restart: healthy /v1/info + keysets server must not re-admit a
+	// quote-refusal-closed mint (late.test has a healthy /v1/info in production).
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/info" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"nuts":{"4":{"methods":[{"method":"bolt11","unit":"sat"}],"disabled":false},"5":{"methods":[{"method":"bolt11","unit":"sat"}],"disabled":false}}}`))
+			return
+		}
+		writeKeysetsOK(w)
+	}))
+	defer srv.Close()
+	cfg.AcceptedMints[0].URL = srv.URL
+	cfg.AcceptedMints[1].URL = srv.URL + "/late"
+	statePath2 := filepath.Join(dir, "closing-mints-2.json")
+	// Persist the two URLs that match the probe server, then reload.
+	tr1b := NewMintHealthTracker(&mockConfigProvider{config: cfg})
+	tr1b.SetClosingMintsPath(statePath2)
+	tr1b.RecordQuoteClosing(cfg.AcceptedMints[0].URL, "closing A")
+	tr1b.RecordQuoteClosing(cfg.AcceptedMints[1].URL, "closing B")
+
+	tr2 := NewMintHealthTracker(&mockConfigProvider{config: cfg})
+	tr2.SetClosingMintsPath(statePath2)
+	if ok, _ := tr2.IsClosing(cfg.AcceptedMints[0].URL); !ok {
+		t.Fatal("restored tracker lost closing state for first mint")
+	}
+	if ok, _ := tr2.IsClosing(cfg.AcceptedMints[1].URL); !ok {
+		t.Fatal("restored tracker lost closing state for late-refusal mint")
+	}
+	tr2.RunInitialProbe()
+	if got := tr2.GetAdvertisedMintConfigs(); len(got) != 0 {
+		t.Fatalf("persisted closing mints were re-admitted after restart: %+v", got)
+	}
+	// Explicit operator override clears and persists the removal.
+	tr2.ClearClosingMint(cfg.AcceptedMints[1].URL)
+	if ok, _ := tr2.IsClosing(cfg.AcceptedMints[1].URL); ok {
+		t.Fatal("ClearClosingMint did not clear state")
+	}
+
+	tr3 := NewMintHealthTracker(&mockConfigProvider{config: cfg})
+	tr3.SetClosingMintsPath(statePath2)
+	if ok, _ := tr3.IsClosing(cfg.AcceptedMints[0].URL); !ok {
+		t.Fatal("first mint should still be closing after restart")
+	}
+	if ok, _ := tr3.IsClosing(cfg.AcceptedMints[1].URL); ok {
+		t.Fatal("cleared mint reappeared as closing after restart")
 	}
 }
