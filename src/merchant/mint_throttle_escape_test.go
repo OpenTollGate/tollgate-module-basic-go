@@ -45,6 +45,10 @@ func throttledKeysetsServer(t *testing.T, status func() int, retryAfter func() s
 	t.Helper()
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/info" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		atomic.AddInt32(hits, 1)
 		code := status()
 		if code == http.StatusOK {
