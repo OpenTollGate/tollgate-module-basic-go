@@ -85,11 +85,12 @@ unchanged.
   SSID and PSK are preserved as before. Persisting the chosen prefix
   (a UCI option or the setup flag file) is the cheap follow-up if that ever
   bites.
+- **Persistence (implemented, PR #1317):** the auto-selected /24 is stored in
+  `tollgate.private_subnet`; a provisioner can pin it with
+  `TOLLGATE_PRIVATE_SUBNET`; a re-run keeps it.
 - **Follow-up, out of scope here:** the Go service should own this decision
-  instead of the shell (setting `IPAddressRandomized` and acting on it, and
-  persisting the result) so that a management-subnet change is a service
-  action rather than a side effect of re-running first-boot setup. This
-  decision only fixes the address the bridge is configured with.
+  instead of the shell (setting `IPAddressRandomized` and acting on it) so a
+  management-subnet change is a service action rather than a setup side effect.
 - `tests/uci-defaults-private-subnet_test.sh` (offline: fake `uci`, fake `ip`,
   fake `hexdump`, no network) pins the behaviour: the deterministic candidate
   is kept when nothing collides, a colliding DHCP or static upstream forces a
