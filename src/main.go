@@ -860,6 +860,7 @@ func initUpstreamManager() {
 	resellerChecker := &resellerModeAdapter{cm: configManager}
 
 	upstreamManager = wireless_gateway_manager.NewUpstreamManager(sharedConnector, sharedScanner, resellerChecker, upstreamConfig)
+	upstreamManager.SetAPHealthMonitor(wireless_gateway_manager.NewAPHealthMonitor(wireless_gateway_manager.DefaultAPHealthConfig()))
 
 	go func() {
 		upstreamManager.Start(context.Background())

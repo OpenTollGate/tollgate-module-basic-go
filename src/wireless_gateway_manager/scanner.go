@@ -579,6 +579,9 @@ func (s *Scanner) resolveIwinfoDevice(radio string) string {
 type ubusRadioIface struct {
 	Section string `json:"section"`
 	Ifname  string `json:"ifname"`
+	Config  struct {
+		Mode string `json:"mode"`
+	} `json:"config"`
 }
 
 // ubusRadioStatus is one radio entry of `ubus call network.wireless status`,
@@ -622,11 +625,28 @@ func scanTargetsFromStatus(status map[string]ubusRadioStatus) []scanTarget {
 		if radio.Disabled || !radio.Up {
 			continue
 		}
+		// Prefer an associated STA interface for scanning: it is the natural
+		// scan vif and avoids poking an AP interface that may be serving
+		// clients (scanning through an AP interface can disrupt beacons on
+		// some drivers). Fall back to the first present interface when no STA
+		// exists (AP-only radio).
+		chosen := ""
 		for _, iface := range radio.Interfaces {
-			if iface.Ifname != "" {
-				targets = append(targets, scanTarget{Radio: section, Device: iface.Ifname})
+			if iface.Ifname != "" && strings.EqualFold(iface.Config.Mode, "sta") {
+				chosen = iface.Ifname
 				break
 			}
+		}
+		if chosen == "" {
+			for _, iface := range radio.Interfaces {
+				if iface.Ifname != "" {
+					chosen = iface.Ifname
+					break
+				}
+			}
+		}
+		if chosen != "" {
+			targets = append(targets, scanTarget{Radio: section, Device: chosen})
 		}
 	}
 	return targets
