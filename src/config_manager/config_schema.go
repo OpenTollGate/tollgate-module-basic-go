@@ -275,6 +275,27 @@ func GetConfigSchema() []FieldSchema {
 			},
 		},
 		{
+			Name: "ProviderTopup", JSONKey: "provider_topup", Type: "object",
+			Description: "Provider-funded credit: the customer pays the upstream provider's own " +
+				"Lightning invoice and the router grants access once the provider's balance rises. " +
+				"Disabled by default and inert until enabled; the credential file is a path, never " +
+				"the credential itself.",
+			Required: false, Editable: true,
+			Children: []FieldSchema{
+				{Name: "Enabled", JSONKey: "enabled", Type: "bool", Description: "Enable provider-funded credit on this router", Default: false, Required: true, Editable: true},
+				{Name: "Provider", JSONKey: "provider", Type: "string", Description: "Provider identifier (informational; the endpoints below are what is used)", Default: "silentlink", Required: false, Editable: true},
+				{Name: "BTCPayBaseURL", JSONKey: "btcpay_base_url", Type: "string", Description: "Public invoice-status base URL (must be https)", Default: "https://processor.silent.link", Required: false, Editable: true},
+				{Name: "APIBaseURL", JSONKey: "api_base_url", Type: "string", Description: "Invoice-creation and balance base URL (must be https)", Default: "https://silent.link", Required: false, Editable: true},
+				{Name: "CredentialFile", JSONKey: "credential_file", Type: "string", Description: "Path to the per-line credential file {\"imsi\",\"token\"}; read at call time and never logged", Default: "/etc/tollgate/silentlink-line.json", Required: false, Editable: true},
+				{Name: "StateFile", JSONKey: "state_file", Type: "string", Description: "Path to the durable purchase journal (one record per provider invoice)", Default: "/etc/tollgate/provider_topup_state.json", Required: false, Editable: true},
+				{Name: "PricePerMBMicroUSD", JSONKey: "price_per_mb_micro_usd", Type: "uint64", Description: "Price per decimal megabyte in micro-USD (1 USD = 1000000). No default: an enabled config must state it.", Default: uint64(0), Required: false, Editable: true},
+				{Name: "MinAmountMicroUSD", JSONKey: "min_amount_micro_usd", Type: "uint64", Description: "Smallest accepted payment in micro-USD", Default: uint64(50000), Required: false, Editable: true},
+				{Name: "MaxAmountMicroUSD", JSONKey: "max_amount_micro_usd", Type: "uint64", Description: "Largest accepted payment in micro-USD", Default: uint64(20000000), Required: false, Editable: true},
+				{Name: "PollIntervalSeconds", JSONKey: "poll_interval_seconds", Type: "int", Description: "Seconds between provider status polls", Default: 5, Required: false, Editable: true, Min: 1, Max: 300},
+				{Name: "CreditWaitSeconds", JSONKey: "credit_wait_seconds", Type: "int", Description: "Seconds a settled-but-uncredited payment is kept waiting before it is reported", Default: 180, Required: false, Editable: true, Min: 1, Max: 3600},
+			},
+		},
+		{
 			Name: "MaintainerNpub", JSONKey: "maintainer_npub", Type: "string",
 			Description: "The maintainer's Nostr public key (bech32 npub1…). Authorizes CVM control-plane write tools and is the discovery key the maintainer dashboard subscribes to, so one npub finds every tollgate it owns. Empty = unclaimed: the router still serves customers but cannot be managed remotely and appears in no fleet view.",
 			Default:     "", Required: false, Editable: true,

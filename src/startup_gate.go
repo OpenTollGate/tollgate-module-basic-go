@@ -193,6 +193,14 @@ func (startingMerchant) PurchaseSession(string, string) (*nostr.Event, error) {
 	return nil, errMerchantStarting
 }
 
+// GrantAllotment is behind the same boot gate: providercredit is only ever
+// constructed on a request, and a request cannot reach it while the merchant is
+// still starting. Answering errMerchantStarting keeps that true rather than
+// granting into a merchant whose wallet is not loaded.
+func (startingMerchant) GrantAllotment(string, uint64) error {
+	return errMerchantStarting
+}
+
 // GetAdvertisement is empty while starting: the routes that serve it are gated,
 // and an advertisement built from a wallet that is not loaded would advertise
 // the wrong thing.

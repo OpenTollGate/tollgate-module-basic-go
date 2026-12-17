@@ -387,6 +387,13 @@ type MerchantInterface interface {
 	// (#582); unresolvable identities are refused by the caller before this
 	// method runs.
 	PurchaseSession(cashuToken string, macAddress string) (*nostr.Event, error)
+	// GrantAllotment grants access for a payment a non-mint provider has
+	// already confirmed (see src/providercredit). It is the same
+	// post-confirmation path a Cashu or Lightning purchase takes: add to the
+	// watermark, then open the gate. It is additive and NOT idempotent — the
+	// caller owns exactly-once, which is why providercredit persists its
+	// "granting" intent before calling this.
+	GrantAllotment(macAddress string, allotment uint64) error
 	GetAdvertisement() string
 	StartPayoutRoutine()
 	StartDataUsageMonitoring()

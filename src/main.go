@@ -2014,6 +2014,17 @@ func registerAPIHandlers(mux *http.ServeMux) {
 		CorsMiddleware(requireStarted(handleLNInvoiceRoute))(w, r)
 	})
 
+	// /provider-invoice is provider-funded credit (src/providercredit): the same
+	// create -> surface BOLT11 -> poll -> grant state machine as /ln-invoice,
+	// with the upstream provider's own cashier as the quote provider. It is
+	// registered unconditionally and refuses with `provider-disabled` while the
+	// operator has not enabled it, so a portal can probe it and get a truthful
+	// answer instead of a 404.
+	mux.HandleFunc("/provider-invoice", func(w http.ResponseWriter, r *http.Request) {
+		mainLogger.WithField("remote_addr", r.RemoteAddr).Debug("Hit /provider-invoice endpoint")
+		CorsMiddleware(requireStarted(handleProviderInvoiceRoute))(w, r)
+	})
+
 	mux.HandleFunc("/balance", func(w http.ResponseWriter, r *http.Request) {
 		mainLogger.WithField("remote_addr", r.RemoteAddr).Debug("Hit /balance endpoint")
 		CorsMiddleware(requireStarted(HandleBalance))(w, r)
