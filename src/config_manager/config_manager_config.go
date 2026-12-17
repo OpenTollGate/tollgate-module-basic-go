@@ -122,18 +122,55 @@ type UpstreamWifiConfig struct {
 //
 // Password is a SECRET and must be redacted on read paths.
 type MPTCPBondingConfig struct {
-	Enabled      bool                `json:"enabled"`
-	Policy       string              `json:"policy,omitempty"`
-	Server       string              `json:"server,omitempty"`
-	Method       string              `json:"method,omitempty"`
-	Password     string              `json:"password,omitempty"`
-	Uplinks      []MPTCPUplinkConfig `json:"uplinks,omitempty"`
-	Subflows     int                 `json:"subflows,omitempty"`
-	SteeringCIDR string              `json:"steering_cidr,omitempty"`
-	SocksPort    int                 `json:"socks_port,omitempty"`
-	TproxyPort   int                 `json:"tproxy_port,omitempty"`
-	FwMark       string              `json:"fwmark,omitempty"`
-	FwMarkTable  int                 `json:"fwmark_table,omitempty"`
+	Enabled      bool                  `json:"enabled"`
+	Policy       string                `json:"policy,omitempty"`
+	Server       string                `json:"server,omitempty"`
+	Method       string                `json:"method,omitempty"`
+	Password     string                `json:"password,omitempty"`
+	Peers        []MPTCPBondPeerConfig `json:"peers,omitempty"`
+	Uplinks      []MPTCPUplinkConfig   `json:"uplinks,omitempty"`
+	Subflows     int                   `json:"subflows,omitempty"`
+	SteeringCIDR string                `json:"steering_cidr,omitempty"`
+	SocksPort    int                   `json:"socks_port,omitempty"`
+	TproxyPort   int                   `json:"tproxy_port,omitempty"`
+	FwMark       string                `json:"fwmark,omitempty"`
+	FwMarkTable  int                   `json:"fwmark_table,omitempty"`
+
+	// Rehoming policy. Defaults are deliberately slow: a flapping bond is
+	// worse than one that stays on a working peer.
+	ProbeInterval      int      `json:"probe_interval,omitempty"`
+	ProbeCommand       string   `json:"probe_command,omitempty"`
+	SwitchCooldown     int      `json:"switch_cooldown,omitempty"`
+	MaxSwitchesPerHour int      `json:"max_switches_per_hour,omitempty"`
+	HysteresisPct      float64  `json:"hysteresis_pct,omitempty"`
+	FailureThreshold   int      `json:"failure_threshold,omitempty"`
+	MaxLossPct         float64  `json:"max_loss_pct,omitempty"`
+	MaxRTTMs           float64  `json:"max_rtt_ms,omitempty"`
+	StatePath          string   `json:"state_path,omitempty"`
+	ApplyCommand       string   `json:"apply_command,omitempty"`
+	DiscoverRelays     []string `json:"discover_relays,omitempty"`
+	AdvertURLs         []string `json:"advert_urls,omitempty"`
+	AdvertRefresh      int      `json:"advert_refresh,omitempty"`
+	MaxPeerAge         int      `json:"max_peer_age,omitempty"`
+}
+
+// MPTCPBondPeerConfig is one candidate de-aggregation peer.
+//
+// Credential is a static seed fallback. The paid path receives an ephemeral
+// per-session password from the server and never persists it here.
+type MPTCPBondPeerConfig struct {
+	ID              string `json:"id,omitempty"`
+	Endpoint        string `json:"endpoint"`
+	Method          string `json:"method,omitempty"`
+	Credential      string `json:"credential,omitempty"`
+	Mint            string `json:"mint,omitempty"`
+	Metric          string `json:"metric,omitempty"`
+	PricePerStep    uint64 `json:"price_per_step,omitempty"`
+	StepSize        uint64 `json:"step_size,omitempty"`
+	MinSteps        uint64 `json:"min_steps,omitempty"`
+	PaymentEndpoint string `json:"payment_endpoint,omitempty"`
+	Priority        int    `json:"priority,omitempty"`
+	Transport       string `json:"transport,omitempty"`
 }
 
 // MPTCPUplinkConfig is one member of the bond. Address may be empty, in which
