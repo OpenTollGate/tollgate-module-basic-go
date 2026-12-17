@@ -45,6 +45,12 @@ var ErrMintRateLimited = errors.New("mint rate limited invoice creation")
 // advertising a mint that passes /v1/keysets but cannot serve purchases.
 var ErrMintInvoiceFailed = errors.New("mint failed to create invoice")
 
+// ErrMintClosing is returned when the mint reports it is closing/sunsetting
+// (for example disabling NUT-04 invoice creation or NUT-05 withdrawals). The
+// health tracker marks it closing permanently (sticky) and removes it from the
+// advertisement; callers return a distinct structured refusal.
+var ErrMintClosing = errors.New("mint is closing")
+
 // ErrAccessGrantNotApplied reports a purchase that was PAID and whose access
 // could NOT be applied: the invoice settled (the value is in the operator's
 // wallet), and the gate could not be opened for the client, so the customer has
@@ -180,6 +186,12 @@ func (m *Merchant) RequestLightningInvoice(macAddress, mintURL string, amount ui
 
 	quote, err := m.tollwallet.RequestMintQuote(amount, mintURL)
 	if err != nil {
+		if isMintClosingError(err) {
+			if m.mintHealthTracker != nil {
+				m.mintHealthTracker.RecordQuoteClosing(mintURL, err.Error())
+			}
+			return nil, fmt.Errorf("%w: %s: %v", ErrMintClosing, mintURL, err)
+		}
 		if m.mintHealthTracker != nil {
 			m.mintHealthTracker.RecordQuoteFailure(mintURL, err)
 		}

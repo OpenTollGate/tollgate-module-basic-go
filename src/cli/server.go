@@ -594,6 +594,22 @@ func (s *CLIServer) handleHealthCommand() CLIResponse {
 		"wallet_ok": s.merchantProvider != nil && s.merchantProvider.GetMerchant() != nil,
 		"uptime":    time.Since(s.startTime).String(),
 	}
+	// Expose closing/sunset mints to the operator (the same state logged once
+	// as MINT LIFECYCLE and removed from advertisement). Optional interface so
+	// lightweight test stubs keep working.
+	if s.merchantProvider != nil {
+		if m := s.merchantProvider.GetMerchant(); m != nil {
+			if provider, ok := m.(interface {
+				GetMintHealthTracker() *merchant.MintHealthTracker
+			}); ok {
+				if tracker := provider.GetMintHealthTracker(); tracker != nil {
+					if closing := tracker.GetClosingMints(); len(closing) > 0 {
+						health["closing_mints"] = closing
+					}
+				}
+			}
+		}
+	}
 	return CLIResponse{
 		Success:   true,
 		Message:   "healthy",
