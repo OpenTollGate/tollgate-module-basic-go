@@ -93,6 +93,8 @@ func testHandler(method string, _ json.RawMessage) (any, error) {
 		return uint64(21), nil
 	case "request_melt_quote":
 		return map[string]any{"quote_id": "m1", "amount": 10, "fee_reserve": 1, "state": 0, "expiry": 99}, nil
+	case "melt_quote_state":
+		return map[string]any{"quote_id": "m1", "amount": 10, "fee_reserve": 1, "state": 1, "expiry": 99}, nil
 	case "melt":
 		return map[string]any{"quote_id": "m1", "paid": true, "preimage": "ff"}, nil
 	case "swap_fee_sats":
@@ -166,6 +168,9 @@ func TestSidecarWalletContract(t *testing.T) {
 	}
 	if q, err := sw.RequestMeltQuote("lnbc1", "https://mint.example"); err != nil || q.QuoteID != "m1" {
 		t.Errorf("RequestMeltQuote = %+v, %v", q, err)
+	}
+	if st, err := sw.CheckMeltQuoteState("m1"); err != nil || st.QuoteID != "m1" || st.State != StatePaid {
+		t.Errorf("CheckMeltQuoteState = %+v, %v", st, err)
 	}
 	if r, err := sw.Melt("m1"); err != nil || !r.Paid || r.Preimage != "ff" {
 		t.Errorf("Melt = %+v, %v", r, err)

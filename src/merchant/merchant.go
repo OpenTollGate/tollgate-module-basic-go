@@ -459,6 +459,9 @@ type Merchant struct {
 	lightningQuotes  map[string]*lightningQuoteRecord
 	lightningQuoteMu sync.RWMutex
 	quoteStore       *quoteStore
+	// closing-mint fund migration state (guarded melt/export).
+	closingMigrationMu           sync.Mutex
+	closingMigrationPathOverride string
 	// mintQuoteBudget is the self-imposed outbound budget toward each mint. It is
 	// a value so `&Merchant{}` literals keep working; its zero value is usable.
 	mintQuoteBudget mintQuoteBudget
@@ -1537,6 +1540,13 @@ func (m *Merchant) stopPayoutAndJanitor() {
 //     balance stays in the wallet and the next cycle after the mint answers
 //     again picks it up — this is a delay, not a loss of value.
 func (m *Merchant) runPayoutForMint(mintConfig config_manager.MintConfig) {
+	if isClosing, _ := m.mintHealthTracker.IsClosing(mintConfig.URL); isClosing {
+		// Closing/sunset mints are not normal payout targets: run the guarded
+		// migration state machine instead (warn-only unless auto_migrate is
+		// explicitly enabled).
+		m.autoHandleClosingMint(mintConfig.URL)
+		return
+	}
 	if !m.mintHealthTracker.IsReachable(mintConfig.URL) {
 		return
 	}
