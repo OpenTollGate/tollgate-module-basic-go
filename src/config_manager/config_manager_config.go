@@ -15,18 +15,32 @@ const profitShareSumTolerance = 1e-6
 // Config represents the main configuration for the Tollgate service.
 type Config struct {
 	// MultiWAN is optional declared intent; validation and policy derivation live in multi_wan.
-	MultiWAN         *MultiWANConfig     `json:"multi_wan,omitempty"`
-	ConfigVersion    string              `json:"config_version"`
-	LogLevel         string              `json:"log_level"`
-	AcceptedMints    []MintConfig        `json:"accepted_mints"`
-	ProfitShare      []ProfitShareConfig `json:"profit_share"`
-	StepSize         uint64              `json:"step_size"`
-	Margin           float64             `json:"margin,omitempty"`
-	Metric           string              `json:"metric"`
-	ShowSetup        bool                `json:"show_setup"`
-	ResellerMode     bool                `json:"reseller_mode"`
-	RedirectURL      string              `json:"redirect_url,omitempty"`
-	AuthDelaySeconds int                 `json:"auth_delay_seconds,omitempty"`
+	MultiWAN      *MultiWANConfig     `json:"multi_wan,omitempty"`
+	ConfigVersion string              `json:"config_version"`
+	LogLevel      string              `json:"log_level"`
+	AcceptedMints []MintConfig        `json:"accepted_mints"`
+	ProfitShare   []ProfitShareConfig `json:"profit_share"`
+	StepSize      uint64              `json:"step_size"`
+	Margin        float64             `json:"margin,omitempty"`
+	Metric        string              `json:"metric"`
+	ShowSetup     bool                `json:"show_setup"`
+	ResellerMode  bool                `json:"reseller_mode"`
+	// DiscoveryPublish opts this gate IN to announcing itself on Nostr
+	// relays. It is OFF by default and stays off unless an operator turns it
+	// on, because publishing is a privacy decision the operator owns: an
+	// advert carries the merchant npub, the price, the mint URLs and the
+	// country, and a relay keeps it after TTLs lapse on some implementations.
+	//
+	// Nothing is inferred when it is on. Relays and Country come from config
+	// and only from config; an empty relay list means "publish nowhere" and
+	// is not treated as "use a default list". The advert is a HINT: price,
+	// country and mint are unverified claims, and a client must still ask the
+	// gate over the network before paying.
+	//
+	// See docs/architecture/discovery-publish-decision.md.
+	DiscoveryPublish DiscoveryPublishConfig `json:"discovery_publish,omitempty"`
+	RedirectURL      string                 `json:"redirect_url,omitempty"`
+	AuthDelaySeconds int                    `json:"auth_delay_seconds,omitempty"`
 	// Wallet selects the Cashu backend the merchant service runs on
 	// (#1139): "" or "default" = the in-process gonuts wallet (identical
 	// to the pre-selection behavior for legacy configs without the

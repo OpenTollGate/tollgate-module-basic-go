@@ -58,6 +58,28 @@ func GetConfigSchema() []FieldSchema {
 			Description: "Buy upstream access from a peer and resell it to customers (reseller mode). On by default; turn it off to opt out.", Default: true, Required: true, Editable: true,
 		},
 		{
+			Name: "DiscoveryPublish", JSONKey: "discovery_publish", Type: "object",
+			Description: "Announce this gate on Nostr relays so clients can find it. Off by default: publishing a price and a country is the operator's decision, not a default.", Required: false, Editable: true,
+			Children: []FieldSchema{
+				{
+					Name: "Enabled", JSONKey: "enabled", Type: "bool",
+					Description: "Master switch. Off means publish nowhere, even if relays are listed.", Default: false, Required: false, Editable: true,
+				},
+				{
+					Name: "Relays", JSONKey: "relays", Type: "array",
+					Description: "wss:// relays to publish to. Empty means publish nowhere; there is no default list.", Required: false, Editable: true,
+				},
+				{
+					Name: "Country", JSONKey: "country", Type: "string",
+					Description: "ISO 3166-1 alpha-2 country to advertise (e.g. \"DE\"). Empty omits the tag. Never derived from geo-IP.", Required: false, Editable: true,
+				},
+				{
+					Name: "RepublishSeconds", JSONKey: "republish_seconds", Type: "int",
+					Description: "How often to republish while enabled, in seconds. 0 takes the default.", Default: 0, Required: false, Editable: true, Min: 0,
+				},
+			},
+		},
+		{
 			Name: "AuthDelaySeconds", JSONKey: "auth_delay_seconds", Type: "int",
 			Description: "Delay in seconds before authorizing MAC after payment (0 = immediate)", Default: 0, Required: false, Editable: true, Min: 0, Max: 300,
 		},
