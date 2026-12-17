@@ -472,10 +472,22 @@ func postTokenToUpstream(gatewayIP, token string) (uint64, error) {
 		"allotment": allotment,
 	}).Info("✅ Payment accepted by upstream")
 
-	go triggerNdsSession(gatewayIP)
+	go ndsTrigger(gatewayIP)
 
 	return allotment, nil
 }
+
+// ndsTrigger pokes the gateway's NDS portal after a payment is accepted.
+//
+// It is a variable so tests can replace it. The real poke performs an HTTP GET
+// with a 10s timeout and logs on completion, so an unstubbed call can outlive
+// the test that started it and write into whichever buffer the next test
+// installed as the log destination — a data race under -race, reproducible when
+// TestForwardFirstProofRefusesSecondProofAfterComplete and
+// TestPerformRequest_AcceptsParameterisedJSONContentType are scheduled
+// adjacently. Production behaviour is unchanged: the default is the real poke,
+// still fire-and-forget.
+var ndsTrigger = triggerNdsSession
 
 func triggerNdsSession(gatewayIP string) {
 	// SSRF guard: reject loopback, link-local, and unspecified addresses so a
