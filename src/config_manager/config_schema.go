@@ -66,6 +66,41 @@ func GetConfigSchema() []FieldSchema {
 			Description: "URL to redirect clients to after payment (empty = no redirect)", Default: "", Required: false, Editable: true,
 		},
 		{
+			Name: "UplinkGate", JSONKey: "uplink_gate", Type: "string",
+			Description: "Whether to refuse sales this router cannot justify with its own path measurement: off (default, no gate), observe (log the decision, never refuse), or enforce (refuse before any money moves when a path probe has not reported carrying). An unknown value is treated as off.",
+			Default:     "off", Required: false, Editable: true,
+		},
+		{
+			Name: "UplinkGateProbeURL", JSONKey: "uplink_gate_probe_url", Type: "string",
+			Description: "URL fetched through the path this router sells to decide whether it is carrying. Must return 200. Required for enforce: without it the gate would deny forever, so enforce refuses to arm.",
+			Default:     "", Required: false, Editable: true,
+		},
+		{
+			Name: "UplinkGateProbeBytes", JSONKey: "uplink_gate_probe_bytes", Type: "int",
+			Description: "Minimum payload in bytes the probe must receive. A short body counts as failure, because a captive portal can answer 200 with a page. 0 means no size requirement, which is weaker than the probe is meant to be.",
+			Default:     0, Required: false, Editable: true, Min: 0,
+		},
+		{
+			Name: "UplinkGateProbeBody", JSONKey: "uplink_gate_probe_body", Type: "string",
+			Description: "Optional string that must appear in the probe response, so a substituted origin is detected rather than counted as success.",
+			Default:     "", Required: false, Editable: true,
+		},
+		{
+			Name: "ReserveAlarmBelowSat", JSONKey: "reserve_alarm_below_sat", Type: "int",
+			Description: "Warn the operator when the local wallet falls below this many sat. 0 disables it. This is an alarm only: selling is unaffected, because the customer's whole token is forwarded upstream.",
+			Default:     0, Required: false, Editable: true, Min: 0,
+		},
+		{
+			Name: "ReserveTargetSat", JSONKey: "reserve_target_sat", Type: "int",
+			Description: "Balance the operator would like to hold, reported as headroom. Advisory only; nothing refuses a sale because of it.",
+			Default:     0, Required: false, Editable: true, Min: 0,
+		},
+		{
+			Name: "ReservePrefund", JSONKey: "reserve_prefund", Type: "bool",
+			Description: "The operator has opted into keeping a funded wallet. Off by default and not a failure: the first sale works with no funds by forwarding the customer's token.",
+			Default:     false, Required: false, Editable: true,
+		},
+		{
 			Name: "AcceptedMints", JSONKey: "accepted_mints", Type: "array",
 			Description: "List of accepted Cashu mints", Required: true, Editable: true,
 			Children: []FieldSchema{
