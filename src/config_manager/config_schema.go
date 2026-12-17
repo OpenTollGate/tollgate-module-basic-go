@@ -58,6 +58,18 @@ func GetConfigSchema() []FieldSchema {
 			Description: "Buy upstream access from a peer and resell it to customers (reseller mode). On by default; turn it off to opt out.", Default: true, Required: true, Editable: true,
 		},
 		{
+			Name: "SaleGateEnforce", JSONKey: "sale_gate_enforce", Type: "bool",
+			Description: "Refuse new paid sales unless this router measures the customer path as carrying (UPLINK-01 evidence). Off by default: on a router with no evidence producer it would refuse every sale.", Default: false, Required: true, Editable: true,
+		},
+		{
+			Name: "UplinkEvidencePath", JSONKey: "uplink_evidence_path", Type: "string",
+			Description: "Where the UPLINK-01 evidence envelope is written (empty = the default run path). Read only when sale_gate_enforce is on.", Default: "", Required: false, Editable: true,
+		},
+		{
+			Name: "SaleGateRelays", JSONKey: "sale_gate_relays", Type: "string",
+			Description: "Comma-separated relays the offer is published to when sale_gate_enforce is on. Empty refuses to install: a seller that cannot be found is not selling.", Default: "", Required: false, Editable: true,
+		},
+		{
 			Name: "AuthDelaySeconds", JSONKey: "auth_delay_seconds", Type: "int",
 			Description: "Delay in seconds before authorizing MAC after payment (0 = immediate)", Default: 0, Required: false, Editable: true, Min: 0, Max: 300,
 		},

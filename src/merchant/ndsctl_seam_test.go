@@ -71,6 +71,17 @@ func TestMain(m *testing.M) {
 	}
 	ndsctlSeamLogPath = logPath
 
+	// The merchant suite exercises the purchase path itself, so it starts with an
+	// allowing gate installed: the gate is a separate concern with its own tests, and
+	// a suite that silently tested the refusal path instead of its own subject would
+	// be worse than one that fails. Tests that need the gate closed install their own
+	// and restore this one.
+	if err := InstallSaleGate(fixedGate{}); err != nil {
+		fmt.Fprintf(os.Stderr, "install test sale gate: %v\n", err)
+		os.RemoveAll(binDir)
+		os.Exit(1)
+	}
+
 	code := m.Run()
 	os.RemoveAll(binDir)
 	os.Exit(code)
