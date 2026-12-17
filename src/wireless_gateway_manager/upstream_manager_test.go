@@ -183,6 +183,7 @@ func TestUpstreamManager_RunScanCycle_NoActiveUpstream(t *testing.T) {
 	config := DefaultUpstreamManagerConfig()
 
 	um := NewUpstreamManager(connector, scanner, reseller, config)
+	um.postSwitchVerifyFn = func(string, string, uint64) {}
 
 	scanner.On("ScanAllRadios").Return([]NetworkInfo{
 		{SSID: "MyNet", Signal: -45, Radio: "radio0"},
@@ -205,6 +206,7 @@ func TestUpstreamManager_RunScanCycle_BelowHysteresis_NoSwitch(t *testing.T) {
 	config := DefaultUpstreamManagerConfig()
 
 	um := NewUpstreamManager(connector, scanner, reseller, config)
+	um.postSwitchVerifyFn = func(string, string, uint64) {}
 
 	scanner.On("ScanAllRadios").Return([]NetworkInfo{
 		{SSID: "MyNet", Signal: -55, Radio: "radio0"},
@@ -225,6 +227,7 @@ func TestUpstreamManager_RunScanCycle_AboveHysteresis_Switches(t *testing.T) {
 	config := DefaultUpstreamManagerConfig()
 
 	um := NewUpstreamManager(connector, scanner, reseller, config)
+	um.postSwitchVerifyFn = func(string, string, uint64) {}
 
 	scanner.On("ScanAllRadios").Return([]NetworkInfo{
 		{SSID: "MyNet", Signal: -40, Radio: "radio0"},
@@ -247,6 +250,7 @@ func TestUpstreamManager_RunScanCycle_BelowSignalFloor(t *testing.T) {
 	config := DefaultUpstreamManagerConfig()
 
 	um := NewUpstreamManager(connector, scanner, reseller, config)
+	um.postSwitchVerifyFn = func(string, string, uint64) {}
 
 	scanner.On("ScanAllRadios").Return([]NetworkInfo{
 		{SSID: "MyNet", Signal: -80, Radio: "radio0"},
@@ -269,6 +273,7 @@ func TestUpstreamManager_RunScanCycle_ScanFails(t *testing.T) {
 	config := DefaultUpstreamManagerConfig()
 
 	um := NewUpstreamManager(connector, scanner, reseller, config)
+	um.postSwitchVerifyFn = func(string, string, uint64) {}
 
 	scanner.On("ScanAllRadios").Return([]NetworkInfo{}, assert.AnError)
 
@@ -502,6 +507,7 @@ func TestUpstreamManager_CircuitBreaker_SkipsScanCycleWhenInCooldown(t *testing.
 	config := DefaultUpstreamManagerConfig()
 
 	um := NewUpstreamManager(connector, scanner, reseller, config)
+	um.postSwitchVerifyFn = func(string, string, uint64) {}
 
 	um.recordSwitchFailure()
 	um.recordSwitchFailure()
@@ -537,6 +543,7 @@ func TestUpstreamManager_SwitchFailure_CountsAndCooldowns(t *testing.T) {
 	config := DefaultUpstreamManagerConfig()
 
 	um := NewUpstreamManager(connector, scanner, reseller, config)
+	um.postSwitchVerifyFn = func(string, string, uint64) {}
 
 	scanner.On("ScanAllRadios").Return([]NetworkInfo{
 		{SSID: "MyNet", Signal: -40, Radio: "radio0"},
@@ -573,7 +580,12 @@ func TestUpstreamManager_PostSwitch_NoBlacklistWhenConnectivityOK(t *testing.T) 
 	}, nil)
 	connector.On("SwitchUpstream", "upstream_old", "upstream_mynet", "MyNet", "").Return(nil)
 
+	// The post-switch check is detached. Give it the expectation it will make
+	// and wait for it, so the assertion observes the check instead of racing
+	// it, and the check cannot reach the mock after the test returns.
+	connector.On("GetActiveSTA").Return(nil, assert.AnError)
 	um.runScanCycle("upstream_old", "OldNet", "", -90, "emergency", false)
+	um.WaitBackground()
 
 	assert.False(t, um.isBlacklisted("MyNet", ""), "SSID should NOT be blacklisted when post-switch ping succeeds")
 	assert.True(t, um.isBlacklisted("OldNet", ""), "Old SSID should be blacklisted (emergency switch)")

@@ -18,6 +18,7 @@ import (
 func TestAutomaticSwitchAndManualWriterBoundary(t *testing.T) {
 	c, scanner := &MockConnector{}, &MockScanner{}
 	um := NewUpstreamManager(c, scanner, nil, DefaultUpstreamManagerConfig())
+	um.postSwitchVerifyFn = func(string, string, uint64) {}
 	um.DiscoveryLog = NewDiscoveryLogger(filepath.Join(t.TempDir(), "discovery.jsonl"))
 	scanner.On("ScanAllRadios").Return([]NetworkInfo{{SSID: "SavedBackup", Signal: -70, Radio: "radio1"}}, nil)
 	c.On("GetSTASections").Return([]STASection{{Name: "backup", SSID: "SavedBackup", Disabled: true}}, nil)
