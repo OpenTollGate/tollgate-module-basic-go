@@ -41,6 +41,12 @@ func TestLnInvoiceStructuredMintErrors(t *testing.T) {
 			wantCode:   "mint-invoice-failed",
 		},
 		{
+			name:       "mint closing",
+			err:        fmt.Errorf("%w: %s: %v", merchant.ErrMintClosing, "https://mint.example", "internal detail"),
+			wantStatus: http.StatusBadGateway,
+			wantCode:   "mint-closing",
+		},
+		{
 			name:       "mint rate limited",
 			err:        fmt.Errorf("%w: %s: %v", merchant.ErrMintRateLimited, "https://mint.example", "HTTP 429: internal detail"),
 			wantStatus: http.StatusTooManyRequests,

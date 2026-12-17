@@ -2,9 +2,12 @@ package merchant
 
 import (
 	"encoding/json"
+	"io"
 	"log"
 	"math"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -142,6 +145,19 @@ type MintHealthTracker struct {
 	// from the customer-facing advertisement until a quote succeeds again.
 	quoteDemoted map[string]bool
 
+	// closingMints holds mints detected as closing/sunset (NUT-04/NUT-05
+	// disabled in /v1/info, or a closing/sunset refusal on quote creation).
+	// Closing is sticky: keysets probes cannot re-admit the mint, and it is
+	// omitted from the advertisement while its wallet balance/records are
+	// preserved for the operator to migrate or export. ClearClosingMint is the
+	// explicit operator override.
+	closingMints map[string]string
+	// closingStatePath is where sticky closing classifications are persisted
+	// so a quote-refusal closing mint stays excluded across service restarts
+	// and reboots. Empty disables persistence (unit tests constructing the
+	// tracker directly); production sets it next to the wallet/config files.
+	closingStatePath string
+
 	// retryAfterCap is how long a mint's own Retry-After may hold our probes off
 	// (see defaultRetryAfterCap). A field rather than a constant read at the call
 	// site so a router can tune it and a test can shorten it — the same shape the
@@ -188,6 +204,7 @@ func NewMintHealthTracker(configProvider mintConfigProvider) *MintHealthTracker 
 		persistentlyThrottled:    make(map[string]bool),
 		persistentThrottleProbes: uint8(probes),
 		quoteDemoted:             make(map[string]bool),
+		closingMints:             make(map[string]string),
 		nextProbeAfter:           make(map[string]time.Time),
 		retryAfterCap:            time.Duration(capSeconds) * time.Second,
 
@@ -327,7 +344,7 @@ func (t *MintHealthTracker) GetReachableMintConfigs() []config_manager.MintConfi
 
 	var reachable []config_manager.MintConfig
 	for _, mint := range config.AcceptedMints {
-		if t.reachableMints[mint.URL] {
+		if t.reachableMints[mint.URL] && t.closingMints[mint.URL] == "" {
 			reachable = append(reachable, mint)
 		}
 	}
@@ -378,7 +395,7 @@ func (t *MintHealthTracker) GetAdvertisedMintConfigs() []config_manager.MintConf
 	reachable := make([]config_manager.MintConfig, 0, len(config.AcceptedMints))
 	advertised := make([]config_manager.MintConfig, 0, len(config.AcceptedMints))
 	for _, mint := range config.AcceptedMints {
-		if !t.reachableMints[mint.URL] {
+		if !t.reachableMints[mint.URL] || t.closingMints[mint.URL] != "" {
 			continue
 		}
 		reachable = append(reachable, mint)
@@ -447,6 +464,219 @@ func (t *MintHealthTracker) resolveMintKey(mintURL string) string {
 	return mintURL
 }
 
+type closingMintsStateFile struct {
+	Version      int               `json:"version"`
+	ClosingMints map[string]string `json:"closing_mints"`
+}
+
+// SetClosingMintsPath enables persistence of sticky closing-mint state at path
+// and restores any previously persisted classifications before the initial
+// probe runs. Restored mints are not re-probed/re-admitted until an explicit
+// ClearClosingMint operator override.
+func (t *MintHealthTracker) SetClosingMintsPath(path string) {
+	if path == "" {
+		return
+	}
+	var persisted map[string]string
+	if data, err := os.ReadFile(path); err == nil && len(data) > 0 {
+		var state closingMintsStateFile
+		if err := json.Unmarshal(data, &state); err == nil {
+			persisted = state.ClosingMints
+		} else {
+			log.Printf("MINT LIFECYCLE: ignoring unreadable closing state file %s: %v", path, err)
+		}
+	}
+
+	type restoredEntry struct{ url, reason string }
+	var restored []restoredEntry
+	t.mu.Lock()
+	t.closingStatePath = path
+	for url, reason := range persisted {
+		url = strings.TrimSpace(url)
+		if url == "" {
+			continue
+		}
+		reason = strings.TrimSpace(reason)
+		if reason == "" {
+			reason = "mint is closing"
+		}
+		if _, exists := t.closingMints[url]; exists {
+			continue
+		}
+		t.closingMints[url] = reason
+		t.reachableMints[url] = false
+		t.consecutiveSuccesses[url] = 0
+		restored = append(restored, restoredEntry{url: url, reason: reason})
+	}
+	t.mu.Unlock()
+	for _, entry := range restored {
+		log.Printf("MINT LIFECYCLE: restored closing state for mint=%s (%s) — kept excluded from advertisement/customer mint list; wallet balance and mint record preserved for operator migration/export", entry.url, entry.reason)
+	}
+}
+
+// persistClosingLocked atomically writes the current closing map to the
+// configured path. Caller holds t.mu.
+func (t *MintHealthTracker) persistClosingLocked() {
+	if t.closingStatePath == "" {
+		return
+	}
+	state := closingMintsStateFile{Version: 1, ClosingMints: make(map[string]string, len(t.closingMints))}
+	for url, reason := range t.closingMints {
+		state.ClosingMints[url] = reason
+	}
+	data, err := json.MarshalIndent(state, "", "  ")
+	if err != nil {
+		log.Printf("MINT LIFECYCLE: failed to encode closing state: %v", err)
+		return
+	}
+	dir := filepath.Dir(t.closingStatePath)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		log.Printf("MINT LIFECYCLE: failed to prepare closing state dir %s: %v", dir, err)
+		return
+	}
+	tmp, err := os.CreateTemp(dir, ".closing-mints-*.tmp")
+	if err != nil {
+		log.Printf("MINT LIFECYCLE: failed to create closing state temp file: %v", err)
+		return
+	}
+	tmpName := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpName)
+		}
+	}()
+	if err := tmp.Chmod(0600); err != nil {
+		_ = tmp.Close()
+		log.Printf("MINT LIFECYCLE: failed to chmod closing state temp file: %v", err)
+		return
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		log.Printf("MINT LIFECYCLE: failed to write closing state: %v", err)
+		return
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		log.Printf("MINT LIFECYCLE: failed to sync closing state: %v", err)
+		return
+	}
+	if err := tmp.Close(); err != nil {
+		log.Printf("MINT LIFECYCLE: failed to close closing state temp file: %v", err)
+		return
+	}
+	if err := os.Rename(tmpName, t.closingStatePath); err != nil {
+		log.Printf("MINT LIFECYCLE: failed to persist closing state: %v", err)
+		return
+	}
+	cleanup = false
+}
+
+// RecordQuoteClosing marks a mint as closing/sunset permanently (sticky) and
+// removes it from the customer-facing set immediately. The mint's wallet
+// balance/records are NOT deleted; an operator warning is logged once per
+// mint transition. ClearClosingMint is the explicit override.
+func (t *MintHealthTracker) RecordQuoteClosing(mintURL, reason string) {
+	key := t.resolveMintKey(mintURL)
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		reason = "mint is closing"
+	}
+	if len(reason) > 240 {
+		reason = reason[:240] + "..."
+	}
+	t.mu.Lock()
+	newly, fire := t.setClosingLocked(key, reason)
+	var callback func()
+	if fire && t.onReachableSetChanged != nil {
+		callback = t.onReachableSetChanged
+	}
+	t.mu.Unlock()
+	if newly {
+		log.Printf("MINT LIFECYCLE: mint=%s is CLOSING/SUNSET (%s) — removed from advertisement/customer mint list; wallet balance and mint record preserved for operator migration/export", key, reason)
+	}
+	if callback != nil {
+		go callback()
+	}
+}
+
+func (t *MintHealthTracker) setClosingLocked(key, reason string) (newly bool, fireSetChanged bool) {
+	_, existed := t.closingMints[key]
+	t.closingMints[key] = reason
+	fireSetChanged = t.reachableMints[key]
+	if fireSetChanged {
+		t.reachableCount--
+	}
+	t.reachableMints[key] = false
+	t.consecutiveSuccesses[key] = 0
+	t.consecutiveFailures[key] = t.failureThreshold
+	delete(t.quoteDemoted, key)
+	t.persistClosingLocked()
+	return !existed, fireSetChanged
+}
+
+// IsClosing reports whether mintURL has been classified as closing/sunset and
+// the operator-facing reason.
+func (t *MintHealthTracker) IsClosing(mintURL string) (bool, string) {
+	key := t.resolveMintKey(mintURL)
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	reason := t.closingMints[key]
+	return reason != "", reason
+}
+
+// GetClosingMints returns a copy of the closing/sunset map for health/CLI
+// diagnostics.
+func (t *MintHealthTracker) GetClosingMints() map[string]string {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	out := make(map[string]string, len(t.closingMints))
+	for k, v := range t.closingMints {
+		out[k] = v
+	}
+	return out
+}
+
+// ClearClosingMint is the explicit operator override: it removes the sticky
+// closing classification so the next probe may re-admit the mint if it truly
+// recovered.
+func (t *MintHealthTracker) ClearClosingMint(mintURL string) {
+	key := t.resolveMintKey(mintURL)
+	t.mu.Lock()
+	_, was := t.closingMints[key]
+	delete(t.closingMints, key)
+	if was {
+		t.persistClosingLocked()
+	}
+	t.mu.Unlock()
+	if was {
+		log.Printf("MINT LIFECYCLE: operator cleared closing state for mint=%s; it will be re-probed", key)
+	}
+}
+
+// isMintClosingError recognises terminal closure/sunset refusals from a mint's
+// quote endpoint (e.g. Coinos: "This mint is closing. Deposits and Lightning
+// withdrawals are off...").
+func isMintClosingError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	for _, marker := range []string{
+		"mint is closing",
+		"mint closing",
+		"withdrawals are off",
+		"lightning withdrawals are off",
+		"mint is shutting down",
+		"mint has closed",
+	} {
+		if strings.Contains(msg, marker) {
+			return true
+		}
+	}
+	return false
+}
+
 // RecordQuoteFailure feeds an invoice-creation failure from RequestMintQuote
 // back into mint health. A mint that passes the /v1/keysets probe can still
 // fail /v1/mint/quote/bolt11:
@@ -460,6 +690,17 @@ func (t *MintHealthTracker) resolveMintKey(mintURL string) string {
 // they are decided before RequestMintQuote and say nothing about mint health.
 func (t *MintHealthTracker) RecordQuoteFailure(mintURL string, err error) {
 	key := t.resolveMintKey(mintURL)
+	if isMintClosingError(err) {
+		reason := "mint is closing"
+		if err != nil {
+			reason = strings.TrimSpace(err.Error())
+			if len(reason) > 240 {
+				reason = reason[:240] + "..."
+			}
+		}
+		t.RecordQuoteClosing(key, reason)
+		return
+	}
 	if isRateLimitError(err) {
 		t.mu.Lock()
 		t.quoteDemoted[key] = true
@@ -483,6 +724,10 @@ func (t *MintHealthTracker) RecordQuoteFailure(mintURL string, err error) {
 func (t *MintHealthTracker) RecordQuoteSuccess(mintURL string) {
 	key := t.resolveMintKey(mintURL)
 	t.mu.Lock()
+	if t.closingMints[key] != "" {
+		t.mu.Unlock()
+		return
+	}
 	delete(t.quoteDemoted, key)
 	delete(t.persistentlyThrottled, key)
 	t.consecutiveThrottles[key] = 0
@@ -534,8 +779,12 @@ func (t *MintHealthTracker) RunInitialProbe() {
 	log.Printf("RunInitialProbe: probing %d mint(s), startup budget %s", len(config.AcceptedMints), budget)
 	results := make(map[string]probeOutcome, len(config.AcceptedMints))
 	waits := make(map[string]time.Duration, len(config.AcceptedMints))
+	closingReasons := make(map[string]string, len(config.AcceptedMints))
 	var unprobed []string
 	for _, mint := range config.AcceptedMints {
+		if isClosing, _ := t.IsClosing(mint.URL); isClosing {
+			continue
+		}
 		remaining := time.Until(deadline)
 		if remaining <= 0 {
 			unprobed = append(unprobed, mint.URL)
@@ -547,7 +796,11 @@ func (t *MintHealthTracker) RunInitialProbe() {
 		if remaining < probeTimeout {
 			client = &http.Client{Timeout: remaining, Transport: t.httpClient.Transport}
 		}
-		results[mint.URL], waits[mint.URL] = t.probeMintOutcome(mint.URL, client)
+		var closingReason string
+		results[mint.URL], waits[mint.URL], closingReason = t.probeMintOutcome(mint.URL, client)
+		if closingReason != "" {
+			closingReasons[mint.URL] = closingReason
+		}
 	}
 	if len(unprobed) > 0 {
 		// A probe that never happened learns nothing, so these mints keep their
@@ -564,6 +817,14 @@ func (t *MintHealthTracker) RunInitialProbe() {
 	defer t.mu.Unlock()
 
 	for url, outcome := range results {
+		if outcome == probeClosing {
+			t.setClosingLocked(url, closingReasons[url])
+			log.Printf("MINT LIFECYCLE: mint=%s is CLOSING/SUNSET (%s) — removed from advertisement/customer mint list; wallet balance and mint record preserved for operator migration/export", url, closingReasons[url])
+			continue
+		}
+		if t.closingMints[url] != "" {
+			continue
+		}
 		if outcome.reachable() {
 			t.reachableMints[url] = true
 			t.consecutiveSuccesses[url] = t.recoveryThreshold
@@ -581,7 +842,7 @@ func (t *MintHealthTracker) RunInitialProbe() {
 
 	t.reachableCount = 0
 	for _, mint := range config.AcceptedMints {
-		if t.reachableMints[mint.URL] {
+		if t.reachableMints[mint.URL] && t.closingMints[mint.URL] == "" {
 			t.hadReachableMint = true
 			t.reachableCount++
 		}
@@ -602,26 +863,44 @@ func (t *MintHealthTracker) runProactiveCheck() {
 	log.Printf("runProactiveCheck: probing %d mint(s)", len(config.AcceptedMints))
 	results := make(map[string]probeOutcome, len(config.AcceptedMints))
 	waits := make(map[string]time.Duration, len(config.AcceptedMints))
+	closingReasons := make(map[string]string, len(config.AcceptedMints))
 	// skipped holds the mints whose front told us to wait: they are not probed
 	// and therefore learn nothing, so every counter for them must stay put
 	// rather than being advanced on a probe that never happened.
 	skipped := make(map[string]bool, len(config.AcceptedMints))
 	for _, mint := range config.AcceptedMints {
+		if isClosing, _ := t.IsClosing(mint.URL); isClosing {
+			skipped[mint.URL] = true
+			continue
+		}
 		if !t.probeDue(mint.URL, now) {
 			log.Printf("runProactiveCheck: mint=%s is inside the wait its last Retry-After asked for — not probed", mint.URL)
 			skipped[mint.URL] = true
 			continue
 		}
-		results[mint.URL], waits[mint.URL] = t.probeMintOutcome(mint.URL, nil)
+		var closingReason string
+		results[mint.URL], waits[mint.URL], closingReason = t.probeMintOutcome(mint.URL, nil)
+		if closingReason != "" {
+			closingReasons[mint.URL] = closingReason
+		}
 	}
 
 	t.mu.Lock()
+	prevReachableCount := t.reachableCount
 
 	var demoted []string
 	var readmitted []string
+	var closingLogged []string
 
 	for _, mint := range config.AcceptedMints {
 		if skipped[mint.URL] {
+			continue
+		}
+		if results[mint.URL] == probeClosing {
+			newly, _ := t.setClosingLocked(mint.URL, closingReasons[mint.URL])
+			if newly {
+				closingLogged = append(closingLogged, mint.URL)
+			}
 			continue
 		}
 
@@ -657,12 +936,12 @@ func (t *MintHealthTracker) runProactiveCheck() {
 
 	newCount := 0
 	for _, mint := range config.AcceptedMints {
-		if t.reachableMints[mint.URL] {
+		if t.reachableMints[mint.URL] && t.closingMints[mint.URL] == "" {
 			newCount++
 		}
 	}
 
-	setChanged := newCount != t.reachableCount
+	setChanged := newCount != prevReachableCount
 	t.reachableCount = newCount
 
 	var callbacks []func()
@@ -688,6 +967,9 @@ func (t *MintHealthTracker) runProactiveCheck() {
 		go cb()
 	}
 
+	for _, mintURL := range closingLogged {
+		log.Printf("MINT LIFECYCLE: mint=%s is CLOSING/SUNSET (%s) — removed from advertisement/customer mint list; wallet balance and mint record preserved for operator migration/export", mintURL, closingReasons[mintURL])
+	}
 	for _, mintURL := range demoted {
 		log.Printf("runProactiveCheck: mint=%s answered 429 to %d consecutive probes with no successful probe in that window — removing it from the advertisement; it stays reachable, registered and in the wallet, and the first successful probe re-admits it",
 			mintURL, t.persistentThrottleProbes)
@@ -709,8 +991,13 @@ func (t *MintHealthTracker) runAggressiveCheck(aggressiveClient *http.Client) bo
 	log.Printf("runAggressiveCheck: probing %d mint(s) with immediate recovery", len(config.AcceptedMints))
 	results := make(map[string]probeOutcome, len(config.AcceptedMints))
 	waits := make(map[string]time.Duration, len(config.AcceptedMints))
+	closingReasons := make(map[string]string, len(config.AcceptedMints))
 	skipped := make(map[string]bool, len(config.AcceptedMints))
 	for _, mint := range config.AcceptedMints {
+		if isClosing, _ := t.IsClosing(mint.URL); isClosing {
+			skipped[mint.URL] = true
+			continue
+		}
 		// The wait a mint asked for is honoured here too: this loop exists to
 		// recover from an empty reachable set, not to defeat a mint's own
 		// backpressure. A skipped mint is not probed, so it cannot be the one
@@ -720,14 +1007,26 @@ func (t *MintHealthTracker) runAggressiveCheck(aggressiveClient *http.Client) bo
 			skipped[mint.URL] = true
 			continue
 		}
-		results[mint.URL], waits[mint.URL] = t.probeMintOutcome(mint.URL, aggressiveClient)
+		var closingReason string
+		results[mint.URL], waits[mint.URL], closingReason = t.probeMintOutcome(mint.URL, aggressiveClient)
+		if closingReason != "" {
+			closingReasons[mint.URL] = closingReason
+		}
 	}
 
 	t.mu.Lock()
+	prevReachableCount := t.reachableCount
 
 	recovered := false
 	for _, mint := range config.AcceptedMints {
 		if skipped[mint.URL] {
+			continue
+		}
+		if results[mint.URL] == probeClosing {
+			newly, _ := t.setClosingLocked(mint.URL, closingReasons[mint.URL])
+			if newly {
+				log.Printf("MINT LIFECYCLE: mint=%s is CLOSING/SUNSET (%s) — removed from advertisement/customer mint list; wallet balance and mint record preserved for operator migration/export", mint.URL, closingReasons[mint.URL])
+			}
 			continue
 		}
 		t.applyThrottleAnswerLocked(mint.URL, results[mint.URL], waits[mint.URL], now)
@@ -750,12 +1049,12 @@ func (t *MintHealthTracker) runAggressiveCheck(aggressiveClient *http.Client) bo
 
 	newCount := 0
 	for _, mint := range config.AcceptedMints {
-		if t.reachableMints[mint.URL] {
+		if t.reachableMints[mint.URL] && t.closingMints[mint.URL] == "" {
 			newCount++
 		}
 	}
 
-	setChanged := newCount != t.reachableCount
+	setChanged := newCount != prevReachableCount
 	t.reachableCount = newCount
 
 	var callbacks []func()
@@ -795,22 +1094,26 @@ const (
 	probeOK probeOutcome = iota
 	// probeThrottled: HTTP 429 — reachable, but asking us to slow down.
 	probeThrottled
+	// probeClosing: the mint reports closing/sunset (NUT-04/NUT-05 disabled in
+	// /v1/info). It is not a transient outage: it is removed permanently until
+	// an operator override, with wallet balance/records preserved.
+	probeClosing
 	// probeFailed: no answer, a transport error, or a non-429 non-2xx status.
 	probeFailed
 )
 
 // reachable reports whether this outcome is evidence that the mint is up.
-func (o probeOutcome) reachable() bool { return o != probeFailed }
+func (o probeOutcome) reachable() bool { return o == probeOK || o == probeThrottled }
 
 func (t *MintHealthTracker) probeMint(mintURL string) bool {
-	outcome, _ := t.probeMintOutcome(mintURL, nil)
+	outcome, _, _ := t.probeMintOutcome(mintURL, nil)
 	return outcome.reachable()
 }
 
 // probeMintWith is the pre-existing boolean seam, kept as a wrapper for callers
 // that only need "is it usable".
 func (t *MintHealthTracker) probeMintWith(mintURL string, client *http.Client) bool {
-	outcome, _ := t.probeMintOutcome(mintURL, client)
+	outcome, _, _ := t.probeMintOutcome(mintURL, client)
 	return outcome.reachable()
 }
 
@@ -932,23 +1235,81 @@ type keysetsProbeResponse struct {
 // returning alongside it the wait the mint asked for when it answered 429 with a
 // Retry-After (zero when it did not). A nil client means the tracker's own (see
 // the constructor).
-func (t *MintHealthTracker) probeMintOutcome(mintURL string, client *http.Client) (probeOutcome, time.Duration) {
+type mintInfoProbe struct {
+	Nuts map[string]struct {
+		Methods  []json.RawMessage `json:"methods"`
+		Disabled bool              `json:"disabled"`
+	} `json:"nuts"`
+}
+
+// closingReasonFromInfo classifies NUT-04/NUT-05 capability metadata from
+// /v1/info. A missing nuts map or unparseable body is NOT closing (some mints
+// return HTML error pages on /v1/info; keysets remains the reachability probe).
+// An explicit disabled:true or an empty methods list for NUT-04 (mint) or
+// NUT-05 (melt) means the mint cannot serve purchases/withdrawals and is
+// treated as closing/sunset (Coinos returns exactly this shape).
+func closingReasonFromInfo(data []byte) string {
+	var info mintInfoProbe
+	if err := json.Unmarshal(data, &info); err != nil || len(info.Nuts) == 0 {
+		return ""
+	}
+	var reasons []string
+	if n4, ok := info.Nuts["4"]; ok && (n4.Disabled || len(n4.Methods) == 0) {
+		reasons = append(reasons, "invoice creation disabled (NUT-04)")
+	}
+	if n5, ok := info.Nuts["5"]; ok && (n5.Disabled || len(n5.Methods) == 0) {
+		reasons = append(reasons, "Lightning withdrawals disabled (NUT-05)")
+	}
+	if len(reasons) > 0 {
+		return "mint is closing: " + strings.Join(reasons, ", ")
+	}
+	return ""
+}
+
+func (t *MintHealthTracker) probeMintInfoClosing(base string, client *http.Client) string {
+	infoURL := base + "/v1/info"
+	resp, err := client.Get(infoURL)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return ""
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+	if err != nil {
+		return ""
+	}
+	return closingReasonFromInfo(body)
+}
+
+func (t *MintHealthTracker) probeMintOutcome(mintURL string, client *http.Client) (probeOutcome, time.Duration, string) {
 	if client == nil {
 		client = t.httpClient
+	}
+	base := strings.TrimRight(mintURL, "/")
+
+	// Lifecycle capability check first: /v1/info's NUT-04/NUT-05 advertisement
+	// tells us proactively that a mint is closing/sunset (Coinos disables both
+	// while /v1/keysets still answers 200). Failures or non-JSON info pages are
+	// ignored here; keysets remains the reachability authority below.
+	if reason := t.probeMintInfoClosing(base, client); reason != "" {
+		log.Printf("mint lifecycle probe: url=%s/v1/info reports %s", base, reason)
+		return probeClosing, 0, reason
 	}
 
 	// Probe /v1/keysets, not /v1/info: a mint is only usable for payments if it
 	// serves its active keysets, and some fronts answer /v1/info with a 2xx HTML
 	// page (parked/hosted error pages), which a status-only check wrongly treats
 	// as healthy — leading to advertised mints whose token swaps then fail.
-	url := strings.TrimRight(mintURL, "/") + "/v1/keysets"
+	url := base + "/v1/keysets"
 
 	start := time.Now()
 	resp, err := client.Get(url)
 	elapsed := time.Since(start)
 	if err != nil {
 		log.Printf("mint probe FAILED: url=%s elapsed=%s error=%v", url, elapsed, err)
-		return probeFailed, 0
+		return probeFailed, 0, ""
 	}
 	defer resp.Body.Close()
 
@@ -960,20 +1321,20 @@ func (t *MintHealthTracker) probeMintOutcome(mintURL string, client *http.Client
 		// retryAfterCap so an untrusted value cannot silence the mint for ever.
 		wait := parseRetryAfter(resp.Header.Get("Retry-After"), t.now(), t.retryAfterCap)
 		log.Printf("mint probe: url=%s status=%d elapsed=%s outcome=throttled retry_after=%s (the mint is up and rate-limiting; not an outage)", url, resp.StatusCode, elapsed, wait)
-		return probeThrottled, wait
+		return probeThrottled, wait, ""
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		log.Printf("mint probe: url=%s status=%d elapsed=%s ok=false", url, resp.StatusCode, elapsed)
-		return probeFailed, 0
+		return probeFailed, 0, ""
 	}
 
 	var body keysetsProbeResponse
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil || len(body.Keysets) == 0 {
 		log.Printf("mint probe: url=%s status=%d elapsed=%s ok=false reason=invalid-or-empty-keysets err=%v", url, resp.StatusCode, elapsed, err)
-		return probeFailed, 0
+		return probeFailed, 0, ""
 	}
 
 	log.Printf("mint probe: url=%s status=%d keysets=%d elapsed=%s ok=true", url, resp.StatusCode, len(body.Keysets), elapsed)
-	return probeOK, 0
+	return probeOK, 0, ""
 }
