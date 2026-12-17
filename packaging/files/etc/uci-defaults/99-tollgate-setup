@@ -2569,6 +2569,23 @@ upstream_networks() {
         }'
 }
 
+# Operator-declared reserved ranges/gateways (uci tollgate.address_plan):
+#   config address_plan 'address_plan'
+#       list reserved_cidr '192.168.2.0/24'
+#       list reserved_gateway '192.168.2.1'
+# Returned as CIDR strings; gateways become /32 so subnet_conflicts() treats
+# any /24 containing one as conflicting. Read-only and optional: absent section
+# yields nothing.
+reserved_networks() {
+    local v
+    for v in $(uci -q get tollgate.address_plan.reserved_cidr 2>/dev/null); do
+        echo "$v"
+    done
+    for v in $(uci -q get tollgate.address_plan.reserved_gateway 2>/dev/null); do
+        echo "${v}/32"
+    done
+}
+
 # Does the /24 prefix $1 ("a.b.c") overlap the network given as CIDR $2?
 subnet_overlaps_cidr() {
     local cand="$1" cidr="$2" addr len
@@ -2734,9 +2751,16 @@ setup_private_network() {
     # derivation below exists to dodge collisions the ROUTER can see, and the
     # pin exists to dodge the ones it cannot (the operator's own networks).
     # Same preservation treatment as the private WiFi passphrase just below.
+    lan_mask=$(uci -q get network.lan.netmask)
+    [ -n "$lan_mask" ] || lan_mask="255.255.255.0"
     private_ip=$(operator_private_addr)
     if [ -n "$private_ip" ]; then
         log "Private address ${private_ip} preserved from the operator's choice (tollgate.private.ipaddr) — not re-derived"
+        if subnet_conflicts "$(prefix24_of "$private_ip")" \
+            "${lan_ip}/$(netmask_to_prefixlen "$lan_mask")" \
+            $(upstream_networks) $(reserved_networks); then
+            log "WARNING: pinned private address ${private_ip}/24 overlaps the LAN, an upstream network, or a reserved range — keeping it because operator pinned it; move it with 'tollgate network private set-address <a.b.c.1/24>' or update uci tollgate.address_plan"
+        fi
     else
         # Candidate: the /24 next to the LAN, kept when it is free --
         # operators expect it and the DNS/DHCP defaults assume it -- and
@@ -2744,8 +2768,6 @@ setup_private_network() {
         # on the upstream side (see choose_private_subnet: a colliding
         # management subnet routes the upstream's own address range back into
         # the router).
-        lan_mask=$(uci -q get network.lan.netmask)
-        [ -n "$lan_mask" ] || lan_mask="255.255.255.0"
         candidate_prefix=$(prefix24_of "$lan_ip")
         candidate_octet3=$(octet_of "$candidate_prefix" 3)
         if [ "$candidate_octet3" -eq 255 ]; then
@@ -2757,7 +2779,7 @@ setup_private_network() {
 
         private_prefix=$(choose_private_subnet "$candidate_prefix" \
             "${lan_ip}/$(netmask_to_prefixlen "$lan_mask")" \
-            $(upstream_networks))
+            $(upstream_networks) $(reserved_networks))
         private_ip="${private_prefix}.1"
     fi
 

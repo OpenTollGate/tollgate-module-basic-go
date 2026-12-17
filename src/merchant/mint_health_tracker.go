@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/config_manager"
+	"github.com/OpenTollGate/tollgate-module-basic-go/src/tollwallet"
 )
 
 const (
@@ -135,6 +136,11 @@ type MintHealthTracker struct {
 	lastSuccess              map[string]time.Time
 	persistentlyThrottled    map[string]bool
 	persistentThrottleProbes uint8
+	// quoteDemoted holds mints whose invoice-creation endpoint (not just the
+	// keysets probe) failed with a rate-limit answer. They stay reachable and
+	// registered so the mint's stored e-cash remains usable, but are omitted
+	// from the customer-facing advertisement until a quote succeeds again.
+	quoteDemoted map[string]bool
 
 	// retryAfterCap is how long a mint's own Retry-After may hold our probes off
 	// (see defaultRetryAfterCap). A field rather than a constant read at the call
@@ -181,6 +187,7 @@ func NewMintHealthTracker(configProvider mintConfigProvider) *MintHealthTracker 
 		lastSuccess:              make(map[string]time.Time),
 		persistentlyThrottled:    make(map[string]bool),
 		persistentThrottleProbes: uint8(probes),
+		quoteDemoted:             make(map[string]bool),
 		nextProbeAfter:           make(map[string]time.Time),
 		retryAfterCap:            time.Duration(capSeconds) * time.Second,
 
@@ -375,7 +382,7 @@ func (t *MintHealthTracker) GetAdvertisedMintConfigs() []config_manager.MintConf
 			continue
 		}
 		reachable = append(reachable, mint)
-		if !t.persistentlyThrottled[mint.URL] {
+		if !t.persistentlyThrottled[mint.URL] && !t.quoteDemoted[mint.URL] {
 			advertised = append(advertised, mint)
 		}
 	}
@@ -422,6 +429,72 @@ func (t *MintHealthTracker) MarkUnreachable(mintURL string) {
 		log.Printf("MarkUnreachable: reachable set changed (mint=%s), firing callback", mintURL)
 		go callback()
 	}
+}
+
+// resolveMintKey maps a caller's mint URL spelling to the configured mint key
+// the tracker uses in its maps. Callers canonicalise URLs (e.g. adding a
+// trailing slash) while AcceptedMints keeps the operator's spelling.
+func (t *MintHealthTracker) resolveMintKey(mintURL string) string {
+	if t.configProvider != nil {
+		if config := t.configProvider.GetConfig(); config != nil {
+			for _, mint := range config.AcceptedMints {
+				if mint.URL == mintURL || tollwallet.MintURLMatches(mint.URL, mintURL) {
+					return mint.URL
+				}
+			}
+		}
+	}
+	return mintURL
+}
+
+// RecordQuoteFailure feeds an invoice-creation failure from RequestMintQuote
+// back into mint health. A mint that passes the /v1/keysets probe can still
+// fail /v1/mint/quote/bolt11:
+//   - a rate-limit answer keeps the mint reachable and registered (its e-cash
+//     is still valid) but removes it from the customer advertisement until a
+//     quote succeeds again;
+//   - any other mint failure marks it unreachable so it is no longer advertised
+//     and the next customer chooses a working mint.
+//
+// Local refusals (ErrTooManyQuotes, ErrMintBusyLocal) never reach this method:
+// they are decided before RequestMintQuote and say nothing about mint health.
+func (t *MintHealthTracker) RecordQuoteFailure(mintURL string, err error) {
+	key := t.resolveMintKey(mintURL)
+	if isRateLimitError(err) {
+		t.mu.Lock()
+		t.quoteDemoted[key] = true
+		if t.consecutiveThrottles[key] < math.MaxUint8 {
+			t.consecutiveThrottles[key]++
+		}
+		if t.throttleStreakStart[key].IsZero() {
+			t.throttleStreakStart[key] = t.now()
+		}
+		t.mu.Unlock()
+		log.Printf("RecordQuoteFailure: mint=%s rate-limited invoice creation — removed from advertisement until a quote succeeds", key)
+		return
+	}
+	log.Printf("RecordQuoteFailure: mint=%s failed invoice creation (%v) — marking unreachable", key, err)
+	t.MarkUnreachable(key)
+}
+
+// RecordQuoteSuccess clears any quote-level demotion/unreachable state after
+// the mint actually issued a quote. This is stronger evidence than a keysets
+// probe: the mint just served the exact operation customers need.
+func (t *MintHealthTracker) RecordQuoteSuccess(mintURL string) {
+	key := t.resolveMintKey(mintURL)
+	t.mu.Lock()
+	delete(t.quoteDemoted, key)
+	delete(t.persistentlyThrottled, key)
+	t.consecutiveThrottles[key] = 0
+	t.throttleStreakStart[key] = time.Time{}
+	t.lastSuccess[key] = t.now()
+	t.consecutiveFailures[key] = 0
+	t.consecutiveSuccesses[key] = t.recoveryThreshold
+	if !t.reachableMints[key] {
+		t.reachableMints[key] = true
+		t.reachableCount++
+	}
+	t.mu.Unlock()
 }
 
 // SetOnFirstReachableForDegraded registers a callback that fires once when a mint

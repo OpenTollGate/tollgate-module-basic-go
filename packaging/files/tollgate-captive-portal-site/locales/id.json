@@ -139,8 +139,8 @@
   "balance_rate": "Tarif: {{price}} {{unit}} per {{step}}",
   "balance_summary": "Token {{token}} memberikan {{access}} akses internet.",
   "balance_go_purchase": "Beli Akses Internet",
-  "balance_active_label": "Sesi aktif",
-  "balance_active_message": "Token ini valid dan belum ditebus.",
+  "balance_active_label": "Sisa saldo aktif",
+  "balance_active_message": "Sesi Anda aktif.",
   "balance_no_session_message": "Tidak ditemukan sesi aktif untuk perangkat ini.",
   "balance_remaining": "Tersisa",
   "balance_used": "Digunakan",
@@ -160,5 +160,15 @@
   "gateway.current": "Gerbang saat ini",
   "gateway.unavailable": "Pilihan gateway tidak tersedia di router ini.",
   "gateway.choice_locked": "Dikunci oleh router ini",
-  "gateway.use_for_next_session": "Gunakan untuk sesi berikutnya"
+  "gateway.use_for_next_session": "Gunakan untuk sesi berikutnya",
+  "LN005_label": "Mint tidak dapat membuat invoice",
+  "LN005_message": "Mint yang dipilih tidak dapat membuat invoice Lightning. Pilih mint lain atau coba lagi nanti.",
+  "LN006_label": "Mint membatasi permintaan",
+  "LN006_message": "Mint yang dipilih sedang membatasi permintaan invoice. Pilih mint lain atau coba lagi dalam beberapa detik.",
+  "LN007_label": "Terlalu banyak invoice belum dibayar",
+  "LN007_message": "Sudah terlalu banyak invoice belum dibayar yang menunggu. Bayar invoice yang ada atau coba lagi dalam beberapa menit.",
+  "LN008_label": "Mint sedang sibuk",
+  "LN008_message": "Mint yang dipilih sedang sibuk. Coba lagi dalam beberapa detik.",
+  "LN009_label": "Batas permintaan tercapai",
+  "LN009_message": "TollGate ini sedang sibuk. Coba lagi dalam beberapa detik."
 }

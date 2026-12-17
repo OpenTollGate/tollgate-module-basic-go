@@ -139,8 +139,8 @@
   "balance_rate": "Tỷ lệ: {{price}} {{unit}} trên {{step}}",
   "balance_summary": "Mã thông báo {{token}} cấp cho {{access}} quyền truy cập internet.",
   "balance_go_purchase": "Mua quyền truy cập Internet",
-  "balance_active_label": "Phiên hoạt động",
-  "balance_active_message": "Mã thông báo này hợp lệ và chưa được đổi.",
+  "balance_active_label": "Số dư đang hoạt động còn lại",
+  "balance_active_message": "Phiên của bạn đang hoạt động.",
   "balance_no_session_message": "Không tìm thấy phiên hoạt động nào cho thiết bị này.",
   "balance_remaining": "Còn lại",
   "balance_used": "Đã sử dụng",
@@ -160,5 +160,15 @@
   "gateway.current": "Cổng hiện tại",
   "gateway.unavailable": "Lựa chọn cổng không có sẵn trên bộ định tuyến này.",
   "gateway.choice_locked": "Bị khóa bởi bộ định tuyến này",
-  "gateway.use_for_next_session": "Sử dụng cho phiên tiếp theo"
+  "gateway.use_for_next_session": "Sử dụng cho phiên tiếp theo",
+  "LN005_label": "Mint không thể tạo hóa đơn",
+  "LN005_message": "Mint đã chọn không thể tạo hóa đơn Lightning. Vui lòng chọn mint khác hoặc thử lại sau.",
+  "LN006_label": "Mint đang giới hạn yêu cầu",
+  "LN006_message": "Mint đã chọn đang giới hạn yêu cầu tạo hóa đơn. Vui lòng chọn mint khác hoặc thử lại sau vài giây.",
+  "LN007_label": "Quá nhiều hóa đơn chưa thanh toán",
+  "LN007_message": "Đã có quá nhiều hóa đơn chưa thanh toán đang chờ. Hãy thanh toán hóa đơn hiện có hoặc thử lại sau vài phút.",
+  "LN008_label": "Mint đang bận",
+  "LN008_message": "Mint đã chọn hiện đang bận. Vui lòng thử lại sau vài giây.",
+  "LN009_label": "Đã đạt giới hạn yêu cầu",
+  "LN009_message": "TollGate này hiện đang bận. Vui lòng thử lại sau vài giây."
 }

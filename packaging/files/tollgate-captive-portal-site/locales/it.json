@@ -139,8 +139,8 @@
   "balance_rate": "Tariffa: {{price}} {{unit}} per {{step}}",
   "balance_summary": "Un token {{token}} garantisce {{access}} di accesso a Internet.",
   "balance_go_purchase": "Acquista l'accesso a Internet",
-  "balance_active_label": "Sessione attiva",
-  "balance_active_message": "Questo token è valido e non è stato ancora riscattato.",
+  "balance_active_label": "Saldo attivo rimanente",
+  "balance_active_message": "La tua sessione è attiva.",
   "balance_no_session_message": "Nessuna sessione attiva trovata per questo dispositivo.",
   "balance_remaining": "Restante",
   "balance_used": "Usato",
@@ -160,5 +160,15 @@
   "gateway.current": "Portale attuale",
   "gateway.unavailable": "La scelta del gateway non è disponibile su questo router.",
   "gateway.choice_locked": "Bloccato da questo router",
-  "gateway.use_for_next_session": "Utilizzare per la sessione successiva"
+  "gateway.use_for_next_session": "Utilizzare per la sessione successiva",
+  "LN005_label": "La mint non ha potuto creare la fattura",
+  "LN005_message": "La mint selezionata non ha potuto creare una fattura Lightning. Scegli un'altra mint o riprova più tardi.",
+  "LN006_label": "La mint sta limitando le richieste",
+  "LN006_message": "La mint selezionata sta limitando le richieste di fattura. Scegli un'altra mint o riprova tra qualche secondo.",
+  "LN007_label": "Troppe fatture non pagate",
+  "LN007_message": "Ci sono già troppe fatture non pagate in attesa. Paga una fattura esistente o riprova tra qualche minuto.",
+  "LN008_label": "La mint è occupata",
+  "LN008_message": "La mint selezionata è occupata in questo momento. Riprova tra qualche secondo.",
+  "LN009_label": "Limite di richieste raggiunto",
+  "LN009_message": "Questo TollGate è occupato in questo momento. Riprova tra qualche secondo."
 }

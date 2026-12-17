@@ -139,8 +139,8 @@
   "balance_rate": "Ücret: {{price}} {{unit}} başına {{step}}",
   "balance_summary": "Bir {{token}} jetonu, {{access}} internet erişimine izin verir.",
   "balance_go_purchase": "İnternet Erişimi Satın Alın",
-  "balance_active_label": "Aktif oturum",
-  "balance_active_message": "Bu jeton geçerlidir ve henüz kullanılmamıştır.",
+  "balance_active_label": "Kalan etkin bakiye",
+  "balance_active_message": "Oturumunuz etkin.",
   "balance_no_session_message": "Bu cihaz için etkin oturum bulunamadı.",
   "balance_remaining": "Kalan",
   "balance_used": "Kullanılmış",
@@ -160,5 +160,15 @@
   "gateway.current": "Geçerli ağ geçidi",
   "gateway.unavailable": "Bu yönlendiricide ağ geçidi seçimi mevcut değil.",
   "gateway.choice_locked": "Bu yönlendirici tarafından kilitlendi",
-  "gateway.use_for_next_session": "Sonraki oturum için kullanın"
+  "gateway.use_for_next_session": "Sonraki oturum için kullanın",
+  "LN005_label": "Mint fatura oluşturamadı",
+  "LN005_message": "Seçilen mint bir Lightning faturası oluşturamadı. Lütfen başka bir mint seçin veya daha sonra tekrar deneyin.",
+  "LN006_label": "Mint istekleri sınırlıyor",
+  "LN006_message": "Seçilen mint fatura isteklerini sınırlıyor. Lütfen başka bir mint seçin veya birkaç saniye sonra tekrar deneyin.",
+  "LN007_label": "Çok fazla ödenmemiş fatura",
+  "LN007_message": "Zaten çok fazla ödenmemiş fatura bekliyor. Mevcut bir faturayı ödeyin veya birkaç dakika sonra tekrar deneyin.",
+  "LN008_label": "Mint meşgul",
+  "LN008_message": "Seçilen mint şu anda meşgul. Lütfen birkaç saniye sonra tekrar deneyin.",
+  "LN009_label": "İstek sınırına ulaşıldı",
+  "LN009_message": "Bu TollGate şu anda meşgul. Lütfen birkaç saniye sonra tekrar deneyin."
 }

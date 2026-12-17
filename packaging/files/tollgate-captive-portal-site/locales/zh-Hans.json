@@ -139,8 +139,8 @@
   "balance_rate": "费率：{{price}} {{unit}} 每 {{step}}",
   "balance_summary": "{{token}} 令牌授予 {{access}} 互联网访问权限。",
   "balance_go_purchase": "购买互联网接入",
-  "balance_active_label": "活动会话",
-  "balance_active_message": "该令牌有效且尚未兑换。",
+  "balance_active_label": "剩余有效余额",
+  "balance_active_message": "您的会话已激活。",
   "balance_no_session_message": "找不到该设备的活动会话。",
   "balance_remaining": "剩余",
   "balance_used": "使用过",
@@ -160,5 +160,15 @@
   "gateway.current": "当前网关",
   "gateway.unavailable": "网关选择在此路由器上不可用。",
   "gateway.choice_locked": "被该路由器锁定",
-  "gateway.use_for_next_session": "用于下一次会话"
+  "gateway.use_for_next_session": "用于下一次会话",
+  "LN005_label": "Mint 无法创建发票",
+  "LN005_message": "所选 Mint 无法创建 Lightning 发票。请选择其他 Mint 或稍后重试。",
+  "LN006_label": "Mint 正在限制请求",
+  "LN006_message": "所选 Mint 正在限制发票请求。请选择其他 Mint 或几秒后重试。",
+  "LN007_label": "未支付发票过多",
+  "LN007_message": "已有过多未支付发票在等待。请支付现有发票或几分钟后重试。",
+  "LN008_label": "Mint 繁忙",
+  "LN008_message": "所选 Mint 当前繁忙。请几秒后重试。",
+  "LN009_label": "已达到请求上限",
+  "LN009_message": "此 TollGate 当前繁忙。请几秒后重试。"
 }
