@@ -1,0 +1,31 @@
+{
+  "kind": 10021,
+  "id": "$ID",
+  "pubkey": "$PUBKEY",
+  "created_at": 0,
+  "tags": [
+    [
+      "metric",
+      "milliseconds"
+    ],
+    [
+      "step_size",
+      "60000"
+    ],
+    [
+      "tips",
+      "1",
+      "2"
+    ],
+    [
+      "price_per_step",
+      "cashu",
+      "21",
+      "hash_0219004a47ba57c5ab411ac50c223c287ff673385c09141108549da9d413213bbd_1883276439067173",
+      "$MINT_URL",
+      "1"
+    ]
+  ],
+  "content": "",
+  "sig": "$SIG"
+}
