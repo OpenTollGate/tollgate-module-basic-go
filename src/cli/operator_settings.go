@@ -859,6 +859,7 @@ func redactSecretFields(cfg *config_manager.Config) *config_manager.Config {
 	// payload even though the schema marks it Secret.
 	redacted.MPTCPBonding = cfg.MPTCPBonding
 	redacted.MPTCPBonding.Password = ""
+	redacted.Mining.StratumPassword = ""
 	return &redacted
 }
 
@@ -873,8 +874,9 @@ func secretFieldValues(cfg *config_manager.Config) map[string]string {
 		return map[string]string{}
 	}
 	return map[string]string{
-		"private_key": cfg.PrivateKey,
-		"password":    cfg.MPTCPBonding.Password,
+		"private_key":      cfg.PrivateKey,
+		"password":         cfg.MPTCPBonding.Password,
+		"stratum_password": cfg.Mining.StratumPassword,
 	}
 }
 

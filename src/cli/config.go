@@ -263,6 +263,10 @@ func (s *CLIServer) handleConfigSave(jsonStr string) CLIResponse {
 			cfg.AdminAccess = stored.AdminAccess
 			preserved = append(preserved, "admin_access")
 		}
+		if cfg.Mining.StratumPassword == "" && stored.Mining.StratumPassword != "" {
+			cfg.Mining.StratumPassword = stored.Mining.StratumPassword
+			preserved = append(preserved, "mining.stratum_password")
+		}
 		if cfg.MPTCPBonding.Password == "" && stored.MPTCPBonding.Password != "" {
 			cfg.MPTCPBonding.Password = stored.MPTCPBonding.Password
 			preserved = append(preserved, "mptcp_bonding.password")
