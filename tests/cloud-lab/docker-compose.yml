@@ -233,6 +233,21 @@ services:
       tollgate-lab:
         ipv4_address: 172.28.0.11
 
+  # relay is a minimal in-memory NIP-01 relay so a publish can be asserted
+  # against a real socket instead of a fake. Behind a profile so the existing
+  # lanes start exactly as before.
+  relay:
+    build:
+      network: host
+      context: ./relay-lab
+      dockerfile: Dockerfile
+    container_name: tg-relay
+    labels: ["ai-legion.lane=tollgate-cloud-lab"]
+    profiles: ["relay"]
+    networks:
+      tollgate-lab:
+        ipv4_address: 172.28.0.30
+
   client:
     build:
       network: host
