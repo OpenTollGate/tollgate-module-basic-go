@@ -217,6 +217,10 @@ func mergeScanResults(base, extra []NetworkInfo) []NetworkInfo {
 		// and fill any gap the iwinfo view left (signal, encryption, channel).
 		if e.IsTollGate {
 			base[i].IsTollGate = true
+			// The iw pass identified a TollGate vendor element, so this AP runs
+			// the OpenWrt stack: any hint the iwinfo pass attached from the
+			// vendor prefix alone is a false positive by construction.
+			base[i].FirmwareRisk = nil
 		}
 		if len(e.RawIEs) > 0 {
 			base[i].RawIEs = e.RawIEs
@@ -456,31 +460,33 @@ func (s *Scanner) buildNetworkInfo(bssid, ssid string, signal int, encrypt, radi
 		Radio:      radio,
 	}
 
-	if len(rawIEs) == 0 {
-		return n
+	if len(rawIEs) > 0 {
+		n.RawIEs = rawIEs
+		for _, adv := range ParseVendorIEsFromScanData(rawIEs) {
+			if adv == nil {
+				continue
+			}
+			n.IsTollGate = true
+			n.IsReseller = adv.IsReseller
+			n.HasInternet = adv.HasInternet
+			n.OpenNetwork = adv.OpenNetwork
+			n.MintURL = adv.MintURL
+			n.Pubkey = append([]byte(nil), adv.Pubkey...)
+			if adv.PricePerStep > 0 {
+				n.AdvertisedPricePerStep = int(adv.PricePerStep)
+			}
+			if adv.StepSize > 0 {
+				n.AdvertisedStepSize = int(adv.StepSize)
+			}
+			// One TollGate advertisement per AP is the contract; take the first
+			// and stop rather than letting a later element overwrite it.
+			break
+		}
 	}
 
-	n.RawIEs = rawIEs
-	for _, adv := range ParseVendorIEsFromScanData(rawIEs) {
-		if adv == nil {
-			continue
-		}
-		n.IsTollGate = true
-		n.IsReseller = adv.IsReseller
-		n.HasInternet = adv.HasInternet
-		n.OpenNetwork = adv.OpenNetwork
-		n.MintURL = adv.MintURL
-		n.Pubkey = append([]byte(nil), adv.Pubkey...)
-		if adv.PricePerStep > 0 {
-			n.AdvertisedPricePerStep = int(adv.PricePerStep)
-		}
-		if adv.StepSize > 0 {
-			n.AdvertisedStepSize = int(adv.StepSize)
-		}
-		// One TollGate advertisement per AP is the contract; take the first
-		// and stop rather than letting a later element overwrite it.
-		break
-	}
+	// Advisory only, and only after IsTollGate is known: AssessRisk suppresses
+	// peers, which run the OpenWrt stack the advisory names as the fix.
+	n.FirmwareRisk = AssessRisk(n)
 
 	return n
 }
