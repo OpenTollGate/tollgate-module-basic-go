@@ -20,6 +20,9 @@ func (um *UpstreamManager) runConnectivityTick(startupGraceEnd time.Time, state 
 			if err := um.connector.EnsureRadiosEnabled(); err != nil {
 				logger.WithError(err).Warn("Failed to ensure radios enabled")
 			}
+			if um.apHealth != nil {
+				um.apHealth.CheckAndRecover()
+			}
 		})
 	}
 	inStartupGrace := um.now().Before(startupGraceEnd)

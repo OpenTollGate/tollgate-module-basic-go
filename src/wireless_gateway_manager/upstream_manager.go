@@ -61,6 +61,16 @@ type UpstreamManager struct {
 	// the Start loop — no shared lock, hence atomic.
 	isTollGateConnection atomic.Bool
 	DiscoveryLog         *DiscoveryLogger
+	// apHealth runs on the fast-check tick under writerMu; nil keeps unit
+	// tests and older callers unchanged until main wires the monitor.
+	apHealth *APHealthMonitor
+}
+
+// SetAPHealthMonitor attaches the AP health watchdog. It is invoked from the
+// connectivity tick under the writer lease, so a recovery radio reload never
+// races a manual upstream operation.
+func (um *UpstreamManager) SetAPHealthMonitor(m *APHealthMonitor) {
+	um.apHealth = m
 }
 
 type ConfigReadResult struct {

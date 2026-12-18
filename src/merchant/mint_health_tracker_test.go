@@ -335,6 +335,10 @@ func TestProactiveCheck_RemovesPreviouslyReachableMint(t *testing.T) {
 func TestProactiveCheck_FlapDoesNotRecoverMint(t *testing.T) {
 	var probeCount int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/info" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		probeCount++
 		// Fail on the 3rd probe to simulate a flap
 		if probeCount == 3 {
@@ -561,6 +565,10 @@ func TestEndToEnd_AllMintsDown_NoReachableConfigs(t *testing.T) {
 func TestEndToEnd_MintGoesDownThenRecoversWithInterruption(t *testing.T) {
 	var probeCount int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/info" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		probeCount++
 		// Fail on probes 4 and 7 to simulate interruptions
 		if probeCount == 4 || probeCount == 7 {

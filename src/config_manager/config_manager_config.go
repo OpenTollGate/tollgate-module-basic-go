@@ -371,16 +371,6 @@ func SaveConfig(filePath string, config *Config) error {
 func defaultProductionMints() []MintConfig {
 	return []MintConfig{
 		{
-			URL:                     "https://mint.coinos.io",
-			MinBalance:              64,
-			BalanceTolerancePercent: 10,
-			PayoutIntervalSeconds:   60,
-			MinPayoutAmount:         128,
-			PricePerStep:            1,
-			PriceUnit:               "sat",
-			MinPurchaseSteps:        1,
-		},
-		{
 			URL:                     "https://mint.minibits.cash/Bitcoin",
 			MinBalance:              64,
 			BalanceTolerancePercent: 10,
