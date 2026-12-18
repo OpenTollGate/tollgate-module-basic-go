@@ -70,6 +70,24 @@ type ServiceStatus struct {
 	WalletReason   string `json:"wallet_reason"`
 }
 
+// UpdateStatus is the update block carried by the `version` command. It is a
+// read-only report: nothing here installs, restarts or reloads anything.
+//
+// The fields are deliberately flat and always present so an rpcd JSON bridge
+// can map them one-to-one onto a board card without inferring meaning from a
+// missing key. `error` is set when the last check failed, and `comparable` is
+// false whenever either side of the comparison is not a release marker — in
+// which case `update_available` must never be rendered as "up to date".
+type UpdateStatus struct {
+	Current         string `json:"current"`
+	Latest          string `json:"latest"`
+	UpdateAvailable bool   `json:"update_available"`
+	Comparable      bool   `json:"comparable"`
+	Channel         string `json:"channel"`
+	CheckedAt       string `json:"checked_at"`
+	Error           string `json:"error,omitempty"`
+}
+
 // PrivateNetworkInfo represents private network configuration
 type PrivateNetworkInfo struct {
 	SSID     string `json:"ssid"`
