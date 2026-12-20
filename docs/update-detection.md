@@ -12,6 +12,17 @@ own import set and refuses `os`, `os/exec`, `syscall`, `net.Listen` and
 friends. Applying an update is a separate, gated change; this one is the
 read-only half.
 
+The daemon-side half needs its own fence, because an import scan cannot see the
+wiring. `TestUpdateCheckWritesNothing` drives a full check cycle and compares a
+seeded directory byte-for-byte; `TestDaemonUpdateWiringWritesNothing` parses
+`src/main.go` and refuses a write, process spawn, service reload, listener or
+`/etc/tollgate` literal **inside** `startUpdateChecker` — the function where a
+careless "cache the answer on disk" would land. The fence is anchored: the
+function must exist, must construct and start a checker, and must be called, so
+renaming or stubbing the wiring fails the test instead of quietly disarming it.
+A file-wide scan of `main.go` is not usable — that file legitimately listens,
+execs and reads elsewhere.
+
 ## Where the answer comes from
 
 **Source: `https://github.com/FreedomTechFeed/packages/releases.atom`**
