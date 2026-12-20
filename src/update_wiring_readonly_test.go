@@ -13,38 +13,55 @@ package main
 // which is where a careless "let me cache the answer in /etc/tollgate" would be
 // added.
 //
-// It is anchored, not merely permissive: the function must exist, must
-// construct a checker, and must be called from somewhere in main.go. Renaming
-// or emptying the wiring therefore fails the fence instead of vacuously passing
-// it.
+// WHAT THIS FENCE IS, AND IS NOT. It is a tripwire against a DIRECT edit of the
+// wiring: a call written there by hand is caught. It is not a proof of
+// read-onlyness, because a syntactic scan cannot follow an indirect write.
+// Known and accepted holes, each of which the tripwire misses:
+//   - a write reached through a helper declared elsewhere in package main;
+//   - a function value (`f := os.WriteFile; f(...)`);
+//   - a path assembled by concatenation, which no single string literal holds;
+//   - a package-level var whose value was computed in another function.
+// The package-level fence in src/updatecheck (import-set based) and the
+// behaviour fence in src/update_readonly_test.go (a full cycle compared
+// byte-for-byte) are what cover those; this test exists so that the wiring
+// itself cannot drift away from the shape they prove.
+//
+// It is anchored, not merely permissive: the function must exist, must assign
+// the result of updatecheck.NewChecker to a variable, must start THAT variable,
+// and must be called somewhere in main.go. Renaming, stubbing or orphaning the
+// wiring fails the fence instead of vacuously passing it.
 
 import (
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"testing"
 )
 
-// forbiddenUpdateCallSuffixes are matched against "<import path>.<selector>",
+// forbiddenUpdateCalls are matched exactly against "<import path>.<selector>",
 // so an aliased import cannot smuggle a writer past the fence.
-var forbiddenUpdateCallSuffixes = []string{
+var forbiddenUpdateCalls = []string{
 	"os.WriteFile",
 	"os.Create",
+	"os.CreateTemp",
 	"os.OpenFile",
+	"os.NewFile",
 	"os.Remove",
 	"os.RemoveAll",
 	"os.Rename",
+	"os.Link",
 	"os.Mkdir",
 	"os.MkdirAll",
+	"os.MkdirTemp",
 	"os.Chmod",
 	"os.Chown",
 	"os.Symlink",
 	"os.Truncate",
+	"io/ioutil.WriteFile",
 	"os/exec.Command",
 	"os/exec.CommandContext",
 	"net.Listen",
@@ -57,10 +74,16 @@ var forbiddenUpdateCallSuffixes = []string{
 	"net/http.ServeTLS",
 }
 
-// callNamePatterns catches the service-control and config-write verbs by NAME,
-// because those live in this repo's own packages and in the ubus/uci wrappers
-// where an import-path list would be a moving target.
-var callNamePatterns = regexp.MustCompile(`(?i)^(reload|restart|restartservice|reloadservice|saveconfig|setconfig|writeconfig|ubuscall)$`)
+// writeVerbPrefixes catches this repo's own writers by NAME, because they live
+// in packages where an exact-path list would be a moving target and because a
+// future config_manager helper will be named after what it does. It is a
+// prefix match, not a regexp alternation, so SaveIdentities, SaveInstallConfig,
+// InstallConfig.Save and ReloadConfig are all inside it.
+var writeVerbPrefixes = []string{
+	"save", "write", "persist", "flush", "commit", "delete", "remove",
+	"create", "mkdir", "chmod", "chown", "rename", "truncate", "reload",
+	"restart", "exec", "apply", "purge", "wipe", "install",
+}
 
 func TestDaemonUpdateWiringWritesNothing(t *testing.T) {
 	fset := token.NewFileSet()
@@ -86,12 +109,12 @@ func TestDaemonUpdateWiringWritesNothing(t *testing.T) {
 	}
 
 	var wiring *ast.FuncDecl
-	calledFromMain := 0
+	callSites := 0
 	ast.Inspect(file, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
 		if ok {
 			if id, ok := call.Fun.(*ast.Ident); ok && id.Name == "startUpdateChecker" {
-				calledFromMain++
+				callSites++
 			}
 		}
 		return true
@@ -110,37 +133,83 @@ func TestDaemonUpdateWiringWritesNothing(t *testing.T) {
 	if wiring.Body == nil {
 		t.Fatalf("startUpdateChecker has no body: the fence cannot inspect a declaration")
 	}
-	if calledFromMain == 0 {
-		t.Fatalf("startUpdateChecker is declared but never called: the wiring (and this fence) is dead code")
+	if callSites == 0 {
+		t.Fatalf("startUpdateChecker is declared but called nowhere in main.go: the wiring (and this fence) is dead code")
 	}
 
-	// The anchor must still be the real wiring, otherwise a stub would satisfy
-	// the scan while the actual check moved somewhere unwatched.
-	var constructsChecker, startsChecker bool
+	// Find the variable that receives updatecheck.NewChecker's result. The
+	// "starts a checker" anchor is bound to THAT identifier: a bare `.Start()`
+	// on some other value is a decoy, and deleting the real start while leaving
+	// a decoy behind must fail here rather than pass.
+	checkerVar := ""
+	ast.Inspect(wiring.Body, func(n ast.Node) bool {
+		assign, ok := n.(*ast.AssignStmt)
+		if !ok || len(assign.Lhs) != 1 || len(assign.Rhs) != 1 {
+			return true
+		}
+		call, ok := assign.Rhs[0].(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "NewChecker" {
+			return true
+		}
+		pkg, ok := sel.X.(*ast.Ident)
+		if !ok || !strings.HasSuffix(imports[pkg.Name], "/updatecheck") {
+			return true
+		}
+		if lhs, ok := assign.Lhs[0].(*ast.Ident); ok {
+			checkerVar = lhs.Name
+		}
+		return true
+	})
+
+	var startsChecker bool
 	var violations []string
+	// One call, one message: the exact-path list and the verb prefixes
+	// deliberately overlap (os.WriteFile is both), and a duplicate line would
+	// bury the second, independent finding.
+	seen := map[token.Pos]bool{}
+	record := func(pos token.Pos, message string) {
+		if seen[pos] {
+			return
+		}
+		seen[pos] = true
+		violations = append(violations, message)
+	}
 
 	ast.Inspect(wiring.Body, func(n ast.Node) bool {
 		switch node := n.(type) {
 		case *ast.CallExpr:
-			switch fun := node.Fun.(type) {
-			case *ast.SelectorExpr:
-				id, ok := fun.X.(*ast.Ident)
-				if !ok {
-					break
-				}
-				full := imports[id.Name] + "." + fun.Sel.Name
-				for _, forbidden := range forbiddenUpdateCallSuffixes {
+			sel, ok := node.Fun.(*ast.SelectorExpr)
+			if !ok {
+				break
+			}
+			pkgPath, resolved := "", false
+			if id, ok := sel.X.(*ast.Ident); ok {
+				pkgPath, resolved = imports[id.Name]
+			}
+			full := pkgPath + "." + sel.Sel.Name
+			if resolved {
+				for _, forbidden := range forbiddenUpdateCalls {
 					if full == forbidden {
-						violations = append(violations, fmt.Sprintf("%s at %s", full, fset.Position(node.Pos())))
+						record(node.Pos(), fmt.Sprintf("%s at %s", full, fset.Position(node.Pos())))
 					}
 				}
-				if callNamePatterns.MatchString(fun.Sel.Name) {
-					violations = append(violations, fmt.Sprintf("%s at %s (service control / config write)", full, fset.Position(node.Pos())))
+				if strings.HasPrefix(full, "syscall.") {
+					record(node.Pos(), fmt.Sprintf("%s at %s (raw syscall)", full, fset.Position(node.Pos())))
 				}
-				if fun.Sel.Name == "NewChecker" && id.Name == "updatecheck" {
-					constructsChecker = true
+			}
+			lower := strings.ToLower(sel.Sel.Name)
+			for _, prefix := range writeVerbPrefixes {
+				if strings.HasPrefix(lower, prefix) {
+					record(node.Pos(), fmt.Sprintf("%s at %s (write / service-control verb)", full, fset.Position(node.Pos())))
+					break
 				}
-				if fun.Sel.Name == "Start" {
+			}
+			if checkerVar != "" && sel.Sel.Name == "Start" {
+				if id, ok := sel.X.(*ast.Ident); ok && id.Name == checkerVar {
 					startsChecker = true
 				}
 			}
@@ -154,15 +223,18 @@ func TestDaemonUpdateWiringWritesNothing(t *testing.T) {
 			}
 			for _, forbidden := range []string{"/etc/tollgate", "/etc/init.d", "/etc/config"} {
 				if strings.Contains(value, forbidden) {
-					violations = append(violations, fmt.Sprintf("literal %q at %s", value, fset.Position(node.Pos())))
+					record(node.Pos(), fmt.Sprintf("literal %q at %s", value, fset.Position(node.Pos())))
 				}
 			}
 		}
 		return true
 	})
 
-	if !constructsChecker || !startsChecker {
-		t.Fatalf("startUpdateChecker no longer constructs and starts an updatecheck.Checker (constructs=%v starts=%v): re-anchor this fence at the new wiring", constructsChecker, startsChecker)
+	if checkerVar == "" {
+		t.Fatalf("startUpdateChecker no longer assigns updatecheck.NewChecker to a variable: re-anchor this fence at the new wiring")
+	}
+	if !startsChecker {
+		t.Fatalf("startUpdateChecker never calls %s.Start(...): the checker is constructed but not started (constructs a checker, starts none)", checkerVar)
 	}
 
 	sort.Strings(violations)

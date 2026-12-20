@@ -17,11 +17,25 @@ wiring. `TestUpdateCheckWritesNothing` drives a full check cycle and compares a
 seeded directory byte-for-byte; `TestDaemonUpdateWiringWritesNothing` parses
 `src/main.go` and refuses a write, process spawn, service reload, listener or
 `/etc/tollgate` literal **inside** `startUpdateChecker` — the function where a
-careless "cache the answer on disk" would land. The fence is anchored: the
-function must exist, must construct and start a checker, and must be called, so
-renaming or stubbing the wiring fails the test instead of quietly disarming it.
-A file-wide scan of `main.go` is not usable — that file legitimately listens,
-execs and reads elsewhere.
+careless "cache the answer on disk" would land. A file-wide scan of `main.go` is
+not usable: that file legitimately listens, execs and reads elsewhere, and the
+first cut of this test went red on ten unrelated calls.
+
+Three properties keep the test from passing vacuously. It binds "starts a
+checker" to the identifier that received `NewChecker`, so constructing a checker
+and never starting it fails. It refuses write verbs by name as well as by
+import path, so `config_manager.SaveIdentities(...)` is caught, not just
+`os.WriteFile`. And it is anchored on the function's existence and on a real
+call site, so a rename or a stub fails instead of quietly disarming it.
+
+It is a **tripwire, not a proof**. A syntactic scan does not follow an indirect
+write, so it cannot see a write reached through a helper declared elsewhere in
+package `main`, a function value (`f := os.WriteFile; f(...)`), a path assembled
+by concatenation, or a package-level variable whose value was computed in
+another function. Those gaps are covered — where they are covered at all — by
+the import fence in `src/updatecheck` and by the byte-for-byte cycle in
+`TestUpdateCheckWritesNothing`; this test exists so the wiring itself cannot
+drift away from the shape those two prove.
 
 ## Where the answer comes from
 
