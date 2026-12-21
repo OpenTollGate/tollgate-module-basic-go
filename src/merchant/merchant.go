@@ -460,7 +460,7 @@ func New(configManager *config_manager.ConfigManager) (MerchantInterface, error)
 	}
 
 	mintHealthTracker := NewMintHealthTracker(configManager)
-	mintHealthTracker.SetClosingMintsPath(filepath.Join(walletDirFor(configManager), "closing-mints.json"))
+	mintHealthTracker.SetClosingMintsPath(filepath.Join(filepath.Dir(configManager.ConfigFilePath), "closing-mints.json"))
 	mintHealthTracker.RunInitialProbe()
 
 	reachableMints := mintHealthTracker.GetReachableMintConfigs()
