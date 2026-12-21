@@ -1,12 +1,12 @@
 {
   "assets": {
     "js": [
-      "assets/balance-HsUSJteZ.js",
-      "assets/browser-ponyfill-DYYWMLVv.js",
-      "assets/index-BpKFk5ba.js",
-      "assets/portal-BQMyNx39.js",
+      "assets/balance-CIskyFXm.js",
+      "assets/browser-ponyfill-ColGEZQ-.js",
+      "assets/index-BqHmqIbY.js",
+      "assets/portal-Bsq7eTXS.js",
       "assets/qr-scanner-worker.min-D85Z9gVD.js",
-      "assets/qr-scanner.min-BVaeu-1w.js"
+      "assets/qr-scanner.min-VydlVtUN.js"
     ],
     "css": [
       "assets/balance-5KSP87Gz.css",
