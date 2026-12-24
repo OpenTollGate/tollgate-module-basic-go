@@ -180,6 +180,80 @@ func TestSelectLatestStableWithOnlyPrereleases(t *testing.T) {
 	}
 }
 
+// Selection is by version order, never by the order the feed happens to list
+// entries in, over the whole version — not just its last number — and within
+// the channel the selector was asked for. Each fixture puts the correct answer
+// in the middle and carries entries that a plausible mistake would rank:
+//
+//   - first-match and last-match selectors pick an end, never the middle;
+//   - a comparator that only looks at the patch component picks v0.5.12 over
+//     v0.6.0;
+//   - a selector that ignores the channel filter picks the newer entry from the
+//     other channel (v0.7.0-rc1 on stable, v0.7.0 on alpha);
+//   - a lexicographic comparator picks rc4 over rc10, which is why
+//     NormaliseVersion splits rc4 into rc.4 — semver on the joined label sorts
+//     rc10 below rc4;
+//   - a comparator that ranks the pre-release counter above the core version
+//     picks v0.5.0-rc99 over v1.0.0-rc1, and a major-blind one cannot tell
+//     those two apart at all.
+func TestSelectLatestIgnoresFeedOrder(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		channel string
+		entries []string
+		want    string
+	}{
+		{
+			name:    "stable: the newest release is neither the first nor the last entry",
+			channel: ChannelStable,
+			entries: []string{"v0.5.12", "v0.7.0-rc1", "v0.6.0", "v0.4.0"},
+			want:    "v0.6.0",
+		},
+		{
+			name:    "alpha: rc10 outranks rc4 and rc2 from the middle of the feed",
+			channel: ChannelAlpha,
+			entries: []string{"v0.7.0", "v0.6.0-rc4", "v0.6.0-rc10", "v0.6.0-rc2"},
+			want:    "v0.6.0-rc10",
+		},
+		{
+			name:    "alpha: the core version outranks the pre-release counter",
+			channel: ChannelAlpha,
+			entries: []string{"v0.5.0-rc99", "v1.0.0-rc1"},
+			want:    "v1.0.0-rc1",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var b strings.Builder
+			b.WriteString(`<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">`)
+			for _, v := range tc.entries {
+				b.WriteString(`<entry><title>` + v + `</title><link rel="alternate" href="https://example.invalid/` + v + `"/></entry>`)
+			}
+			b.WriteString(`</feed>`)
+
+			rels, err := ParseReleases(strings.NewReader(b.String()))
+			if err != nil {
+				t.Fatalf("parse: %v", err)
+			}
+			// The first/last-match kills below depend on the parser handing the
+			// entries back in document order. If it ever sorted, those kills
+			// would evaporate while this test stayed green — say so loudly here.
+			for i, v := range tc.entries {
+				if rels[i].Version != v {
+					t.Fatalf("parser reordered the fixture: entry %d is %q, want %q", i, rels[i].Version, v)
+				}
+			}
+			got, err := SelectLatest(rels, tc.channel)
+			if err != nil {
+				t.Fatalf("select on channel %s: %v", tc.channel, err)
+			}
+			if got.Version != tc.want {
+				t.Fatalf("feed order %v on channel %s picked %q, want %q",
+					tc.entries, tc.channel, got.Version, tc.want)
+			}
+		})
+	}
+}
+
 // An empty channel is stable by definition, and NormaliseChannel says so.
 func TestNormaliseChannel(t *testing.T) {
 	cases := map[string]string{
