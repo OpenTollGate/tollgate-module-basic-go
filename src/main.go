@@ -2101,6 +2101,17 @@ func registerAPIHandlers(mux *http.ServeMux) {
 		CorsMiddleware(handleWANHealth)(w, r)
 	})
 
+	// Privacy-safe mining counters (fixed labels only; no client/worker data).
+	// Available read-only on the local API even when mining is disabled (zeros).
+	mux.HandleFunc("/mining-metrics", func(w http.ResponseWriter, r *http.Request) {
+		mining.MetricsHandler(func() mining.Stats {
+			if miningBackend == nil {
+				return mining.Stats{}
+			}
+			return miningBackend.Stats()
+		}).ServeHTTP(w, r)
+	})
+
 	registerIdentityRoutes(mux)
 }
 
