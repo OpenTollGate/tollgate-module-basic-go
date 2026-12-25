@@ -3,6 +3,7 @@ package tollgate_protocol
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"strconv"
 
 	"github.com/nbd-wtf/go-nostr"
@@ -26,6 +27,14 @@ type AdvertisementInfo struct {
 	StepSize       uint64          // Step size from advertisement
 	PricingOptions []PricingOption // Available pricing options
 	TIPs           []string        // Supported TIP numbers
+
+	// Bonding capability extension (ADR D6). Empty on an ordinary TollGate
+	// advertisement; all non-empty values must agree before the peer is a
+	// legitimate bonding server.
+	Capability string // "bonding"
+	Bonding    string // "mptcp"
+	Endpoint   string // host:port
+	Accounting string // "tunnel-bytes"
 }
 
 // ValidateAdvertisement validates a TollGate advertisement
@@ -136,6 +145,18 @@ func ExtractAdvertisementInfo(event *nostr.Event) (*AdvertisementInfo, error) {
 
 			info.PricingOptions = append(info.PricingOptions, pricingOption)
 
+		case "capability":
+			info.Capability = tag[1]
+
+		case "bonding":
+			info.Bonding = tag[1]
+
+		case "endpoint":
+			info.Endpoint = tag[1]
+
+		case "accounting":
+			info.Accounting = tag[1]
+
 		case "tips":
 			// All values after "tips" are TIP numbers
 			info.TIPs = append(info.TIPs, tag[1:]...)
@@ -156,4 +177,34 @@ func ExtractAdvertisementInfo(event *nostr.Event) (*AdvertisementInfo, error) {
 	}
 
 	return info, nil
+}
+
+// IsBonding reports whether this advertisement is a bonding server.
+//
+// It fails closed: a missing or unknown capability is not "bonding with
+// defaults". A peer must advertise the exact capability, an MPTCP bond, a
+// parseable endpoint, and tunnel-boundary accounting (or leave accounting
+// absent for a pre-D6 advertisement; an unknown value is refused).
+func (i *AdvertisementInfo) IsBonding() bool {
+	if i == nil || i.Capability != "bonding" || i.Bonding != "mptcp" {
+		return false
+	}
+	if i.Accounting != "" && i.Accounting != "tunnel-bytes" {
+		return false
+	}
+	host, portStr, err := net.SplitHostPort(i.Endpoint)
+	if err != nil || host == "" {
+		return false
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port < 1 || port > 65535 {
+		return false
+	}
+	if i.Metric != "bytes" && i.Metric != "milliseconds" {
+		return false
+	}
+	if i.StepSize == 0 || len(i.PricingOptions) == 0 {
+		return false
+	}
+	return true
 }
