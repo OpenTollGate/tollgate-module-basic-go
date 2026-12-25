@@ -10,6 +10,9 @@ platform gotchas.
 Hardware-specific constraints, the CVE-2026-98432 kernel floor, and the
 two-STA limitation are recorded in [MPTCP-MT3000.md](MPTCP-MT3000.md).
 
+Peer selection and rehoming (the client half of the paid-peer design) is in
+[`MPTCP-BOND-REHOMING.md`](MPTCP-BOND-REHOMING.md).
+
 ## The idea in one paragraph
 
 TollGate's job is portal + payment + gated access. Its **uplink** is whatever

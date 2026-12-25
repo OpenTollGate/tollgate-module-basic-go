@@ -834,6 +834,8 @@ func initUpstreamDetector() {
 		return exec.Command(name, arg...).Run()
 	}, upstreamDetectorInstance.SetBondReconciler, logrusBondLogger{mainLogger})
 
+	startBondRehomer()
+
 	go func() {
 		err := upstreamDetectorInstance.Start()
 		if err != nil {
