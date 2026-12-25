@@ -64,6 +64,19 @@ capped, balance-checked and confirmed action; it sends no neighbour/location
 data, caches outcomes, and is never called at boot/apply. The signed
 `:2121` advert and vendor IE remain the discovery authority.
 
+## Experimental carrier prototype and metrics
+
+`src/udpbond` is the lab-only carrier prototype: one TCP connection (which may
+be a kernel MPTCP socket or MPTCP-capable proxy path) carries length-prefixed
+UDP datagrams, with a local UDP listener and a server-side fixed UDP peer. It
+is explicitly **not** standard MPTCP UDP and does not change routing/firewall
+state; it stays gated behind labgrid evidence and direct fallback. The
+transport plan keeps `mptcp_fips` infeasible until a validated carrier is
+configured. `src/miningmetrics` exposes fixed-enum Prometheus counters/gauge
+for the optional mining role without client/worker labels. `src/brag` and the
+`publish` CLI/CVM surface implement the opt-in brag/wifistr publisher
+(coarse geohash, aggregate-only, rate-limited, no credentials).
+
 ## Verification
 
 - `src/transportmode`, `src/stealthssid`, `src/capability_registry` tests.

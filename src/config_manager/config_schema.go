@@ -239,6 +239,26 @@ func GetConfigSchema() []FieldSchema {
 			Enum: []string{"public", "owner_only"},
 		},
 		{
+			Name: "BragEnabled", JSONKey: "brag_enabled", Type: "bool",
+			Description: "Opt-in generic brag/wifistr publisher. Disabled by default; only coarse operator-approved aggregates and open guest-network metadata are published, never credentials, MAC/IP, exact GPS, per-user flows or secrets.",
+			Default:     false, Required: false, Editable: true,
+		},
+		{
+			Name: "BragGeohash", JSONKey: "brag_geohash", Type: "string",
+			Description: "Operator-supplied coarse geohash (1-5 chars, e.g. ezjmq) required before brag or wifistr publish. No IP/geo fallback; longer/exact coordinates are refused at publish time.",
+			Default:     "", Required: false, Editable: true,
+		},
+		{
+			Name: "BragRelays", JSONKey: "brag_relays", Type: "array",
+			Description: "Nostr relay URLs for optional brag events (kind 0/1/status). Empty keeps publishing disabled.",
+			Default:     []string{}, Required: false, Editable: true, Children: []FieldSchema{{Type: "string"}},
+		},
+		{
+			Name: "WifistrRelays", JSONKey: "wifistr_relays", Type: "array",
+			Description: "Nostr relay URLs for kind-38787 wifistr open/captive network ads. Empty falls back to brag_relays; explicit guest SSID and coarse geohash are still required.",
+			Default:     []string{}, Required: false, Editable: true, Children: []FieldSchema{{Type: "string"}},
+		},
+		{
 			Name: "AdminAccess", JSONKey: "admin_access", Type: "string",
 			Description: "Which network may reach the administration surfaces (board :8090/:8443 and LuCI :8080/:443). br-private = the private SSID only; br-mgmt = the wired management bridge only; both = either (default, which changes nothing until br-mgmt exists); loopback-only = nothing off the router. The guest bridge is never in scope.",
 			Default:     "both", Required: true, Editable: true,

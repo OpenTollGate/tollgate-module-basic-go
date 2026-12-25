@@ -56,6 +56,7 @@ func ToolSurface() []Tool {
 		{Name: "transport_status", Description: "Selected transport mode, feasibility, layers, warnings and safe fallback", CLICommand: "network", CLIArgs: []string{"transport", "status"}, ReadTier: ReadPublic},
 		{Name: "stealth_status", Description: "Stealth SSID mode and explicit guest_ssid selection (never writes)", CLICommand: "network", CLIArgs: []string{"stealth", "status"}, ReadTier: ReadPublic},
 		{Name: "stealth_suggestions", Description: "Offline blend-in SSID suggestions (suggestion-only; never writes config)", CLICommand: "network", CLIArgs: []string{"stealth", "suggest"}, ReadTier: ReadPublic},
+		{Name: "publish_status", Description: "Opt-in brag/wifistr publishing status (enabled, coarse geohash, relay counts; no secrets)", CLICommand: "publish", CLIArgs: []string{"status"}, ReadTier: ReadPublic},
 
 		// write tools; maintainer only
 		{Name: "config_set", Description: "Set one config key; validated by the same rules as `tollgate config set`", CLICommand: "config", CLIArgs: []string{"set"}, ArgNames: []string{"key", "value"}, Write: true, ReadTier: ReadOwner},
@@ -63,6 +64,8 @@ func ToolSurface() []Tool {
 		{Name: "private_disable", Description: "Disable the private network", CLICommand: "network", CLIArgs: []string{"private", "disable"}, Write: true, ReadTier: ReadOwner},
 		{Name: "private_rename", Description: "Rename the private network (arg: new SSID)", CLICommand: "network", CLIArgs: []string{"private", "rename"}, ArgNames: []string{"ssid"}, Write: true, ReadTier: ReadOwner},
 		{Name: "stealth_apply", Description: "Explicitly choose the guest SSID and apply it (arg: ssid). Suggestions are never applied automatically", CLICommand: "network", CLIArgs: []string{"stealth", "apply"}, ArgNames: []string{"ssid"}, Write: true, ReadTier: ReadOwner},
+		{Name: "publish_milestone", Description: "Publish a rate-limited kind-1 aggregate milestone (arg: summary; no user/topology data; opt-in/geohash required)", CLICommand: "publish", CLIArgs: []string{"milestone"}, ArgNames: []string{"summary"}, Write: true, ReadTier: ReadOwner},
+		{Name: "publish_wifistr", Description: "Publish the operator's open guest network as kind-38787 (arg: ssid; security None, no credentials, coarse geohash required)", CLICommand: "publish", CLIArgs: []string{"wifistr"}, ArgNames: []string{"ssid"}, Write: true, ReadTier: ReadOwner},
 	}
 }
 

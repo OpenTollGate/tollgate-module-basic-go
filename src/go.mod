@@ -48,6 +48,7 @@ require (
 	github.com/FactomProject/btcutilecc v0.0.0-20130527213604-d3a63a5752ec // indirect
 	github.com/ImVexed/fasturl v0.0.0-20230304231329-4e41488060f3 // indirect
 	github.com/OpenTollGate/gonuts-tollgate v0.17.1 // indirect
+	github.com/OpenTollGate/tollgate-module-basic-go/src/brag v0.0.0
 	github.com/OpenTollGate/tollgate-module-basic-go/src/capability_registry v0.0.0
 	github.com/OpenTollGate/tollgate-module-basic-go/src/lightning v0.0.0-00010101000000-000000000000 // indirect
 	github.com/OpenTollGate/tollgate-module-basic-go/src/stealthssid v0.0.0
@@ -146,3 +147,5 @@ replace github.com/OpenTollGate/tollgate-module-basic-go/src/capability_registry
 replace github.com/OpenTollGate/tollgate-module-basic-go/src/stealthssid => ./stealthssid
 
 replace github.com/OpenTollGate/tollgate-module-basic-go/src/transportmode => ./transportmode
+
+replace github.com/OpenTollGate/tollgate-module-basic-go/src/brag => ./brag

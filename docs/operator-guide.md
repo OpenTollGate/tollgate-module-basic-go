@@ -456,6 +456,23 @@ report `feasible=false` and fall back to `failover`; the status command never
 pretends an unavailable layer is active. `mesh_underlay=80211s` is lab-only and
 allowed only under FIPS; the captive portal stays at the IP edge.
 
+### Opt-in brag / wifistr publishing
+
+Publishing is off by default and always requires a coarse operator-supplied
+geohash (max 5 chars; exact coordinates are refused). Aggregates are counters
+only; no MAC/IP, user, payload, topology or secret fields are published.
+
+    tollgate config set brag_enabled true       # opt-in
+    # set brag_geohash (e.g. ezjmq) and brag_relays via `tollgate config save`
+    tollgate publish status
+    tollgate publish milestone "10 sessions" sessions_total=10 bytes_gib_bucket=3
+    tollgate publish wifistr HomeNet-4C2B captive
+
+`publish wifistr` emits kind 38787 with `security=None`, no credential tags, and
+refuses the management/private SSID. Kind 0/1 and optional kind-30078 status are
+rate-limited per kind (defaults: 1 hour minimum interval, 2/hour). BTC Map is a
+separate OSM listing/export workflow, not an automatic publisher.
+
 ### Change the password
 
 ```sh

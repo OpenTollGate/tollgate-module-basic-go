@@ -116,6 +116,18 @@ func (d *Dispatcher) Dispatch(callerNpub string, req JSONRPCRequest) JSONRPCResp
 				return errResp(req.ID, ErrParams, "stealth_apply requires an explicit ssid (use stealth_suggestions first; suggestions are never auto-applied)")
 			}
 			msg.Args = append(msg.Args, ssid)
+		case "publish_milestone":
+			summary, _ := params.Arguments["summary"].(string)
+			if summary == "" {
+				return errResp(req.ID, ErrParams, "publish_milestone requires summary")
+			}
+			msg.Args = append(msg.Args, summary)
+		case "publish_wifistr":
+			ssid, _ := params.Arguments["ssid"].(string)
+			if ssid == "" {
+				return errResp(req.ID, ErrParams, "publish_wifistr requires an explicit guest ssid")
+			}
+			msg.Args = append(msg.Args, ssid)
 		}
 
 		cliResp, err := d.bridge.Call(msg)

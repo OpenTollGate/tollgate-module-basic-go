@@ -11,10 +11,12 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
 
+	"github.com/OpenTollGate/tollgate-module-basic-go/src/brag"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/config_manager"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/merchant"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/wireless_gateway_manager"
@@ -43,6 +45,9 @@ type CLIServer struct {
 	scanner          wireless_gateway_manager.ScannerInterface
 	upstreamManager  *wireless_gateway_manager.UpstreamManager
 	peeringProvider  PeeringStatusProvider
+	publishMu        sync.Mutex
+	bragPublisher    *brag.Publisher
+	bragKey          string
 	startTime        time.Time
 	listener         net.Listener
 	// running is read by the accept loop (another goroutine) and written
@@ -277,6 +282,8 @@ func (s *CLIServer) processCommand(msg CLIMessage) CLIResponse {
 		return s.handleHealthCommand()
 	case "capabilities":
 		return s.handleCapabilitiesCommand()
+	case "publish":
+		return s.handlePublishCommand(msg.Args)
 	default:
 		return CLIResponse{
 			Success:   false,

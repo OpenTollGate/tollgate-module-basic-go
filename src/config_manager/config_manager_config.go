@@ -102,6 +102,13 @@ type Config struct {
 	// CVMReadPolicy controls ContextVM read tools: public (any signed caller,
 	// default) or owner_only (maintainer only). Write tools are always owner.
 	CVMReadPolicy string `json:"cvm_read_policy,omitempty"`
+	// Opt-in brag/wifistr publishing. Disabled by default; requires a coarse
+	// operator-supplied geohash and explicit relay lists. No credentials or
+	// exact locations are ever published.
+	BragEnabled   bool     `json:"brag_enabled"`
+	BragGeohash   string   `json:"brag_geohash,omitempty"`
+	BragRelays    []string `json:"brag_relays,omitempty"`
+	WifistrRelays []string `json:"wifistr_relays,omitempty"`
 	// PaidBridge names the bridge device that carries paid/captive clients
 	// (`br-lan` on the stock layout, `br-tollgate` on an isolated one).
 	//
@@ -634,6 +641,10 @@ func NewDefaultConfig() *Config {
 		FIPSScope:           "control_peer_only",
 		MeshUnderlay:        "none",
 		CVMReadPolicy:       "public",
+		BragEnabled:         false,
+		BragGeohash:         "",
+		BragRelays:          []string{},
+		WifistrRelays:       []string{},
 		EntryUI:             "board",
 		// MPTCP bonding is OPT-IN: Enabled is false, and the remaining fields
 		// carry the schema's declared defaults so defaults_parity_test.go
@@ -841,6 +852,12 @@ func migrateConfig(config *Config, defaults *Config) {
 	}
 	if config.CVMReadPolicy == "" {
 		config.CVMReadPolicy = defaults.CVMReadPolicy
+	}
+	if config.BragRelays == nil {
+		config.BragRelays = defaults.BragRelays
+	}
+	if config.WifistrRelays == nil {
+		config.WifistrRelays = defaults.WifistrRelays
 	}
 	// v0.0.10 adds the entry-UI switch. The declared default is the operator's
 	// decision (board), but the effective mapping is release-gated: 99 honours
