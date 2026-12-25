@@ -229,6 +229,54 @@ func TestXrayApplierFailedValidationLeavesExistingConfig(t *testing.T) {
 	}
 }
 
+func TestXrayApplierEnablesOpenWrtXrayServiceAndCleanupRestoresIt(t *testing.T) {
+	dir := t.TempDir()
+	var commands []string
+	runner := func(_ context.Context, command, _ string, _ []string) error {
+		commands = append(commands, command)
+		return nil
+	}
+	applier := &XrayApplier{
+		cfg:                  proxyFixture(),
+		ConfigPath:           filepath.Join(dir, "config.json"),
+		Binary:               "xray",
+		RestartCommand:       "restart-xray",
+		StopCommand:          "stop-xray",
+		MarkerPath:           filepath.Join(dir, "owned"),
+		BackupPath:           filepath.Join(dir, "backup.json"),
+		StatePath:            filepath.Join(dir, "state.json"),
+		Runner:               runner,
+		ManageOpenWrtService: true,
+	}
+	if err := applier.Start(context.Background(), Peer{Endpoint: "203.0.113.10:65101"}, "fixture"); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if len(commands) != 3 {
+		t.Fatalf("want validate + enable + restart, got %v", commands)
+	}
+	enable := commands[1]
+	for _, want := range []string{
+		"/etc/config/xray",
+		DefaultProxyXrayEnabledStatePath,
+		"uci -q get xray.enabled.enabled",
+		"uci set xray.enabled.enabled=1",
+		"uci commit xray",
+	} {
+		if !strings.Contains(enable, want) {
+			t.Errorf("enable command missing %q:\n%s", want, enable)
+		}
+	}
+	if commands[2] != "restart-xray" {
+		t.Errorf("restart must run after enabling, got %q", commands[2])
+	}
+	cleanup := ProxyCleanupScript()
+	for _, want := range []string{DefaultProxyXrayEnabledStatePath, `uci set xray.enabled.enabled="$prev"`, "uci commit xray"} {
+		if !strings.Contains(cleanup, want) {
+			t.Errorf("cleanup must restore prior xray UCI enabled state (%q missing):\n%s", want, cleanup)
+		}
+	}
+}
+
 func TestProxyPrerequisitesNameXrayAndTproxy(t *testing.T) {
 	got := strings.Join(ProxyPrerequisites(), ",")
 	if !strings.Contains(got, "xray-core") || !strings.Contains(got, "kmod-nft-tproxy") {

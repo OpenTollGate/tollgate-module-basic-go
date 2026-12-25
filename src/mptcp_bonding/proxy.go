@@ -42,6 +42,9 @@ const (
 	// DefaultProxyBackupPath holds the pre-existing config, if any, while the
 	// bond owns the proxy config.
 	DefaultProxyBackupPath = "/etc/tollgate/mptcp-proxy-backup.json"
+	// DefaultProxyXrayEnabledStatePath records the pre-bond xray UCI
+	// `enabled` value so disabling the bond restores the operator's choice.
+	DefaultProxyXrayEnabledStatePath = "/etc/tollgate/mptcp-proxy-xray-enabled"
 	// DefaultProxyRestartCommand restarts the stock OpenWrt xray service,
 	// falling back to systemd/service on non-OpenWrt hosts. It is a shell
 	// command because the applier already uses the injected CommandRunner.
@@ -179,19 +182,25 @@ type XrayApplier struct {
 	BackupPath     string
 	StatePath      string
 	Runner         CommandRunner
+	// ManageOpenWrtService enables the stock OpenWrt xray service via UCI
+	// before restarting it. The xray-core package ships disabled by default
+	// (`xray.enabled.enabled=0`), so without this `restart` is a no-op. The
+	// operator's previous enabled state is recorded and restored on disable.
+	ManageOpenWrtService bool
 }
 
 // NewXrayApplier returns an applier for cfg using the stock Xray paths.
 func NewXrayApplier(cfg *Config) *XrayApplier {
 	return &XrayApplier{
-		cfg:            cfg,
-		ConfigPath:     DefaultXrayConfigPath,
-		Binary:         DefaultXrayBinary,
-		RestartCommand: DefaultProxyRestartCommand,
-		StopCommand:    DefaultProxyStopCommand,
-		MarkerPath:     DefaultProxyMarkerPath,
-		BackupPath:     DefaultProxyBackupPath,
-		StatePath:      DefaultStatePath,
+		cfg:                  cfg,
+		ConfigPath:           DefaultXrayConfigPath,
+		Binary:               DefaultXrayBinary,
+		RestartCommand:       DefaultProxyRestartCommand,
+		StopCommand:          DefaultProxyStopCommand,
+		MarkerPath:           DefaultProxyMarkerPath,
+		BackupPath:           DefaultProxyBackupPath,
+		StatePath:            DefaultStatePath,
+		ManageOpenWrtService: true,
 	}
 }
 
@@ -265,6 +274,12 @@ func (a *XrayApplier) Start(ctx context.Context, peer Peer, credential string) e
 		return fmt.Errorf("mptcp_bonding: mark proxy config ownership: %w", err)
 	}
 
+	if a.ManageOpenWrtService {
+		if err := a.run(ctx, openwrtXrayEnableCommand(), "", nil); err != nil {
+			return fmt.Errorf("mptcp_bonding: enable xray service: %w", err)
+		}
+	}
+
 	restart := a.RestartCommand
 	if strings.TrimSpace(restart) == "" {
 		restart = DefaultProxyRestartCommand
@@ -336,6 +351,21 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'"
 }
 
+// openwrtXrayEnableCommand returns the shell fragment that enables the stock
+// OpenWrt xray service while remembering its prior UCI enabled value.
+func openwrtXrayEnableCommand() string {
+	return `if command -v uci >/dev/null 2>&1 && [ -f /etc/config/xray ]; then
+    mkdir -p /etc/tollgate
+    STATE=` + shellQuote(DefaultProxyXrayEnabledStatePath) + `
+    if [ ! -f "$STATE" ]; then
+        prev=$(uci -q get xray.enabled.enabled 2>/dev/null || echo 0)
+        printf '%s\n' "$prev" > "$STATE"
+    fi
+    uci set xray.enabled.enabled=1
+    uci commit xray
+fi`
+}
+
 // ProxyCleanupScript returns the shell fragment that stops and removes a
 // proxy config this module owns. It is embedded in FlushScript so a clean bond
 // disable cannot leave Xray listening on the TPROXY port with a stale secret
@@ -355,6 +385,15 @@ if [ -f ` + shellQuote(DefaultProxyMarkerPath) + ` ]; then
         mv ` + shellQuote(DefaultProxyBackupPath) + ` ` + shellQuote(DefaultXrayConfigPath) + ` 2>/dev/null || true
     else
         rm -f ` + shellQuote(DefaultXrayConfigPath) + `
+    fi
+    if [ -f ` + shellQuote(DefaultProxyXrayEnabledStatePath) + ` ]; then
+        if command -v uci >/dev/null 2>&1 && [ -f /etc/config/xray ]; then
+            prev=$(cat ` + shellQuote(DefaultProxyXrayEnabledStatePath) + ` 2>/dev/null || echo 0)
+            case "$prev" in 0|1) ;; *) prev=0 ;; esac
+            uci set xray.enabled.enabled="$prev"
+            uci commit xray
+        fi
+        rm -f ` + shellQuote(DefaultProxyXrayEnabledStatePath) + `
     fi
     rm -f ` + shellQuote(DefaultProxyMarkerPath) + `
 fi

@@ -118,8 +118,9 @@ path itself unless an operator sets `apply_command` to use an external proxy:
 - `XrayApplier` validates the rendered config with `xray run -test`, installs it
   atomically as `/etc/xray/config.json` with mode `0600` (the only place the
   peer credential is written; it is never in a shell script, environment
-  variable or the non-secret `/var/run/tollgate/bond-active.json`), and
-  restarts the stock OpenWrt `xray` service. A pre-existing operator config is
+  variable or the non-secret `/var/run/tollgate/bond-active.json`), enables the
+  stock OpenWrt `xray` service via UCI (recording the prior enabled state so
+  disable restores it), and restarts it. A pre-existing operator config is
   backed up to `/etc/tollgate/mptcp-proxy-backup.json` and restored on disable;
   an ownership marker prevents the module from clobbering an Xray setup it did
   not create.
