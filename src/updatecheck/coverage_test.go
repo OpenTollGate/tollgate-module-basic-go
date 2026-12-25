@@ -195,7 +195,10 @@ func TestSelectLatestStableWithOnlyPrereleases(t *testing.T) {
 //     rc10 below rc4;
 //   - a comparator that ranks the pre-release counter above the core version
 //     picks v0.5.0-rc99 over v1.0.0-rc1, and a major-blind one cannot tell
-//     those two apart at all.
+//     those two apart at all;
+//   - a patch-blind comparator (major.minor only) ties v1.2.9, v1.2.10 and
+//     v1.2.8 and falls back to feed order, and a comparator that ranks beta
+//     above rc picks beta1 over rc1.
 func TestSelectLatestIgnoresFeedOrder(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -220,6 +223,18 @@ func TestSelectLatestIgnoresFeedOrder(t *testing.T) {
 			channel: ChannelAlpha,
 			entries: []string{"v0.5.0-rc99", "v1.0.0-rc1"},
 			want:    "v1.0.0-rc1",
+		},
+		{
+			name:    "stable: the patch component outranks the minor one",
+			channel: ChannelStable,
+			entries: []string{"v1.2.9", "v1.2.10", "v1.2.8"},
+			want:    "v1.2.10",
+		},
+		{
+			name:    "alpha: rc outranks beta and alpha",
+			channel: ChannelAlpha,
+			entries: []string{"v2.0.0-beta1", "v2.0.0-rc1", "v2.0.0-alpha1"},
+			want:    "v2.0.0-rc1",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
