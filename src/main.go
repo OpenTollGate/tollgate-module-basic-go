@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/OpenTollGate/tollgate-module-basic-go/mining"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/cli"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/config_manager"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/identity"
@@ -456,6 +457,11 @@ var (
 
 var cliServer *cli.CLIServer
 
+// miningBackend is the optional, opt-in proof-of-work tariff / ehash
+// settlement backend. It is nil when mining was never started; a disabled
+// config still installs a no-op backend so nil is only a boot failure guard.
+var miningBackend mining.Backend
+
 // The money path. See startup_gate.go for why it is bound before the
 // mint-dependent construction, and bootSequence for the order.
 var (
@@ -695,6 +701,7 @@ func bootSequence(addr string, construct merchantConstructor) error {
 	installMerchant(merchantInstance)
 
 	initUpstreamDetector()
+	initMining()
 
 	apiStartup.markReady()
 	return nil
@@ -802,6 +809,63 @@ func bondConfigJSON() []byte {
 		return []byte(`{"__marshal_error__":true}`)
 	}
 	return blob
+}
+
+// miningCreditSink adapts the merchant's configured metric (bytes or
+// milliseconds) to the mining package's SessionCreditor seam. It resolves the
+// merchant per call so a degraded -> full upgrade becomes usable without
+// restarting the mining listener.
+type miningCreditSink struct{}
+
+func (miningCreditSink) CreditSession(macAddress string, bytes, millis uint64) error {
+	if merchantProvider == nil {
+		return errors.New("merchant provider not initialized")
+	}
+	m := merchantProvider.inner.GetMerchant()
+	if m == nil {
+		return errors.New("merchant not available")
+	}
+	creditor, ok := m.(interface {
+		GrantMiningCredit(macAddress string, bytes, millis uint64) error
+	})
+	if !ok {
+		return errors.New("merchant does not support mining credit")
+	}
+	return creditor.GrantMiningCredit(macAddress, bytes, millis)
+}
+
+// initMining starts the opt-in mining backend when config.mining.enabled is
+// true. A disabled config (the default) starts a no-op backend. An enabled
+// config that fails validation or cannot bind/connect is logged and leaves the
+// rest of TollGate fully running: mining is an optional tariff, never a
+// startup dependency.
+func initMining() {
+	if configManager == nil {
+		return
+	}
+	cfg := configManager.GetConfig()
+	if cfg == nil {
+		return
+	}
+	backend, err := mining.NewBackend(cfg.Mining, mining.Options{
+		Creditor: miningCreditSink{},
+		Resolver: mining.DefaultMACResolver,
+	})
+	if err != nil {
+		mainLogger.WithError(err).Error("Mining configuration invalid; mining backend not started")
+		return
+	}
+	if err := backend.Start(context.Background()); err != nil {
+		mainLogger.WithError(err).Error("Failed to start mining backend; continuing without mining")
+		return
+	}
+	miningBackend = backend
+	if cfg.Mining.Enabled {
+		mainLogger.WithFields(logrus.Fields{
+			"backend": cfg.Mining.Backend,
+			"port":    cfg.Mining.ListenPort,
+		}).Info("Mining backend started")
+	}
 }
 
 func initUpstreamDetector() {
@@ -2152,6 +2216,11 @@ func installShutdownHandler() {
 	go func() {
 		sig := <-signals
 		mainLogger.WithField("signal", sig.String()).Info("Stopping: draining the ndsctl invocations that are in flight, so a restart does not end a child that was about to answer")
+		if miningBackend != nil {
+			if err := miningBackend.Stop(); err != nil {
+				mainLogger.WithError(err).Warn("Stopping mining backend failed")
+			}
+		}
 		valve.Stop()
 		mainLogger.WithField("signal", sig.String()).Info("Stopped")
 		os.Exit(0)

@@ -60,6 +60,14 @@ type Config struct {
 	// The Password field is a SECRET and must be redacted on every read path,
 	// like PrivateKey above.
 	MPTCPBonding MPTCPBondingConfig `json:"mptcp_bonding,omitempty"`
+	// Mining is an OPTIONAL, opt-in proof-of-work tariff / ehash settlement
+	// layer. Disabled by default: with mining.enabled=false the router behaves
+	// exactly like a plain TollGate. The mining package reads this section;
+	// this package only declares the schema-backed contract so operators can
+	// set it through the normal `tollgate config` / admin UI path.
+	//
+	// PoolPassword is a SECRET and must be redacted on every read path.
+	Mining MiningConfig `json:"mining,omitempty"`
 	// Operator-settable network settings. Declared intent: nothing reads these
 	// fields directly. The applier in src/cli/operator_settings.go converges
 	// them onto the router (UCI wireless + the admin-access nft fragment) on
@@ -154,6 +162,124 @@ type MPTCPBondingConfig struct {
 type MPTCPUplinkConfig struct {
 	Interface string `json:"interface"`
 	Address   string `json:"address,omitempty"`
+}
+
+// MiningConfig is the opt-in mining / proof-of-work tariff and ehash
+// settlement block. It is disabled by default and independent of the rest of
+// the configuration: an absent section (or enabled=false) changes nothing.
+//
+// Backend selection mirrors wallet.backend: "stratum_v1" is the pure-Go
+// transparent Stratum V1 proxy with local share accounting (no mint, no
+// bearer token); "stratum_v2" delegates to an external SV2/ehash translator +
+// CDK wallet sidecar (the Go binary never links Rust or Noise).
+type MiningConfig struct {
+	Enabled      bool                  `json:"enabled"`
+	Backend      string                `json:"backend"`
+	ListenPort   int                   `json:"listen_port"`
+	UpstreamPool string                `json:"upstream_pool"`
+	PoolWorker   string                `json:"pool_worker"`
+	PoolPassword string                `json:"pool_password"`
+	StratumV1    MiningStratumV1Config `json:"stratum_v1"`
+	StratumV2    MiningStratumV2Config `json:"stratum_v2"`
+}
+
+// MiningStratumV1Config configures the pure-Go Stratum V1 proxy and its
+// local-session credit tariff.
+type MiningStratumV1Config struct {
+	// CreditBytesPerDifficulty is the number of bytes granted per unit of
+	// accepted share difficulty (0 disables byte credit).
+	CreditBytesPerDifficulty uint64 `json:"credit_bytes_per_difficulty"`
+	// CreditMillisPerDifficulty is the number of milliseconds granted per
+	// unit of accepted share difficulty (0 disables time credit).
+	CreditMillisPerDifficulty uint64 `json:"credit_millis_per_difficulty"`
+	// MinShareDifficulty is the minimum pool difficulty a share must carry
+	// before it earns any credit (default 1.0).
+	MinShareDifficulty float64 `json:"min_share_difficulty"`
+	// MaxSessionCreditBytes / MaxSessionCreditMillis cap total credit per
+	// client MAC (0 means no local cap; operators should set one).
+	MaxSessionCreditBytes  uint64 `json:"max_session_credit_bytes"`
+	MaxSessionCreditMillis uint64 `json:"max_session_credit_millis"`
+	// AllowPreauthStratum adds the narrow NDS pre-auth allow-list entry for
+	// the proxy listener port so unpaid clients can submit shares to earn a
+	// throttled session. No other pre-auth traffic is opened.
+	AllowPreauthStratum bool `json:"allow_preauth_stratum"`
+	// ValidateShares enables local header-hash validation against the tracked
+	// job/difficulty before a pool-accepted submit is credited (default true).
+	ValidateShares bool `json:"validate_shares"`
+}
+
+// MiningStratumV2Config configures the external SV2 / ehash / CDK sidecar
+// bridge. No private keys or mint secrets belong here; they stay in the
+// trust root / OpenBao and are injected into the sidecar at deploy time.
+type MiningStratumV2Config struct {
+	EhashMintURL    string `json:"ehash_mint_url"`
+	MintKeysetID    string `json:"mint_keyset_id"`
+	Unit            string `json:"unit"`
+	PoolNoisePubkey string `json:"pool_noise_pubkey"`
+	CDKSocket       string `json:"cdk_socket"`
+	SidecarSocket   string `json:"sidecar_socket"`
+}
+
+// DefaultMiningConfig returns the opt-in mining defaults (disabled). It is
+// shared by NewDefaultConfig and by the mining runtime so configs created
+// before this section existed get the same safe defaults.
+func DefaultMiningConfig() MiningConfig {
+	return MiningConfig{
+		Enabled:      false,
+		Backend:      "stratum_v1",
+		ListenPort:   3333,
+		UpstreamPool: "",
+		PoolWorker:   "",
+		PoolPassword: "",
+		StratumV1: MiningStratumV1Config{
+			CreditBytesPerDifficulty:  0,
+			CreditMillisPerDifficulty: 0,
+			MinShareDifficulty:        1.0,
+			MaxSessionCreditBytes:     0,
+			MaxSessionCreditMillis:    0,
+			AllowPreauthStratum:       false,
+			ValidateShares:            true,
+		},
+		StratumV2: MiningStratumV2Config{
+			EhashMintURL:    "",
+			MintKeysetID:    "",
+			Unit:            "ehash",
+			PoolNoisePubkey: "",
+			CDKSocket:       "/var/run/cdk-walletd.sock",
+			SidecarSocket:   "/var/run/tollgate-sv2-sidecar.sock",
+		},
+	}
+}
+
+// ApplyDefaults fills zero-valued mining fields with their declared defaults
+// without turning mining on. Safe to call on legacy configs that predate the
+// section.
+func (m *MiningConfig) ApplyDefaults() {
+	d := DefaultMiningConfig()
+	// A legacy config with no mining section (or one where only enabled was
+	// set via `tollgate config set mining.enabled true`) has Backend==""; in
+	// that case adopt the full safe defaults, including ValidateShares=true.
+	// Once Backend is present (saved through the schema/UI), an explicit
+	// validate_shares=false is preserved.
+	if m.Backend == "" {
+		m.Backend = d.Backend
+		m.StratumV1.ValidateShares = d.StratumV1.ValidateShares
+	}
+	if m.ListenPort == 0 {
+		m.ListenPort = d.ListenPort
+	}
+	if m.StratumV1.MinShareDifficulty == 0 {
+		m.StratumV1.MinShareDifficulty = d.StratumV1.MinShareDifficulty
+	}
+	if m.StratumV2.Unit == "" {
+		m.StratumV2.Unit = d.StratumV2.Unit
+	}
+	if m.StratumV2.CDKSocket == "" {
+		m.StratumV2.CDKSocket = d.StratumV2.CDKSocket
+	}
+	if m.StratumV2.SidecarSocket == "" {
+		m.StratumV2.SidecarSocket = d.StratumV2.SidecarSocket
+	}
 }
 
 // MintConfig holds configuration for a specific mint.
@@ -540,6 +666,9 @@ func NewDefaultConfig() *Config {
 			FwMark:      "0x1",
 			FwMarkTable: 100,
 		},
+		// Mining is OPT-IN: disabled by default, with the schema-declared
+		// defaults populated so defaults_parity_test.go stays in lockstep.
+		Mining: DefaultMiningConfig(),
 	}
 }
 
