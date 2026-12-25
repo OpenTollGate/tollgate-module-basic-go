@@ -619,6 +619,7 @@ func NewDefaultConfig() *Config {
 			Enabled:     false,
 			Policy:      "guest_only",
 			Transport:   "advertised-address",
+			KeyFormat:   "password",
 			Method:      "chacha20-ietf-poly1305",
 			Subflows:    8,
 			SocksPort:   1081,
