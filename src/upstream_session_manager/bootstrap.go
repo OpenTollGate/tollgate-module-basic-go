@@ -302,7 +302,7 @@ func (s *UpstreamSession) ForwardFirstProof(token string) (uint64, error) {
 	s.PaymentCount++
 	s.paymentMu.Unlock()
 
-	go triggerNdsSession(s.GatewayIP)
+	go ndsTrigger(s.GatewayIP)
 
 	s.bootstrap.mu.Lock()
 	s.bootstrap.phase = BootstrapComplete
