@@ -259,6 +259,32 @@ func GetConfigSchema() []FieldSchema {
 			Default:     []string{}, Required: false, Editable: true, Children: []FieldSchema{{Type: "string"}},
 		},
 		{
+			Name: "UDPCarrierEnabled", JSONKey: "udp_carrier_enabled", Type: "bool",
+			Description: "Enable the experimental UDP-over-bond carrier prototype (single length-prefixed UDP transport over one TCP/MPTCP connection, surfaced to FIPS). Off by default; not standard MPTCP UDP; labgrid evidence required.",
+			Default:     false, Required: false, Editable: true,
+		},
+		{
+			Name: "UDPCarrierMode", JSONKey: "udp_carrier_mode", Type: "string",
+			Description: "Carrier role: client binds the local UDP listen address and dials udp_carrier_server; server listens on udp_carrier_listen (TCP) and forwards to udp_carrier_target (UDP).",
+			Default:     "client", Required: false, Editable: true,
+			Enum: []string{"client", "server"},
+		},
+		{
+			Name: "UDPCarrierListen", JSONKey: "udp_carrier_listen", Type: "string",
+			Description: "Client: local UDP listen address (e.g. 127.0.0.1:51820). Server: TCP carrier listen address (e.g. :7443). Empty keeps the carrier disabled.",
+			Default:     "", Required: false, Editable: true,
+		},
+		{
+			Name: "UDPCarrierServer", JSONKey: "udp_carrier_server", Type: "string",
+			Description: "Client only: TCP/MPTCP carrier endpoint host:port to dial.",
+			Default:     "", Required: false, Editable: true,
+		},
+		{
+			Name: "UDPCarrierTarget", JSONKey: "udp_carrier_target", Type: "string",
+			Description: "Server only: fixed UDP peer host:port behind the carrier (stand-in for the FIPS/underlay peer).",
+			Default:     "", Required: false, Editable: true,
+		},
+		{
 			Name: "AdminAccess", JSONKey: "admin_access", Type: "string",
 			Description: "Which network may reach the administration surfaces (board :8090/:8443 and LuCI :8080/:443). br-private = the private SSID only; br-mgmt = the wired management bridge only; both = either (default, which changes nothing until br-mgmt exists); loopback-only = nothing off the router. The guest bridge is never in scope.",
 			Default:     "both", Required: true, Editable: true,

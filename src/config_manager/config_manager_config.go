@@ -109,6 +109,14 @@ type Config struct {
 	BragGeohash   string   `json:"brag_geohash,omitempty"`
 	BragRelays    []string `json:"brag_relays,omitempty"`
 	WifistrRelays []string `json:"wifistr_relays,omitempty"`
+	// Experimental UDP-over-bond carrier (single UDP transport over one
+	// TCP/MPTCP connection, surfaced to FIPS). Off by default and not standard
+	// MPTCP UDP; see src/udpbond and the transport-modes ADR.
+	UDPCarrierEnabled bool   `json:"udp_carrier_enabled"`
+	UDPCarrierMode    string `json:"udp_carrier_mode,omitempty"`   // client | server
+	UDPCarrierListen  string `json:"udp_carrier_listen,omitempty"` // server TCP listen or client local UDP listen
+	UDPCarrierServer  string `json:"udp_carrier_server,omitempty"` // client: carrier TCP host:port
+	UDPCarrierTarget  string `json:"udp_carrier_target,omitempty"` // server: fixed UDP peer host:port
 	// PaidBridge names the bridge device that carries paid/captive clients
 	// (`br-lan` on the stock layout, `br-tollgate` on an isolated one).
 	//
@@ -645,6 +653,8 @@ func NewDefaultConfig() *Config {
 		BragGeohash:         "",
 		BragRelays:          []string{},
 		WifistrRelays:       []string{},
+		UDPCarrierEnabled:   false,
+		UDPCarrierMode:      "client",
 		EntryUI:             "board",
 		// MPTCP bonding is OPT-IN: Enabled is false, and the remaining fields
 		// carry the schema's declared defaults so defaults_parity_test.go

@@ -111,11 +111,14 @@ func (s *CLIServer) handleTransportCommand(args []string) CLIResponse {
 		caps := transportmode.SystemCapabilities()
 		// Configuration facts overlay the read-only binary/interface probe.
 		caps.MPTCPProxy = cfg.MPTCPBonding.Enabled && cfg.MPTCPBonding.SocksPort > 0
-		// The UDP-over-bond carrier is not enabled by config presence alone;
-		// it requires a validated carrier implementation/experiment. Keep the
-		// capability false here so mptcp_fips reports a safe fallback until
-		// labgrid evidence/implementation exists.
-		caps.UDPOverBondCarrier = false
+		// The experimental carrier is available only when explicitly enabled
+		// with a complete client or server endpoint configuration. Even then,
+		// mptcp_fips remains opt-in and the plan still refuses missing
+		// kernel/FIPS/TUN/direct-fallback capabilities.
+		mode := strings.ToLower(strings.TrimSpace(cfg.UDPCarrierMode))
+		caps.UDPOverBondCarrier = cfg.UDPCarrierEnabled &&
+			((mode == "client" && cfg.UDPCarrierListen != "" && cfg.UDPCarrierServer != "") ||
+				(mode == "server" && cfg.UDPCarrierListen != "" && cfg.UDPCarrierTarget != ""))
 		plan, _ := transportmode.PlanFor(mode, opts, caps)
 		return CLIResponse{Success: true, Message: planMessage(plan), Data: plan, Timestamp: time.Now()}
 	}

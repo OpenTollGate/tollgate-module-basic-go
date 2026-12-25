@@ -700,6 +700,10 @@ func bootSequence(addr string, construct merchantConstructor) error {
 	}
 	installMerchant(merchantInstance)
 
+	if err := startUDPCarrier(configManager.GetConfig()); err != nil {
+		mainLogger.WithError(err).Warn("Experimental UDP-over-bond carrier not started; baseline/failover remains active")
+	}
+
 	// Re-apply the guest-AP discovery hint after boot / wifi reload / config
 	// apply. Non-fatal: the signed kind-10021 advertisement on :2121 remains
 	// the authority and the portal must serve even when hostapd is busy.
@@ -2169,6 +2173,7 @@ func installShutdownHandler() {
 	go func() {
 		sig := <-signals
 		mainLogger.WithField("signal", sig.String()).Info("Stopping: draining the ndsctl invocations that are in flight, so a restart does not end a child that was about to answer")
+		stopUDPCarrier()
 		valve.Stop()
 		mainLogger.WithField("signal", sig.String()).Info("Stopped")
 		os.Exit(0)

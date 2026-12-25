@@ -55,6 +55,7 @@ require (
 	github.com/OpenTollGate/tollgate-module-basic-go/src/tollgate_protocol v0.0.0 // indirect
 	github.com/OpenTollGate/tollgate-module-basic-go/src/tollwallet v0.0.0 // indirect
 	github.com/OpenTollGate/tollgate-module-basic-go/src/transportmode v0.0.0
+	github.com/OpenTollGate/tollgate-module-basic-go/src/udpbond v0.0.0
 	github.com/aead/chacha20 v0.0.0-20180709150244-8b13a72661da // indirect
 	github.com/aead/siphash v1.0.1 // indirect
 	github.com/btcsuite/btcd/btcutil v1.1.6 // indirect
@@ -149,3 +150,5 @@ replace github.com/OpenTollGate/tollgate-module-basic-go/src/stealthssid => ./st
 replace github.com/OpenTollGate/tollgate-module-basic-go/src/transportmode => ./transportmode
 
 replace github.com/OpenTollGate/tollgate-module-basic-go/src/brag => ./brag
+
+replace github.com/OpenTollGate/tollgate-module-basic-go/src/udpbond => ./udpbond
