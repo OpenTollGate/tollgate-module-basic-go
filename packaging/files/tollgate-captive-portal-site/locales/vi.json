@@ -170,5 +170,8 @@
   "LN008_label": "Mint đang bận",
   "LN008_message": "Mint đã chọn hiện đang bận. Vui lòng thử lại sau vài giây.",
   "LN009_label": "Đã đạt giới hạn yêu cầu",
-  "LN009_message": "TollGate này hiện đang bận. Vui lòng thử lại sau vài giây."
+  "LN009_message": "TollGate này hiện đang bận. Vui lòng thử lại sau vài giây.",
+  "LN010_label": "Mint đang đóng cửa",
+  "LN010_message": "Mint đã chọn đang đóng cửa và không thể tạo hóa đơn. Vui lòng chọn mint khác.",
+  "operator_identity": "Được vận hành bởi một c08r4d0r — bút danh chung của các nhà khai thác TollGate. Từ “cobrador”, tiếng Tây Ban Nha và Bồ Đào Nha nghĩa là “người thu phí”."
 }
