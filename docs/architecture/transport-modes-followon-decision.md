@@ -72,8 +72,7 @@ UDP datagrams, with a local UDP listener and a server-side fixed UDP peer. It
 is explicitly **not** standard MPTCP UDP and does not change routing/firewall
 state; it stays gated behind labgrid evidence and direct fallback. The
 transport plan keeps `mptcp_fips` infeasible until a validated carrier is
-configured. `src/miningmetrics` exposes fixed-enum Prometheus counters/gauge
-for the optional mining role without client/worker labels. `src/brag` and the
+configured. `src/brag` and the
 `publish` CLI/CVM surface implement the opt-in brag/wifistr publisher
 (coarse geohash, aggregate-only, rate-limited, no credentials).
 
