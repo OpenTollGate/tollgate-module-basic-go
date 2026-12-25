@@ -106,9 +106,16 @@ type Config struct {
 	// periodic pass; the event-driven reconciler still runs.
 	ReconcileIntervalSeconds int `json:"reconcile_interval_s,omitempty"`
 
-	// SteeringCIDR, for PolicyGuestOnly, is the guest network whose traffic
-	// is steered into the bond.
+	// SteeringCIDR, for PolicyGuestOnly, is the guest network whose
+	// portal-authenticated (NDS-marked) traffic is steered into the bond.
 	SteeringCIDR string `json:"steering_cidr,omitempty"`
+
+	// TrustedSteeringCIDRs are additional client networks whose forwarded
+	// TCP is steered into the bond WITHOUT requiring an NDS portal mark.
+	// This is for a non-gated management/private LAN that should use the
+	// bond. It must never list a captive-portal guest network, because
+	// pre-authentication traffic would then bypass the portal.
+	TrustedSteeringCIDRs []string `json:"trusted_steering_cidrs,omitempty"`
 
 	// ProxyPorts are the local ports the transport listens on.
 	SocksPort  int `json:"socks_port"`
@@ -296,6 +303,15 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("mptcp_bonding: steering_cidr %q is not a CIDR: %w", c.SteeringCIDR, err)
 		}
 	}
+	for i, raw := range c.TrustedSteeringCIDRs {
+		ip, _, err := net.ParseCIDR(strings.TrimSpace(raw))
+		if err != nil {
+			return fmt.Errorf("mptcp_bonding: trusted_steering_cidrs[%d] %q is not a CIDR: %w", i, raw, err)
+		}
+		if ip.To4() == nil {
+			return fmt.Errorf("mptcp_bonding: trusted_steering_cidrs[%d] %q must be IPv4 (steering rules are IPv4)", i, raw)
+		}
+	}
 
 	if c.Subflows == 0 {
 		c.Subflows = DefaultSubflows
@@ -383,10 +399,15 @@ func (c *Config) ShouldSteer(srcIP, dstIP net.IP) bool {
 			return false
 		}
 		_, netw, err := net.ParseCIDR(c.SteeringCIDR)
-		if err != nil {
-			return false
+		if err == nil && netw.Contains(srcIP) {
+			return true
 		}
-		return netw.Contains(srcIP)
+		for _, raw := range c.TrustedSteeringCIDRs {
+			if _, trusted, err := net.ParseCIDR(strings.TrimSpace(raw)); err == nil && trusted.Contains(srcIP) {
+				return true
+			}
+		}
+		return false
 	default:
 		return false
 	}
@@ -409,6 +430,11 @@ func (c *Config) LocalDontSteerAddrs() []string {
 	out := c.peerEndpoints()
 	if c.Policy == PolicyGuestOnly && c.SteeringCIDR != "" {
 		if _, netw, err := net.ParseCIDR(c.SteeringCIDR); err == nil {
+			out = append(out, netw.String())
+		}
+	}
+	for _, raw := range c.TrustedSteeringCIDRs {
+		if _, netw, err := net.ParseCIDR(strings.TrimSpace(raw)); err == nil {
 			out = append(out, netw.String())
 		}
 	}

@@ -123,6 +123,24 @@ func TestDetectorWithoutSinkIsInert(t *testing.T) {
 	d.handleAddressDeleted(NetworkEvent{InterfaceName: "lan1"})
 }
 
+func TestSeedBondUplinksFeedsExistingUpInterfaces(t *testing.T) {
+	fs := &fakeSink{}
+	ud := &upstreamDetector{bondSink: fs}
+	ud.seedBondUplinks([]*InterfaceInfo{
+		{Name: "phy0-sta0", IsUp: true, IPAddresses: []string{"192.0.2.10/24", "fe80::1/64"}},
+		{Name: "phy1-sta0", IsUp: true, IPAddresses: []string{"198.51.100.7/16"}},
+		{Name: "phy2-ap0", IsUp: true, IsBridge: true, IPAddresses: []string{"192.168.99.1"}},
+		{Name: "phy3-sta0", IsUp: false, IPAddresses: []string{"203.0.113.9"}},
+		{Name: "phy4-sta0", IsUp: true, IPAddresses: []string{"fe80::2/64"}},
+	})
+	if len(fs.ups) != 2 {
+		t.Fatalf("want the two up non-bridge IPv4 interfaces seeded, got %v", fs.ups)
+	}
+	if fs.ups[0] != "phy0-sta0|192.0.2.10" || fs.ups[1] != "phy1-sta0|198.51.100.7" {
+		t.Errorf("seeded uplinks wrong: %v", fs.ups)
+	}
+}
+
 func TestSetBondReconcilerIsExposed(t *testing.T) {
 	// The interface must offer a setter, mirroring SetUpstreamSessionManager,
 	// so main.go can wire the bond without a constructor change.

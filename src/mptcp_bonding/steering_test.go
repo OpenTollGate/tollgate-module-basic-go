@@ -62,6 +62,20 @@ func TestSteeringRequiresNDSAuthorisation(t *testing.T) {
 	}
 }
 
+func TestSteeringTrustedCIDRSteersWithoutNDSMark(t *testing.T) {
+	c := steeringFixture()
+	c.SteeringCIDR = "10.115.249.0/24"
+	c.TrustedSteeringCIDRs = []string{"192.168.97.0/24"}
+	rules := c.SteeringNFTRules()
+	want := "ip saddr 192.168.97.0/24 meta l4proto tcp meta mark set 0x1 tproxy ip to :1082 counter accept"
+	if !strings.Contains(rules, want) {
+		t.Fatalf("trusted CIDR must be steered without an NDS mark:\n%s", rules)
+	}
+	if !strings.Contains(rules, "ip daddr { __LOCAL_ADDRS__, 203.0.113.10, 10.115.249.0/24, 192.168.97.0/24 } return") {
+		t.Errorf("trusted CIDR traffic to another host on the same LAN must bypass steering:\n%s", rules)
+	}
+}
+
 func TestSteeringPolicyAllUsesAnySource(t *testing.T) {
 	c := steeringFixture()
 	c.Policy = PolicyAll

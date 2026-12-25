@@ -389,9 +389,43 @@ func (ud *upstreamDetector) performInitialInterfaceScan() {
 	time.Sleep(2 * time.Second)
 
 	logger.Info("Performing initial interface scan to report existing gateways")
+	// The netlink monitors only report CHANGES. An uplink that associated
+	// before the daemon started would otherwise never reach the bond
+	// reconciler, so seed it from the interfaces already up.
+	if interfaces, err := ud.networkMonitor.GetCurrentInterfaces(); err != nil {
+		logger.WithError(err).Debug("Initial bond uplink scan failed")
+	} else {
+		ud.seedBondUplinks(interfaces)
+	}
 	ud.reportGatewaysForInterfaces()
 
 	logger.Info("Initial interface scan completed")
+}
+
+// seedBondUplinks feeds existing up interfaces to the bond reconciler.
+//
+// This is the startup counterpart to the netlink event handlers: without it
+// the reconciler receives no address for an uplink that was already associated
+// when tollgate-wrt started, so the bond stays unconfigured until the link
+// flaps. The reconciler ignores interfaces that are not in the bond's uplink
+// list.
+func (ud *upstreamDetector) seedBondUplinks(interfaces []*InterfaceInfo) {
+	if ud.bondSink == nil {
+		return
+	}
+	for _, iface := range interfaces {
+		if iface == nil || !iface.IsUp || iface.IsLoopback || iface.IsBridge {
+			continue
+		}
+		addr := firstIPv4(iface.IPAddresses)
+		if addr == "" {
+			continue
+		}
+		if err := ud.bondSink.HandleInterfaceUp(iface.Name, addr); err != nil {
+			logger.WithError(err).WithField("interface", iface.Name).
+				Error("MPTCP bond failed to register existing uplink")
+		}
+	}
 }
 
 // eventUplinkAddress is the local address a bond endpoint should use.

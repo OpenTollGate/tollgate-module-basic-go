@@ -162,10 +162,14 @@ type MPTCPBondingConfig struct {
 	// Zero disables the timer; the event-driven reconciler still runs.
 	ReconcileIntervalSeconds int    `json:"reconcile_interval_s,omitempty"`
 	SteeringCIDR             string `json:"steering_cidr,omitempty"`
-	SocksPort                int    `json:"socks_port,omitempty"`
-	TproxyPort               int    `json:"tproxy_port,omitempty"`
-	FwMark                   string `json:"fwmark,omitempty"`
-	FwMarkTable              int    `json:"fwmark_table,omitempty"`
+	// TrustedSteeringCIDRs are additional client networks whose forwarded TCP
+	// is steered into the bond without an NDS portal mark (for a non-gated
+	// management/private LAN that should use the bond).
+	TrustedSteeringCIDRs []string `json:"trusted_steering_cidrs,omitempty"`
+	SocksPort            int      `json:"socks_port,omitempty"`
+	TproxyPort           int      `json:"tproxy_port,omitempty"`
+	FwMark               string   `json:"fwmark,omitempty"`
+	FwMarkTable          int      `json:"fwmark_table,omitempty"`
 
 	// Rehoming policy. Defaults are deliberately slow: a flapping bond is
 	// worse than one that stays on a working peer.

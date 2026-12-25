@@ -828,7 +828,10 @@ func applySSIDNames(cfg *config_manager.Config) []SettingResult {
 	forced := strings.TrimSpace(cfg.SSIDSuffix) != "" || strings.TrimSpace(cfg.PrivateSSIDOperator) != "" || strings.TrimSpace(cfg.PrivateSSID) != ""
 	wirelessDirty := false
 
-	guestSections := []string{"wireless.tollgate_2g_open", "wireless.tollgate_5g_open"}
+	// Discover the guest APs the same way stealth mode does: the installer
+	// adopts a stock AP (default_radio0 on many images) and labels it via the
+	// `name` option instead of renaming the UCI section.
+	guestSections := guestAPSectionNames()
 	guestChanged := []string{}
 	for _, section := range guestSections {
 		current, err := getUCIValue(section + ".ssid")

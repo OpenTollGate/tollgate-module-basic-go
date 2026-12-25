@@ -53,7 +53,7 @@ func (c *Config) SteeringNFTRules() string {
 	}
 	source := strings.TrimSpace(c.SteeringCIDR)
 	if source == "" {
-		if c.Policy != PolicyAll {
+		if c.Policy != PolicyAll && len(c.TrustedSteeringCIDRs) == 0 {
 			return ""
 		}
 		source = "0.0.0.0/0"
@@ -106,6 +106,19 @@ func (c *Config) SteeringNFTRules() string {
 	for _, mark := range []string{ndsTrustedMark, ndsAuthenticatedMark} {
 		fmt.Fprintf(&b, "    ip saddr %s meta l4proto tcp meta mark & 0x00030000 == %s meta mark set %s tproxy ip to :%d counter accept\n",
 			source, mark, fwmark, tproxy)
+	}
+	if len(c.TrustedSteeringCIDRs) > 0 {
+		b.WriteString("    # Operator-declared non-gated networks (for example a managed private LAN).\n")
+		b.WriteString("    # The operator opts these in explicitly; captive-portal guest networks\n")
+		b.WriteString("    # must stay on the NDS-marked rules above so pre-auth traffic is never steered.\n")
+		for _, raw := range c.TrustedSteeringCIDRs {
+			ip, netw, err := net.ParseCIDR(strings.TrimSpace(raw))
+			if err != nil || ip.To4() == nil {
+				continue
+			}
+			fmt.Fprintf(&b, "    ip saddr %s meta l4proto tcp meta mark set %s tproxy ip to :%d counter accept\n",
+				netw.String(), fwmark, tproxy)
+		}
 	}
 	b.WriteString("}\n")
 	return b.String()
@@ -172,7 +185,7 @@ func (c *Config) SteeringFlushScript() string {
 	}
 	// Deliberately does NOT require Enabled: the disable path may carry the
 	// steering CIDR it is trying to remove.
-	if strings.TrimSpace(c.SteeringCIDR) == "" && c.Policy != PolicyAll {
+	if strings.TrimSpace(c.SteeringCIDR) == "" && c.Policy != PolicyAll && len(c.TrustedSteeringCIDRs) == 0 {
 		return ""
 	}
 	fwmark := strings.TrimSpace(c.FwMark)
