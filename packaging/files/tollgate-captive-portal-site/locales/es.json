@@ -170,5 +170,8 @@
   "LN008_label": "La mint está ocupada",
   "LN008_message": "La mint seleccionada está ocupada ahora mismo. Reintenta en unos segundos.",
   "LN009_label": "Límite de solicitudes alcanzado",
-  "LN009_message": "Este TollGate está ocupado ahora mismo. Reintenta en unos segundos."
+  "LN009_message": "Este TollGate está ocupado ahora mismo. Reintenta en unos segundos.",
+  "LN010_label": "La mint está cerrando",
+  "LN010_message": "La mint seleccionada está cerrando y no puede crear facturas. Elige otra mint.",
+  "operator_identity": "Operado por un c08r4d0r — un seudónimo compartido por los operadores de TollGate. De «cobrador», español y portugués para «cobrador de peajes»."
 }
