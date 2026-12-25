@@ -13,6 +13,13 @@ two-STA limitation are recorded in [MPTCP-MT3000.md](MPTCP-MT3000.md).
 Peer selection and rehoming (the client half of the paid-peer design) is in
 [`MPTCP-BOND-REHOMING.md`](MPTCP-BOND-REHOMING.md).
 
+The generic repository boundary (TollGate owns the mechanism; no OMR firmware/
+code; an OMR-compatible server is an external peer service) and the optional
+future layers (peer/mesh mode, FIPS over the bond, FIPS-metric shortcuts,
+cost-aware shaping — all opt-in and independent of the hub-and-spoke baseline)
+are recorded in [`MPTCP-ROADMAP.md`](MPTCP-ROADMAP.md) and its ADRs under
+`docs/architecture/`.
+
 ## The idea in one paragraph
 
 TollGate's job is portal + payment + gated access. Its **uplink** is whatever
