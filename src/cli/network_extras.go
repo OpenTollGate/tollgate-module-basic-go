@@ -115,10 +115,10 @@ func (s *CLIServer) handleTransportCommand(args []string) CLIResponse {
 		// with a complete client or server endpoint configuration. Even then,
 		// mptcp_fips remains opt-in and the plan still refuses missing
 		// kernel/FIPS/TUN/direct-fallback capabilities.
-		mode := strings.ToLower(strings.TrimSpace(cfg.UDPCarrierMode))
+		carrierMode := strings.ToLower(strings.TrimSpace(cfg.UDPCarrierMode))
 		caps.UDPOverBondCarrier = cfg.UDPCarrierEnabled &&
-			((mode == "client" && cfg.UDPCarrierListen != "" && cfg.UDPCarrierServer != "") ||
-				(mode == "server" && cfg.UDPCarrierListen != "" && cfg.UDPCarrierTarget != ""))
+			((carrierMode == "client" && cfg.UDPCarrierListen != "" && cfg.UDPCarrierServer != "") ||
+				(carrierMode == "server" && cfg.UDPCarrierListen != "" && cfg.UDPCarrierTarget != ""))
 		plan, _ := transportmode.PlanFor(mode, opts, caps)
 		return CLIResponse{Success: true, Message: planMessage(plan), Data: plan, Timestamp: time.Now()}
 	}

@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/config_manager"
+	"github.com/OpenTollGate/tollgate-module-basic-go/src/stealthssid"
+	"github.com/OpenTollGate/tollgate-module-basic-go/src/transportmode"
 )
 
 func (s *CLIServer) handleConfigCommand(args []string, flags map[string]string) CLIResponse {
@@ -126,6 +128,28 @@ func (s *CLIServer) handleConfigSet(key, value string) CLIResponse {
 			Success:   false,
 			Error:     "Config manager not available",
 			Timestamp: time.Now(),
+		}
+	}
+
+	// Values whose safety depends on other config/router state are validated
+	// BEFORE they are written, so a refused choice never leaves config.json
+	// disagreeing with the router (e.g. a brand guest_ssid stored but refused
+	// by the runtime applier).
+	if key == "guest_ssid" && value != "" {
+		private := ""
+		if cfg := s.configManager.GetConfig(); cfg != nil {
+			private = cfg.PrivateSSID
+		}
+		if private == "" {
+			private, _ = getUCIValue("wireless.private_radio0.ssid")
+		}
+		if err := stealthssid.ValidateGuestSSID(value, private); err != nil {
+			return CLIResponse{Success: false, Error: err.Error(), Timestamp: time.Now()}
+		}
+	}
+	if key == "stealth_ssid_mode" {
+		if err := stealthssid.ValidateMode(value); err != nil {
+			return CLIResponse{Success: false, Error: err.Error(), Timestamp: time.Now()}
 		}
 	}
 
@@ -318,6 +342,25 @@ func (s *CLIServer) handleConfigSave(jsonStr string) CLIResponse {
 			Error:     fmt.Sprintf("Invalid admin_access: %v", err),
 			Timestamp: time.Now(),
 		}
+	}
+	if cfg.GuestSSID != "" {
+		private := cfg.PrivateSSID
+		if private == "" {
+			private, _ = getUCIValue("wireless.private_radio0.ssid")
+		}
+		if err := stealthssid.ValidateGuestSSID(cfg.GuestSSID, private); err != nil {
+			return CLIResponse{Success: false, Error: fmt.Sprintf("Invalid guest_ssid: %v", err), Timestamp: time.Now()}
+		}
+	}
+	if cfg.StealthSSIDMode != "" {
+		if err := stealthssid.ValidateMode(cfg.StealthSSIDMode); err != nil {
+			return CLIResponse{Success: false, Error: fmt.Sprintf("Invalid stealth_ssid_mode: %v", err), Timestamp: time.Now()}
+		}
+	}
+	if err := transportmode.Validate(cfg.TransportMode, transportmode.Options{
+		FIPSUnderlay: cfg.FIPSUnderlay, FIPSScope: cfg.FIPSScope, MeshUnderlay: cfg.MeshUnderlay,
+	}); err != nil {
+		return CLIResponse{Success: false, Error: fmt.Sprintf("Invalid transport configuration: %v", err), Timestamp: time.Now()}
 	}
 
 	if err := config_manager.SaveConfig(s.configManager.ConfigFilePath, &cfg); err != nil {
