@@ -700,6 +700,15 @@ func bootSequence(addr string, construct merchantConstructor) error {
 	}
 	installMerchant(merchantInstance)
 
+	// Re-apply the guest-AP discovery hint after boot / wifi reload / config
+	// apply. Non-fatal: the signed kind-10021 advertisement on :2121 remains
+	// the authority and the portal must serve even when hostapd is busy.
+	if _, statErr := os.Stat("/etc/config/wireless"); statErr == nil && os.Getenv("TOLLGATE_TEST_CONFIG_DIR") == "" {
+		if err := emitGuestVendorIEFor(merchantProvider, configManager.GetConfig()); err != nil {
+			mainLogger.WithError(err).Warn("Vendor IE advertisement was not applied; signed :2121 advert remains authoritative")
+		}
+	}
+
 	initUpstreamDetector()
 
 	apiStartup.markReady()

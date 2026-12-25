@@ -16,6 +16,24 @@ current hub-and-spoke release unless separately landed with tests/docs.
 | FIPS over the bond (UDP-over-bond design) | [mptcp-fips-transport-roadmap-decision.md](architecture/mptcp-fips-transport-roadmap-decision.md) | yes, opt-in | no FIPS requirement for baseline |
 | FIPS-metric-driven dynamic peer shortcut | [mptcp-fips-metrics-shortcut-roadmap-decision.md](architecture/mptcp-fips-metrics-shortcut-roadmap-decision.md) | yes, opt-in | no FIPS requirement for baseline |
 | Cost/profitability-aware `tc` / `backup` shaping | [mptcp-cost-aware-shaping-roadmap-decision.md](architecture/mptcp-cost-aware-shaping-roadmap-decision.md) | yes, opt-in | no; generic revenue/cost inputs only |
+| Pre-association discovery via vendor IE (SSID brand boost removed) | [pre-association-discovery-decision.md](architecture/pre-association-discovery-decision.md) | implemented opt-out | no |
+| Transport-mode composition + capability registry (failover default) | [transport-modes-followon-decision.md](architecture/transport-modes-followon-decision.md) | implemented opt-in | no |
+| FIPS-metrics/mesh bottleneck prototype + UDP-over-bond gates + provider/user privacy | amendment D5–D9 in [mptcp-fips-metrics-shortcut-roadmap-decision.md](architecture/mptcp-fips-metrics-shortcut-roadmap-decision.md) | research/opt-in | no; `src/fipsmetrics` read-only |
+
+## Transport modes at a glance
+
+`failover` is the default. `mptcp` (TCP aggregation), `fips` (control/peer UDP
+overlay), and the experimental `mptcp_fips` (explicit UDP-over-bond carrier with
+FIPS above) are admin/CLI/labgrid opt-ins. Missing capabilities report a safe
+fallback to failover; baseline never requires FIPS, MPTCP, or a mesh.
+
+## Privacy boundary
+
+Infrastructure providers optimise efficiency and may publish coarse signed
+aggregates; infrastructure users optimise privacy and keep per-user flows,
+locations, topology graphs, MAC/IP, payload and time series local/owner-scoped.
+Nostr/Blossom/nsite/napplets are low-rate discovery/evidence/UI, not live
+telemetry. See amendment D8 and the transport-modes ADR.
 
 ## Non-goals for the baseline
 

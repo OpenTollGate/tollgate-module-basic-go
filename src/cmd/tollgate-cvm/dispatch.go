@@ -110,6 +110,12 @@ func (d *Dispatcher) Dispatch(callerNpub string, req JSONRPCRequest) JSONRPCResp
 				return errResp(req.ID, ErrParams, "private_rename requires ssid")
 			}
 			msg.Args = append(msg.Args, ssid)
+		case "stealth_apply":
+			ssid, _ := params.Arguments["ssid"].(string)
+			if ssid == "" {
+				return errResp(req.ID, ErrParams, "stealth_apply requires an explicit ssid (use stealth_suggestions first; suggestions are never auto-applied)")
+			}
+			msg.Args = append(msg.Args, ssid)
 		}
 
 		cliResp, err := d.bridge.Call(msg)

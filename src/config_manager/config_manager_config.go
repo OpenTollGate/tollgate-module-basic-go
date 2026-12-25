@@ -84,6 +84,24 @@ type Config struct {
 	// operator can always find the box. Hidden SSIDs are obfuscation, not
 	// security; the value is generic and converged onto UCI by the applier.
 	StealthMode bool `json:"stealth_mode"`
+	// StealthSSIDMode records the operator's naming strategy: branded (the
+	// existing !<brand>-<suffix>), blend (ordinary-looking suggestion) or
+	// custom. It is advice/UI state only: suggestions never write config.
+	// GuestSSID is the explicit operator selection applied to the guest APs;
+	// empty keeps the generated branded name.
+	StealthSSIDMode string `json:"stealth_ssid_mode,omitempty"`
+	GuestSSID       string `json:"guest_ssid,omitempty"`
+	// TransportMode selects the opt-in data-plane composition. Empty and
+	// "failover" mean the baseline: no MPTCP, no FIPS, no mesh requirement.
+	// mptcp, fips and the experimental mptcp_fips are explicit operator
+	// choices; see src/transportmode for feasibility/fallback rules.
+	TransportMode string `json:"transport_mode,omitempty"`
+	FIPSUnderlay  string `json:"fips_underlay,omitempty"`
+	FIPSScope     string `json:"fips_scope,omitempty"`
+	MeshUnderlay  string `json:"mesh_underlay,omitempty"`
+	// CVMReadPolicy controls ContextVM read tools: public (any signed caller,
+	// default) or owner_only (maintainer only). Write tools are always owner.
+	CVMReadPolicy string `json:"cvm_read_policy,omitempty"`
 	// PaidBridge names the bridge device that carries paid/captive clients
 	// (`br-lan` on the stock layout, `br-tollgate` on an isolated one).
 	//
@@ -610,6 +628,12 @@ func NewDefaultConfig() *Config {
 		PrivateKey:          "",
 		PrivateEncryption:   "psk2+ccmp",
 		AdminAccess:         "both",
+		StealthSSIDMode:     "branded",
+		TransportMode:       "failover",
+		FIPSUnderlay:        "routed",
+		FIPSScope:           "control_peer_only",
+		MeshUnderlay:        "none",
+		CVMReadPolicy:       "public",
 		EntryUI:             "board",
 		// MPTCP bonding is OPT-IN: Enabled is false, and the remaining fields
 		// carry the schema's declared defaults so defaults_parity_test.go
@@ -799,6 +823,24 @@ func migrateConfig(config *Config, defaults *Config) {
 	if config.AdminAccess == "" {
 		config.AdminAccess = defaults.AdminAccess
 		log.Printf("INFO: Populated admin_access default (%s) on upgrade", defaults.AdminAccess)
+	}
+	if config.StealthSSIDMode == "" {
+		config.StealthSSIDMode = defaults.StealthSSIDMode
+	}
+	if config.TransportMode == "" {
+		config.TransportMode = defaults.TransportMode
+	}
+	if config.FIPSUnderlay == "" {
+		config.FIPSUnderlay = defaults.FIPSUnderlay
+	}
+	if config.FIPSScope == "" {
+		config.FIPSScope = defaults.FIPSScope
+	}
+	if config.MeshUnderlay == "" {
+		config.MeshUnderlay = defaults.MeshUnderlay
+	}
+	if config.CVMReadPolicy == "" {
+		config.CVMReadPolicy = defaults.CVMReadPolicy
 	}
 	// v0.0.10 adds the entry-UI switch. The declared default is the operator's
 	// decision (board), but the effective mapping is release-gated: 99 honours

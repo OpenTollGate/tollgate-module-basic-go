@@ -43,6 +43,7 @@ import (
 	"time"
 
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/config_manager"
+	"github.com/OpenTollGate/tollgate-module-basic-go/src/stealthssid"
 	"github.com/sirupsen/logrus"
 )
 
@@ -772,8 +773,24 @@ func applySSIDNames(cfg *config_manager.Config) []SettingResult {
 	if strings.TrimSpace(cfg.PrivateSSID) != "" {
 		privateSSID = strings.TrimSpace(cfg.PrivateSSID)
 	}
+	explicitGuest := strings.TrimSpace(cfg.GuestSSID)
+	if cfg.GuestSSID != "" && explicitGuest != cfg.GuestSSID {
+		explicitGuest = cfg.GuestSSID // preserve invalid whitespace for the refusal below
+	}
 
 	var results []SettingResult
+	if err := stealthssid.ValidateMode(cfg.StealthSSIDMode); err != nil {
+		results = append(results, SettingResult{Setting: "stealth_ssid_mode", Status: statusRefused, Detail: err.Error(), Warning: err.Error()})
+	}
+	if explicitGuest != "" {
+		if err := stealthssid.ValidateGuestSSID(explicitGuest, privateSSID); err != nil {
+			results = append(results, SettingResult{Setting: "guest_ssid", Status: statusRefused, Detail: err.Error() + "; the router keeps its previous guest SSID", Warning: "guest_ssid refused"})
+		} else {
+			// The explicit selection overrides the generated branded name. The
+			// mode field is still never allowed to auto-apply a suggestion.
+			guestSSID = explicitGuest
+		}
+	}
 	if err := validateSSIDToken("ssid_suffix", suffix, 12); err != nil {
 		results = append(results, SettingResult{Setting: "ssid_suffix", Status: statusRefused, Detail: err.Error(), Warning: err.Error()})
 	}
@@ -825,7 +842,7 @@ func applySSIDNames(cfg *config_manager.Config) []SettingResult {
 		SettingResult{Setting: "private_ssid_operator", Status: statusApplied, Detail: "effective operator is " + operator},
 	)
 
-	forced := strings.TrimSpace(cfg.SSIDSuffix) != "" || strings.TrimSpace(cfg.PrivateSSIDOperator) != "" || strings.TrimSpace(cfg.PrivateSSID) != ""
+	forced := strings.TrimSpace(cfg.SSIDSuffix) != "" || strings.TrimSpace(cfg.PrivateSSIDOperator) != "" || strings.TrimSpace(cfg.PrivateSSID) != "" || cfg.GuestSSID != ""
 	wirelessDirty := false
 
 	// Discover the guest APs the same way stealth mode does: the installer

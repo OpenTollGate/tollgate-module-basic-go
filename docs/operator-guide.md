@@ -424,6 +424,38 @@ Wi-Fi. A hidden SSID is **obfuscation, not security**: clients that know the
 name can still find and associate with it; the captive portal authentication is
 still the access control.
 
+### Blend-in guest name (suggestion only)
+
+`stealth_ssid_mode` records `branded`, `blend`, or `custom`; `guest_ssid` is the
+explicit operator choice. Suggestions are never auto-applied. Get offline
+suggestions, then pick one (or type your own):
+
+    tollgate network stealth suggest 5
+    tollgate network stealth apply WLAN-7F3A
+
+A selected name is applied to the guest APs only, reloads Wi-Fi, and updates the
+portal gateway name. Brand names (`TollGate-*`, `Archipelago-*`), `Private-*`
+names, the private SSID, over-long names and control characters are refused.
+Blend names never copy neighbours/ISPs or derive from identity keys. The
+optional paid Routstr backend is controller-side/on-demand only: it requires an
+explicit confirmed spend, a configured cap and sufficient balance, sends no
+neighbour/location data, and caches suggestions. Nothing calls it at boot or
+config apply.
+
+### Transport mode (failover default; optional layers opt-in)
+
+    tollgate config set transport_mode failover      # default, no optional layers
+    tollgate config set transport_mode mptcp         # TCP aggregation
+    tollgate config set transport_mode fips          # control/peer UDP overlay
+    tollgate config set transport_mode mptcp_fips    # experimental; needs UDP carrier
+    tollgate network transport status
+
+`mptcp_fips` requires `fips_underlay=mptcp_udp_carrier` (a single UDP transport
+surfaced to FIPS over the bond; not standard MPTCP UDP). Missing capabilities
+report `feasible=false` and fall back to `failover`; the status command never
+pretends an unavailable layer is active. `mesh_underlay=80211s` is lab-only and
+allowed only under FIPS; the captive portal stays at the IP edge.
+
 ### Change the password
 
 ```sh

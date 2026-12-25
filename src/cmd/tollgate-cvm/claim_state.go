@@ -30,3 +30,22 @@ func MaintainerFromConfigPayload(data interface{}) string {
 	}
 	return ""
 }
+
+// ReadPolicyFromConfigPayload extracts cvm_read_policy from config get. Empty
+// or unknown values default to public for compatibility; the Authorizer's
+// setter fails closed if it is ever given an invalid non-empty value.
+func ReadPolicyFromConfigPayload(data interface{}) string {
+	m, ok := data.(map[string]interface{})
+	if !ok {
+		return "public"
+	}
+	if v, ok := m["cvm_read_policy"].(string); ok && strings.TrimSpace(v) != "" {
+		return strings.TrimSpace(v)
+	}
+	if inner, ok := m["config"].(map[string]interface{}); ok {
+		if v, ok := inner["cvm_read_policy"].(string); ok && strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return "public"
+}

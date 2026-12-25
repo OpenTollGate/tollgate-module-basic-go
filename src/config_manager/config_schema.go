@@ -197,6 +197,48 @@ func GetConfigSchema() []FieldSchema {
 			Default:     false, Required: false, Editable: true,
 		},
 		{
+			Name: "StealthSSIDMode", JSONKey: "stealth_ssid_mode", Type: "string",
+			Description: "Guest SSID naming strategy: branded keeps !<brand>-<suffix>; blend suggests ordinary-looking names offline; custom records an operator-chosen name. Suggestions are NEVER auto-applied: choose one or type guest_ssid explicitly. Blend-in names do not copy neighbours, impersonate ISPs, or derive from identity keys.",
+			Default:     "branded", Required: false, Editable: true,
+			Enum: []string{"branded", "blend", "custom"},
+		},
+		{
+			Name: "GuestSSID", JSONKey: "guest_ssid", Type: "string",
+			Description: "Explicit guest SSID selection (1-32 bytes). Empty keeps the generated branded name. Setting this applies it to the TollGate guest APs and reloads Wi-Fi; the private management SSID is never touched. Refuses TollGate/Archipelago brand names, Private-* names and the private SSID. Hidden SSIDs remain obfuscation, not security.",
+			Default:     "", Required: false, Editable: true,
+			MaxLength: 32,
+		},
+		{
+			Name: "TransportMode", JSONKey: "transport_mode", Type: "string",
+			Description: "Transport composition. failover is the default and needs no optional layers; mptcp (TCP aggregation) and fips (UDP overlay) are opt-in; mptcp_fips is experimental and requires fips_underlay=mptcp_udp_carrier. Missing capabilities fall back to failover/direct path.",
+			Default:     "failover", Required: false, Editable: true,
+			Enum: []string{"failover", "mptcp", "fips", "mptcp_fips"},
+		},
+		{
+			Name: "FIPSUnderlay", JSONKey: "fips_underlay", Type: "string",
+			Description: "How FIPS UDP is carried. routed is the baseline IP path; mptcp_udp_carrier is the explicit experimental UDP-over-bond carrier (a single UDP transport surfaced to FIPS; not standard MPTCP UDP) and is valid only with transport_mode=mptcp_fips.",
+			Default:     "routed", Required: false, Editable: true,
+			Enum: []string{"routed", "mptcp_udp_carrier"},
+		},
+		{
+			Name: "FIPSScope", JSONKey: "fips_scope", Type: "string",
+			Description: "Which traffic uses FIPS. control_peer_only (default) keeps guest clients on the local captive portal; client_overlay is explicit opt-in and must not expose the portal over FIPS by default.",
+			Default:     "control_peer_only", Required: false, Editable: true,
+			Enum: []string{"control_peer_only", "client_overlay"},
+		},
+		{
+			Name: "MeshUnderlay", JSONKey: "mesh_underlay", Type: "string",
+			Description: "Optional lab-only L2 mesh underlay. none is the default; 80211s requires transport_mode fips or mptcp_fips, sits below IP/FIPS, and never carries the captive portal on mesh L2.",
+			Default:     "none", Required: false, Editable: true,
+			Enum: []string{"none", "80211s"},
+		},
+		{
+			Name: "CVMReadPolicy", JSONKey: "cvm_read_policy", Type: "string",
+			Description: "ContextVM read-tool tier: public (any signed caller, default) or owner_only (maintainer npub only). Write tools and money/secret actions are always maintainer-only or excluded.",
+			Default:     "public", Required: false, Editable: true,
+			Enum: []string{"public", "owner_only"},
+		},
+		{
 			Name: "AdminAccess", JSONKey: "admin_access", Type: "string",
 			Description: "Which network may reach the administration surfaces (board :8090/:8443 and LuCI :8080/:443). br-private = the private SSID only; br-mgmt = the wired management bridge only; both = either (default, which changes nothing until br-mgmt exists); loopback-only = nothing off the router. The guest bridge is never in scope.",
 			Default:     "both", Required: true, Editable: true,

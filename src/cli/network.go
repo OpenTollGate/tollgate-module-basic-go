@@ -29,10 +29,14 @@ func (s *CLIServer) handleNetworkCommand(args []string, flags map[string]string)
 		return s.handlePrivateNetworkCommand(args[1:], flags)
 	case "address-plan":
 		return s.handleNetworkAddressPlan()
+	case "stealth":
+		return s.handleStealthNetworkCommand(args[1:])
+	case "transport":
+		return s.handleTransportCommand(args[1:])
 	default:
 		return CLIResponse{
 			Success:   false,
-			Error:     fmt.Sprintf("Unknown network subcommand: %s (supported: private, address-plan)", subcommand),
+			Error:     fmt.Sprintf("Unknown network subcommand: %s (supported: private, address-plan, stealth, transport)", subcommand),
 			Timestamp: time.Now(),
 		}
 	}

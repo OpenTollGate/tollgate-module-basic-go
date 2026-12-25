@@ -8,6 +8,7 @@ require github.com/nbd-wtf/go-nostr v0.51.12
 
 require (
 	github.com/ImVexed/fasturl v0.0.0-20230304231329-4e41488060f3 // indirect
+	github.com/OpenTollGate/tollgate-module-basic-go/src/capability_registry v0.0.0
 	github.com/aead/siphash v1.0.1 // indirect
 	github.com/btcsuite/btcd v0.24.3-0.20250318170759-4f4ea81776d6 // indirect
 	github.com/btcsuite/btcd/btcec/v2 v2.3.4 // indirect
@@ -50,3 +51,5 @@ require (
 	golang.org/x/sys v0.48.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
+
+replace github.com/OpenTollGate/tollgate-module-basic-go/src/capability_registry => ../../capability_registry
