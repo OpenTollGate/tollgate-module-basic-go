@@ -192,6 +192,11 @@ func GetConfigSchema() []FieldSchema {
 			Enum: []string{"psk2+ccmp", "psk2+tkip+ccmp", "psk-mixed+ccmp"},
 		},
 		{
+			Name: "StealthMode", JSONKey: "stealth_mode", Type: "bool",
+			Description: "Hide the TollGate guest SSID (stealth mode): the captive-portal APs stop broadcasting their SSID, while the private management network and all TollGate services stay unchanged. Hidden SSIDs are obfuscation, not security. Default false.",
+			Default:     false, Required: false, Editable: true,
+		},
+		{
 			Name: "AdminAccess", JSONKey: "admin_access", Type: "string",
 			Description: "Which network may reach the administration surfaces (board :8090/:8443 and LuCI :8080/:443). br-private = the private SSID only; br-mgmt = the wired management bridge only; both = either (default, which changes nothing until br-mgmt exists); loopback-only = nothing off the router. The guest bridge is never in scope.",
 			Default:     "both", Required: true, Editable: true,

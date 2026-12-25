@@ -125,6 +125,7 @@ fi
 func FlushScript() string {
 	var b strings.Builder
 	b.WriteString(applyPrologue)
+	b.WriteString(ProxyCleanupScript())
 	b.WriteString(`
 # Nothing to flush when the kernel has no MPTCP or this ip cannot speak to it.
 if [ "$(cat /proc/sys/net/mptcp/enabled 2>/dev/null || echo 0)" != "1" ] || \

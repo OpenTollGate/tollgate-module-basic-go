@@ -102,6 +102,10 @@ func TestBondEndToEnd(t *testing.T) {
 	defer brokenSrv.Close()
 	broken := cheap
 	broken.ID = "broken"
+	// Price it above both healthy peers so the selector never chooses it as
+	// the initial peer on a tie (the test targets the failed-switch rollback,
+	// not a price tie-break).
+	broken.PricePerStep = 3
 	broken.PaymentEndpoint = brokenSrv.URL
 
 	cfg := &mptcp_bonding.Config{

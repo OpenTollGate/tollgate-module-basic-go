@@ -284,6 +284,21 @@ func (s *CLIServer) handleConfigSave(jsonStr string) CLIResponse {
 				}
 			}
 		}
+		for i := range cfg.MPTCPBonding.Tunnels {
+			if cfg.MPTCPBonding.Tunnels[i].PrivateKey != "" {
+				continue
+			}
+			for _, st := range stored.MPTCPBonding.Tunnels {
+				if st.PrivateKey == "" {
+					continue
+				}
+				if st.Name == cfg.MPTCPBonding.Tunnels[i].Name {
+					cfg.MPTCPBonding.Tunnels[i].PrivateKey = st.PrivateKey
+					preserved = append(preserved, "mptcp_bonding.tunnels[].private_key")
+					break
+				}
+			}
+		}
 	}
 
 	// The wholesale path bypasses per-key schema validation, so the enum values

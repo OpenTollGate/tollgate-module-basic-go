@@ -79,6 +79,11 @@ type Config struct {
 	PrivateKey          string `json:"private_key,omitempty"`
 	PrivateEncryption   string `json:"private_encryption"`
 	AdminAccess         string `json:"admin_access"`
+	// StealthMode hides the TollGate guest SSID (the captive-portal APs stop
+	// broadcasting). The private management network stays visible so the
+	// operator can always find the box. Hidden SSIDs are obfuscation, not
+	// security; the value is generic and converged onto UCI by the applier.
+	StealthMode bool `json:"stealth_mode"`
 	// PaidBridge names the bridge device that carries paid/captive clients
 	// (`br-lan` on the stock layout, `br-tollgate` on an isolated one).
 	//
