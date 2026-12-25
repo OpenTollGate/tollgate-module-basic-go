@@ -125,11 +125,11 @@ brand prefix **case-insensitively, with the optional `!` sort decoration
 stripped** (`discovery_log.go` `hasTollGateSSID`, `vendor_element_manager.go`,
 `upstream_manager.go`). The private SSID never carries the `!`.
 
-`c08r4d0r` is a leetspeak spelling of **cobrador**, Spanish for the person who
-collects the toll/fare — the TollGate operator. A brand build can set a
-different default token (for example `Archipelago`), and the schema field
-`private_ssid_operator` lets the operator override it. The resulting private
-SSID is `Private-<operator>-<suffix>`.
+`c08r4d0r` is a shared pseudonym for TollGate operators — every operator is
+**a c08r4d0r**. It is leetspeak for **cobrador**, Spanish and Portuguese for
+“fee collector.” A brand build can set a different default token (for example
+`Archipelago`), and the schema field `private_ssid_operator` lets the operator
+override it. The resulting private SSID is `Private-<operator>-<suffix>`.
 
 `<suffix>` is the display suffix on both SSIDs. It defaults to the device code
 and is stored as `tollgate.device.ssid_suffix`, so it survives an in-place

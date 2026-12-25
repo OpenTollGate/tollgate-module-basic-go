@@ -394,14 +394,15 @@ they are a recurring source of confusion.
   interchangeable; they are `$BRAND` variants, and the module reads the brand
   from `/etc/tollgate/brand` generically (any single alphanumeric token).
 - **`c08r4d0r` is a shared pseudonym for "a TollGate operator", not a personal
-  identifier.** Everyone who runs a TollGate may go by the nym `c08r4d0r`. It
-  deliberately names no real person. The codebase uses it as the representative
-  operator identity (e.g. the 0.07 profit-share example identity in
-  `README.md` and `docs/merchant.md`), and it appears as the default private
-  SSID prefix (`c08r4d0r-<suffix>`). Because it is a shared, anonymous nym, an
-  SSID like `c08r4d0r-AB12` leaks no operator identity — it only indicates a
-  private (operator-owned) AP. Do not report it or a guard test on it as an
-  "identity leak".
+  identifier.** Every TollGate operator is **a c08r4d0r**. It is leetspeak for
+  *cobrador*, Spanish and Portuguese for "fee collector", and it deliberately
+  names no real person. The codebase uses it as the representative operator
+  identity (e.g. the 0.07 profit-share example identity in `README.md` and
+  `docs/merchant.md`), and it appears as the default private SSID prefix
+  (`c08r4d0r-<suffix>`). Because it is a shared, anonymous nym, an SSID like
+  `c08r4d0r-AB12` leaks no operator identity — it only indicates a private
+  (operator-owned) AP. Do not report it or a guard test on it as an "identity
+  leak".
 
 When you see `c08r4d0r`, `tollgate`, or a whitelabel brand in a diff and suspect
 a naming bug, confirm the intent against the `brand` value and this section
