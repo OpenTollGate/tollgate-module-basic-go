@@ -152,6 +152,12 @@ type Config struct {
 	// mentions this field keeps its exact historic behaviour.
 	Transport string `json:"transport,omitempty"`
 
+	// KeyFormat selects how the Shadowsocks credential is interpreted:
+	// "password" (default, classic EVP_BytesToKey derivation) or
+	// "base64-key" (a base64-encoded raw AEAD key, the format used by
+	// OpenMPTCProuter's patched shadowsocks-libev).
+	KeyFormat string `json:"key_format,omitempty"`
+
 	// Tunnels are optional per-uplink WireGuard overlays.
 	//
 	// They exist because MPTCP's second subflow needs the PEER to connect back
@@ -186,6 +192,21 @@ func (c *Config) EffectiveTransport() string {
 		return TransportAdvertisedAddress
 	}
 	return c.Transport
+}
+
+// Key format shapes. See Config.KeyFormat.
+const (
+	KeyFormatPassword  = "password"
+	KeyFormatBase64Key = "base64-key"
+)
+
+// EffectiveKeyFormat resolves the configured key format, defaulting to classic
+// password derivation when the field is absent.
+func (c *Config) EffectiveKeyFormat() string {
+	if c == nil || c.KeyFormat == "" {
+		return KeyFormatPassword
+	}
+	return c.KeyFormat
 }
 
 // DefaultSubflows is the kernel default and a sane ceiling for a mobile box.
@@ -349,6 +370,13 @@ func (c *Config) Validate() error {
 					"them takes the default route, so both tunnels share one uplink)",
 				i, t.Name)
 		}
+	}
+
+	switch c.EffectiveKeyFormat() {
+	case KeyFormatPassword, KeyFormatBase64Key:
+	default:
+		return fmt.Errorf("mptcp_bonding: unknown key_format %q (want %q or %q)",
+			c.KeyFormat, KeyFormatPassword, KeyFormatBase64Key)
 	}
 
 	// The transport value is validated rather than ignored. Guessing which shape

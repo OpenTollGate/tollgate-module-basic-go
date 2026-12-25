@@ -29,9 +29,11 @@ func startBondRehomer() {
 	if cfg.ProbeCommand != "" {
 		prober = mptcp_bonding.CommandProber{Command: cfg.ProbeCommand}
 	}
-	// The default transport is the module's own Xray/MPTCP applier (turnkey on
-	// OpenWrt). An operator who runs a different MPTCP proxy can set
-	// apply_command, which keeps the external-applier seam.
+	// The default transport is the module's built-in Shadowsocks-over-MPTCP
+	// proxy (SOCKS + TPROXY listeners, SetMultipathTCP dialer; supports both
+	// classic password and OMR base64-key credentials). An operator who runs a
+	// different MPTCP proxy can set apply_command, which keeps the
+	// external-applier seam.
 	var applier mptcp_bonding.TransportApplier
 	if cfg.ApplyCommand != "" {
 		applier = &mptcp_bonding.FileApplier{
@@ -39,11 +41,11 @@ func startBondRehomer() {
 			Command:   cfg.ApplyCommand,
 		}
 	} else {
-		xray := mptcp_bonding.NewXrayApplier(cfg)
+		ss := mptcp_bonding.NewShadowsocksApplier(cfg)
 		if cfg.StatePath != "" {
-			xray.StatePath = cfg.StatePath
+			ss.StatePath = cfg.StatePath
 		}
-		applier = xray
+		applier = ss
 	}
 	// Paid peers buy a session with Cashu and receive an ephemeral
 	// Shadowsocks password; seed peers keep their configured credential. The

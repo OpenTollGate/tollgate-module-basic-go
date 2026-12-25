@@ -7,7 +7,7 @@
 ## Context
 
 The generic MPTCP bond currently steers **TCP** LAN traffic into the transparent
-Xray/Shadowsocks proxy; UDP (including FIPS UDP transport and QUIC) is not
+built-in Shadowsocks-over-MPTCP proxy; UDP (including FIPS UDP transport and QUIC) is not
 aggregated by it. FIPS already has its own multi-transport multipath/failover
 behaviour and does not need this bond to operate. There is also an experimental
 FIPS TCP-MPTCP transport fork documented in `docs/MPTCP-BONDING.md`; it is not

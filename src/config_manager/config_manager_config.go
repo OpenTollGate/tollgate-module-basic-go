@@ -153,6 +153,10 @@ type MPTCPBondingConfig struct {
 	// Transport selects the bond's far-end shape. Empty means the historic
 	// advertised-address shape; "proxy-terminated" is the NAT-safe shape.
 	Transport string `json:"transport,omitempty"`
+	// KeyFormat selects how the Shadowsocks credential is interpreted:
+	// "password" (default, EVP_BytesToKey) or "base64-key" (the raw base64
+	// key format used by OpenMPTCProuter's shadowsocks-libev).
+	KeyFormat string `json:"key_format,omitempty"`
 	// Tunnels are optional per-uplink WireGuard overlays, used when the
 	// advertised-address shape needs a peer-reachable address behind NAT.
 	Tunnels  []MPTCPTunnelConfig `json:"tunnels,omitempty"`

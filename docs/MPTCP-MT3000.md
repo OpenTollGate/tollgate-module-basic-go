@@ -42,7 +42,7 @@ more useful for resilience than for throughput.
   `ip mptcp limits`, not just `apk info -e ip-full`.
 - `kmod-nft-tproxy` for TPROXY steering; `nft` must accept a `tproxy`
   statement.
-- `xray-core` (or another proxy that sets `tcpMPTCP`/`IPPROTO_MPTCP`).
+- the module's built-in Shadowsocks-over-MPTCP client (no external proxy binary required; `key_format` select `password` or OMR `base64-key`).
 - `kmod-wireguard` and `wireguard-tools` only if using the advertised-address
   shape with per-uplink tunnels.
 
@@ -114,7 +114,7 @@ nft list chain inet fw4 mptcp_steer   # steering chain only after NDS marks
 
 ## What is actually proven
 
-- The device runs OpenWrt 25.12.6 (kernel 6.12.112) with `ip-full`, xray,
+- The device runs OpenWrt 25.12.6 (kernel 6.12.112) with `ip-full`,
   WireGuard tools, and a `main`-built TollGate (`v0.6.0-rc4`).
 - MPTCP is enabled and `ip mptcp` is functional after installing `ip-full`.
 - Two STA sections and a distinct `wwan2` can be written, but the lab link went

@@ -111,44 +111,44 @@ device must not fail.
 `password` is supplied at runtime through the existing config manager and must
 never be committed.
 
-## Turnkey LAN datapath: proxy + steering
+## Turnkey LAN datapath: built-in proxy + steering
 
 The endpoint/policy-routing core is necessary but not sufficient for a gateway:
 LAN clients must enter the bond through a proxy. The module now brings up that
 path itself unless an operator sets `apply_command` to use an external proxy:
 
-- `XrayConfig` renders an Xray-core config with a **TPROXY `dokodemo-door`
-  inbound** on `tproxy_port`, a loopback-only **SOCKS inbound** on `socks_port`
-  for testing, and a **Shadowsocks outbound** to the active peer with
-  `streamSettings.sockopt.tcpMptcp=true` (Go's `SetMultipathTCP`). The kernel
-  creates the extra subflows from the endpoints registered by `ApplyScript`.
-- `XrayApplier` validates the rendered config with `xray run -test`, installs it
-  atomically as `/etc/xray/config.json` with mode `0600` (the only place the
-  peer credential is written; it is never in a shell script, environment
-  variable or the non-secret `/var/run/tollgate/bond-active.json`), enables the
-  stock OpenWrt `xray` service via UCI (recording the prior enabled state so
-  disable restores it), and restarts it. A pre-existing operator config is
-  backed up to `/etc/tollgate/mptcp-proxy-backup.json` and restored on disable;
-  an ownership marker prevents the module from clobbering an Xray setup it did
-  not create.
+- `ShadowsocksApplier` runs an in-process Shadowsocks-over-MPTCP client:
+  a **TPROXY listener** (`IP_TRANSPARENT`) on `tproxy_port`, a loopback-only
+  **SOCKS5 listener** on `socks_port` for testing, and an outbound dialer using
+  Go's `SetMultipathTCP(true)` so the kernel creates the extra subflows from the
+  endpoints registered by `ApplyScript`. It speaks standard Shadowsocks AEAD
+  (`key_format: password`, the default) and OpenMPTCProuter's raw base64-key
+  format (`key_format: base64-key`), so it talks to both standard `ss-server`
+  peers and OMR-compatible peers without an external proxy binary.
+- The bind credential is held only in memory: it is never written to disk, a
+  shell script, an environment variable, a command line or the non-secret
+  `/var/run/tollgate/bond-active.json` state file.
 - `SteeringNFTRules` / `SteeringApplyScript` install
   `/etc/nftables.d/50-mptcp-steering.nft`, a chain inside fw4's `inet` table at
   prerouting priority `-140` (after NDS marking at `-150`). It matches only the
-  NDS-admitted marks (`0x20000` trusted, `0x30000` authenticated), so
-  pre-authentication traffic never gets a free tunnel into the paid bond; it
-  returns for every local address and the far-end peer(s), so router
-  management/SSH and the proxy's own MPTCP connection are never diverted. The
-  script also installs the fwmark rule/table and `local default dev lo` route
-  TPROXY needs, and reloads fw4 only when the rendered file changes.
-- On disable, `FlushScript` stops and removes/restores the proxy config (only
-  when the ownership marker is present), `PolicyRoutingFlushScript` removes the
-  per-uplink rules/tables and `SteeringFlushScript` removes the chain and
-  fwmark rule/table.
+  NDS-admitted marks (`0x20000` trusted, `0x30000` authenticated) for
+  `steering_cidr`, so pre-authentication guest traffic never gets a free tunnel
+  into the paid bond; optional `trusted_steering_cidrs` steer explicitly
+  opted-in non-gated LANs (for example a managed private LAN) without an NDS
+  mark. It returns for every local address, local client subnets and the
+  far-end peer(s), so router management/SSH, LAN-to-LAN traffic and the
+  proxy's own MPTCP connection are never diverted. The script also installs
+  the fwmark rule/table and `local default dev lo` route TPROXY needs, and
+  reloads fw4 only when the rendered file changes.
+- On disable, `FlushScript` removes the kernel endpoints (the in-process proxy
+  listeners stop with the bond configuration), `PolicyRoutingFlushScript`
+  removes the per-uplink rules/tables and `SteeringFlushScript` removes the
+  chain and fwmark rule/table.
 
-`xray-core` and `kmod-nft-tproxy` (plus `ip-full`) are the prerequisites for
-this turnkey shape; `ProxyPrerequisites()` declares them. Operators using a
-different MPTCP proxy (for example an `ss-redir --mptcp` build) keep the
-external-applier seam by setting `mptcp_bonding.apply_command`.
+`kmod-nft-tproxy` (plus `ip-full`) is the kernel prerequisite for this turnkey
+shape; `ProxyPrerequisites()` declares it. Operators using a different MPTCP
+proxy (for example an `ss-redir --mptcp` build) keep the external-applier seam
+by setting `mptcp_bonding.apply_command`.
 
 The `stealth_mode` toggle is independent of the bond: see the operator guide
 and README network settings.

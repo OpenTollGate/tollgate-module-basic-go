@@ -262,6 +262,7 @@ func GetConfigSchema() []FieldSchema {
 				{Name: "Enabled", JSONKey: "enabled", Type: "bool", Description: "Enable the MPTCP bond on this node", Default: false, Required: true, Editable: true},
 				{Name: "Policy", JSONKey: "policy", Type: "string", Description: "When the bond is used", Default: "guest_only", Required: false, Editable: true, Enum: []string{"guest_only", "all"}},
 				{Name: "Transport", JSONKey: "transport", Type: "string", Description: "How the bond reaches its far end: advertised-address needs peer-reachable uplink addresses; proxy-terminated is the NAT-safe shape where the client opens every path", Default: "advertised-address", Required: false, Editable: true, Enum: []string{"advertised-address", "proxy-terminated"}},
+				{Name: "KeyFormat", JSONKey: "key_format", Type: "string", Description: "How the Shadowsocks credential is interpreted: password (default, classic key derivation) or base64-key (raw key used by OpenMPTCProuter's shadowsocks-libev)", Default: "password", Required: false, Editable: true, Enum: []string{"password", "base64-key"}},
 				{Name: "Server", JSONKey: "server", Type: "string", Description: "Peer endpoint host:port", Default: "", Required: false, Editable: true},
 				{Name: "Method", JSONKey: "method", Type: "string", Description: "Cipher suite", Default: "chacha20-ietf-poly1305", Required: false, Editable: true},
 				{Name: "Password", JSONKey: "password", Type: "string", Description: "Shared secret for the bond (sensitive)", Default: "", Required: false, Editable: true, Secret: true},

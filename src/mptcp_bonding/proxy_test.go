@@ -1,13 +1,19 @@
 package mptcp_bonding
 
 import (
+	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/hex"
+	"io"
+	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func proxyFixture() *Config {
@@ -17,286 +23,298 @@ func proxyFixture() *Config {
 	return c
 }
 
-func TestXrayConfigRendersTproxyAndMptcp(t *testing.T) {
-	c := proxyFixture()
-	peer := Peer{ID: "peer-a", Endpoint: "203.0.113.10:65101", Method: "chacha20-ietf-poly1305"}
-	raw, err := c.XrayConfig(peer, "fixture-credential")
-	if err != nil {
-		t.Fatalf("XrayConfig: %v", err)
-	}
-	var doc map[string]interface{}
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		t.Fatalf("rendered config is not JSON: %v\n%s", err, raw)
-	}
-
-	inbounds, _ := doc["inbounds"].([]interface{})
-	if len(inbounds) != 2 {
-		t.Fatalf("want TPROXY + SOCKS inbounds, got %d", len(inbounds))
-	}
-	tproxy, _ := inbounds[0].(map[string]interface{})
-	if tproxy["protocol"] != "dokodemo-door" || tproxy["port"].(float64) != 1082 {
-		t.Errorf("TPROXY inbound wrong: %#v", tproxy)
-	}
-	settings, _ := tproxy["settings"].(map[string]interface{})
-	if settings["followRedirect"] != true || settings["network"] != "tcp" {
-		t.Errorf("dokodemo-door settings must follow redirects over TCP: %#v", settings)
-	}
-	stream, _ := tproxy["streamSettings"].(map[string]interface{})
-	sockopt, _ := stream["sockopt"].(map[string]interface{})
-	if sockopt["tproxy"] != "tproxy" {
-		t.Errorf("TPROXY inbound must set sockopt.tproxy=tproxy: %#v", sockopt)
-	}
-
-	socks, _ := inbounds[1].(map[string]interface{})
-	if socks["protocol"] != "socks" || socks["listen"] != "127.0.0.1" || socks["port"].(float64) != 1081 {
-		t.Errorf("SOCKS inbound must bind loopback only: %#v", socks)
-	}
-
-	outbounds, _ := doc["outbounds"].([]interface{})
-	if len(outbounds) != 1 {
-		t.Fatalf("want one outbound, got %d", len(outbounds))
-	}
-	out := outbounds[0].(map[string]interface{})
-	if out["protocol"] != "shadowsocks" {
-		t.Fatalf("outbound must speak Shadowsocks to the bond server: %#v", out)
-	}
-	osettings := out["settings"].(map[string]interface{})
-	servers := osettings["servers"].([]interface{})
-	srv := servers[0].(map[string]interface{})
-	if srv["address"] != "203.0.113.10" || srv["port"].(float64) != 65101 ||
-		srv["method"] != "chacha20-ietf-poly1305" || srv["password"] != "fixture-credential" {
-		t.Errorf("server settings wrong: %#v", srv)
-	}
-	ostream := out["streamSettings"].(map[string]interface{})
-	osock := ostream["sockopt"].(map[string]interface{})
-	if osock["tcpMptcp"] != true {
-		t.Errorf("outbound must enable tcpMptcp so subflows use the registered endpoints: %#v", osock)
-	}
-}
-
-func TestXrayConfigDefaultsPortsAndMethod(t *testing.T) {
+func TestKeyFormatDefaultAndValidation(t *testing.T) {
 	c := validConfig()
-	c.TproxyPort = 0
-	c.SocksPort = 0
-	raw, err := c.XrayConfig(Peer{Endpoint: "203.0.113.10:65101"}, "fixture")
+	c.KeyFormat = ""
+	if got := c.EffectiveKeyFormat(); got != KeyFormatPassword {
+		t.Fatalf("default key_format must be %q, got %q", KeyFormatPassword, got)
+	}
+	c.KeyFormat = KeyFormatBase64Key
+	if err := c.Validate(); err != nil {
+		t.Fatalf("base64-key must validate: %v", err)
+	}
+	c.KeyFormat = "bogus"
+	if err := c.Validate(); err == nil {
+		t.Fatal("unknown key_format must be refused")
+	}
+}
+
+func TestEVPDerivationMatchesClassicShadowsocks(t *testing.T) {
+	// MD5("password") is the well-known classic first block.
+	key := evpBytesToKey("password", 16)
+	if got := hex.EncodeToString(key); got != "5f4dcc3b5aa765d61d8327deb882cf99" {
+		t.Fatalf("evpBytesToKey(password,16) wrong: %s", got)
+	}
+	if len(evpBytesToKey("fixture", 32)) != 32 {
+		t.Fatal("32-byte derivation must return 32 bytes")
+	}
+}
+
+func TestDeriveMasterKeyFormats(t *testing.T) {
+	raw := bytes.Repeat([]byte{0x42}, 32)
+	b64 := base64.StdEncoding.EncodeToString(raw)
+	got, err := deriveMasterKey("chacha20-ietf-poly1305", KeyFormatBase64Key, b64)
+	if err != nil || !bytes.Equal(got, raw) {
+		t.Fatalf("base64-key must decode to the raw key, err=%v got=%x", err, got)
+	}
+	if _, err := deriveMasterKey("chacha20-ietf-poly1305", KeyFormatBase64Key, "not-base64!!"); err == nil {
+		t.Fatal("invalid base64 key must be refused")
+	}
+	// A 44-char base64 password is still a password in password mode.
+	pw, err := deriveMasterKey("chacha20-ietf-poly1305", KeyFormatPassword, b64)
 	if err != nil {
-		t.Fatalf("XrayConfig: %v", err)
+		t.Fatalf("password derivation: %v", err)
 	}
-	var doc map[string]interface{}
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		t.Fatal(err)
+	if bytes.Equal(pw, raw) {
+		t.Fatal("password mode must use EVP_BytesToKey, not treat the string as a raw key")
 	}
-	inbounds := doc["inbounds"].([]interface{})
-	if inbounds[0].(map[string]interface{})["port"].(float64) != 1082 {
-		t.Error("default tproxy_port must be 1082")
+	if _, err := deriveMasterKey("none", KeyFormatPassword, "x"); err == nil {
+		t.Fatal("unsupported method must be refused")
 	}
-	if inbounds[1].(map[string]interface{})["port"].(float64) != 1081 {
-		t.Error("default socks_port must be 1081")
-	}
-	out := doc["outbounds"].([]interface{})[0].(map[string]interface{})
-	srv := out["settings"].(map[string]interface{})["servers"].([]interface{})[0].(map[string]interface{})
-	if srv["method"] != DefaultMethod {
-		t.Errorf("missing method must default to %q, got %v", DefaultMethod, srv["method"])
+	if _, err := deriveMasterKey("chacha20-ietf-poly1305", KeyFormatPassword, ""); err == nil {
+		t.Fatal("empty credential must be refused")
 	}
 }
 
-func TestXrayConfigRejectsEmptyCredential(t *testing.T) {
-	c := proxyFixture()
-	if _, err := c.XrayConfig(Peer{Endpoint: "203.0.113.10:65101"}, ""); err == nil {
-		t.Fatal("an empty credential must be refused")
-	}
-	if _, err := c.XrayConfig(Peer{Endpoint: "not-host-port"}, "fixture"); err == nil {
-		t.Fatal("an endpoint without host:port must be refused")
-	}
-	if _, err := (*Config)(nil).XrayConfig(Peer{Endpoint: "203.0.113.10:65101"}, "fixture"); err == nil {
-		t.Fatal("a nil config must be refused")
-	}
-}
-
-func TestXrayApplierInstalls0600BacksUpAndRestarts(t *testing.T) {
-	dir := t.TempDir()
-	configPath := filepath.Join(dir, "config.json")
-	backupPath := filepath.Join(dir, "backup.json")
-	markerPath := filepath.Join(dir, "owned")
-	statePath := filepath.Join(dir, "state.json")
-	if err := os.WriteFile(configPath, []byte(`{"preexisting":true}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	var commands []string
-	runner := func(_ context.Context, command, stdin string, env []string) error {
-		commands = append(commands, command)
-		if stdin != "" {
-			t.Errorf("credential must not be passed on stdin either, got %q", stdin)
+func TestTargetAddressEncodingRoundTrip(t *testing.T) {
+	for _, target := range []string{"1.2.3.4:80", "[2001:db8::1]:443", "example.com:8080"} {
+		enc, err := encodeTargetAddress(target)
+		if err != nil {
+			t.Fatalf("encode %s: %v", target, err)
 		}
-		return nil
+		dec, err := decodeTargetAddress(enc)
+		if err != nil {
+			t.Fatalf("decode %s: %v", target, err)
+		}
+		if dec != target {
+			t.Errorf("round-trip %s -> %s", target, dec)
+		}
 	}
-	applier := &XrayApplier{
-		cfg:            proxyFixture(),
-		ConfigPath:     configPath,
-		Binary:         "xray",
-		RestartCommand: "restart-xray",
-		StopCommand:    "stop-xray",
-		MarkerPath:     markerPath,
-		BackupPath:     backupPath,
-		StatePath:      statePath,
-		Runner:         runner,
+}
+
+// fakeShadowsocksServer implements the server side of the Shadowsocks AEAD
+// stream for tests: it reads the target chunk, then echoes every payload chunk
+// back prefixed with "<target>|".
+func fakeShadowsocksServer(t *testing.T, method, keyFormat, credential string) (string, func()) {
+	t.Helper()
+	mp, err := methodParams(method)
+	if err != nil {
+		t.Fatal(err)
 	}
-	peer := Peer{ID: "peer-a", Endpoint: "203.0.113.10:65101", Method: "chacha20-ietf-poly1305"}
-	if err := applier.Start(context.Background(), peer, "fixture-credential"); err != nil {
+	master, err := deriveMasterKey(method, keyFormat, credential)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				clientSalt := make([]byte, mp.saltLen)
+				if _, err := io.ReadFull(c, clientSalt); err != nil {
+					return
+				}
+				ckey, err := deriveSubkey(master, clientSalt)
+				if err != nil {
+					return
+				}
+				caead, err := mp.newAEAD(ckey)
+				if err != nil {
+					return
+				}
+				reader := &aeadStreamReader{r: c, aead: caead}
+				targetChunk, err := reader.readChunk()
+				if err != nil {
+					return
+				}
+				target, err := decodeTargetAddress(targetChunk)
+				if err != nil {
+					return
+				}
+				serverSalt := make([]byte, mp.saltLen)
+				if _, err := io.ReadFull(rand.Reader, serverSalt); err != nil {
+					return
+				}
+				skey, err := deriveSubkey(master, serverSalt)
+				if err != nil {
+					return
+				}
+				saead, err := mp.newAEAD(skey)
+				if err != nil {
+					return
+				}
+				if _, err := c.Write(serverSalt); err != nil {
+					return
+				}
+				writer := &aeadStreamWriter{w: c, aead: saead}
+				for {
+					payload, err := reader.readChunk()
+					if err != nil {
+						return
+					}
+					if _, err := writer.Write([]byte(target + "|" + string(payload))); err != nil {
+						return
+					}
+				}
+			}(conn)
+		}
+	}()
+	return ln.Addr().String(), func() { ln.Close() }
+}
+
+func TestDialShadowsocksEchoesBothKeyFormats(t *testing.T) {
+	raw := bytes.Repeat([]byte{0x24}, 32)
+	cases := []struct {
+		name       string
+		keyFormat  string
+		credential string
+	}{
+		{"password", KeyFormatPassword, "fixture-password"},
+		{"base64-key", KeyFormatBase64Key, base64.StdEncoding.EncodeToString(raw)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			addr, closeSrv := fakeShadowsocksServer(t, "chacha20-ietf-poly1305", tc.keyFormat, tc.credential)
+			defer closeSrv()
+			conn, err := dialShadowsocks(context.Background(), Peer{Endpoint: addr},
+				"chacha20-ietf-poly1305", tc.keyFormat, tc.credential, "example.com:8080")
+			if err != nil {
+				t.Fatalf("dial: %v", err)
+			}
+			defer conn.Close()
+			if _, err := conn.Write([]byte("hello")); err != nil {
+				t.Fatalf("write: %v", err)
+			}
+			buf := make([]byte, 64)
+			_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+			n, err := conn.Read(buf)
+			if err != nil {
+				t.Fatalf("read: %v", err)
+			}
+			if string(buf[:n]) != "example.com:8080|hello" {
+				t.Errorf("echo = %q", buf[:n])
+			}
+		})
+	}
+}
+
+func TestSOCKSInboundForwardsThroughShadowsocks(t *testing.T) {
+	cred := "fixture-password"
+	ssAddr, closeSS := fakeShadowsocksServer(t, "chacha20-ietf-poly1305", KeyFormatPassword, cred)
+	defer closeSS()
+	dialer := proxyDialer{
+		peer:       Peer{Endpoint: ssAddr},
+		method:     "chacha20-ietf-poly1305",
+		keyFormat:  KeyFormatPassword,
+		credential: cred,
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go serveSOCKS(context.Background(), ln, dialer.Dial)
+
+	conn, err := net.DialTimeout("tcp", ln.Addr().String(), 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(4 * time.Second))
+	if _, err := conn.Write([]byte{5, 1, 0}); err != nil {
+		t.Fatal(err)
+	}
+	reply := make([]byte, 2)
+	if _, err := io.ReadFull(conn, reply); err != nil || reply[0] != 5 || reply[1] != 0 {
+		t.Fatalf("socks method reply = %v err=%v", reply, err)
+	}
+	host := "example.com"
+	req := []byte{5, 1, 0, 3, byte(len(host))}
+	req = append(req, []byte(host)...)
+	req = append(req, 0, 80)
+	if _, err := conn.Write(req); err != nil {
+		t.Fatal(err)
+	}
+	connectReply := make([]byte, 10)
+	if _, err := io.ReadFull(conn, connectReply); err != nil {
+		t.Fatalf("socks connect reply: %v", err)
+	}
+	if connectReply[1] != 0 {
+		t.Fatalf("socks connect failed: %v", connectReply)
+	}
+	if _, err := conn.Write([]byte("hi")); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 64)
+	n, err := conn.Read(buf)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if string(buf[:n]) != "example.com:80|hi" {
+		t.Errorf("response = %q", buf[:n])
+	}
+}
+
+func TestShadowsocksApplierStateIsNonSecretAndStopClosesListener(t *testing.T) {
+	cred := "fixture-password"
+	ssAddr, closeSS := fakeShadowsocksServer(t, "chacha20-ietf-poly1305", KeyFormatPassword, cred)
+	defer closeSS()
+	// Pick a free port for the SOCKS listener.
+	tmp, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := tmp.Addr().(*net.TCPAddr).Port
+	tmp.Close()
+
+	dir := t.TempDir()
+	cfg := proxyFixture()
+	cfg.SocksPort = port
+	cfg.Transport = TransportProxyTerminated
+	applier := NewShadowsocksApplier(cfg)
+	applier.DisableTPROXY = true
+	applier.StatePath = filepath.Join(dir, "state.json")
+	if err := applier.Start(context.Background(), Peer{ID: "p1", Endpoint: ssAddr, Method: "chacha20-ietf-poly1305", Transport: TransportProxyTerminated}, cred); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	if len(commands) != 2 {
-		t.Fatalf("want validate + restart, got %v", commands)
-	}
-	if !strings.Contains(commands[0], "run -test -c") || !strings.Contains(commands[0], "xray") {
-		t.Errorf("first command must validate config, got %q", commands[0])
-	}
-	if commands[1] != "restart-xray" {
-		t.Errorf("second command must restart service, got %q", commands[1])
-	}
-
-	st, err := os.Stat(configPath)
+	state, err := os.ReadFile(applier.StatePath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.Mode().Perm() != 0o600 {
-		t.Errorf("proxy config must be 0600 (contains credential), got %o", st.Mode().Perm())
+	if strings.Contains(string(state), cred) {
+		t.Error("state file must never contain the credential")
 	}
-	installed, _ := os.ReadFile(configPath)
-	if !strings.Contains(string(installed), "fixture-credential") {
-		t.Error("installed config must carry the credential (root-only file)")
+	if _, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), time.Second); err != nil {
+		t.Errorf("SOCKS listener not accepting before Stop: %v", err)
 	}
-	orig, err := os.ReadFile(backupPath)
-	if err != nil || string(orig) != `{"preexisting":true}` {
-		t.Errorf("pre-existing config must be backed up, err=%v got=%q", err, orig)
-	}
-	if _, err := os.Stat(markerPath); err != nil {
-		t.Errorf("ownership marker must be written: %v", err)
-	}
-	state, err := os.ReadFile(statePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(state), "fixture-credential") {
-		t.Error("active selection state must never contain the credential")
-	}
-
 	if err := applier.Stop(context.Background()); err != nil {
-		t.Fatalf("Stop: %v", err)
-	}
-	if commands[len(commands)-1] != "stop-xray" {
-		t.Errorf("Stop must run stop command, got %q", commands)
-	}
-	// Stop on a peer switch leaves config + backup + marker in place.
-	if _, err := os.Stat(backupPath); err != nil {
-		t.Error("Stop must not discard the operator backup during a peer switch")
-	}
-}
-
-func TestXrayApplierFailedValidationLeavesExistingConfig(t *testing.T) {
-	dir := t.TempDir()
-	configPath := filepath.Join(dir, "config.json")
-	if err := os.WriteFile(configPath, []byte(`{"original":true}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	runner := func(_ context.Context, command, _ string, _ []string) error {
-		if strings.Contains(command, "run -test") {
-			return errors.New("configuration rejected")
-		}
-		t.Fatalf("restart must not run after failed validation: %q", command)
-		return nil
-	}
-	applier := &XrayApplier{
-		cfg:            proxyFixture(),
-		ConfigPath:     configPath,
-		Binary:         "xray",
-		MarkerPath:     filepath.Join(dir, "owned"),
-		BackupPath:     filepath.Join(dir, "backup.json"),
-		RestartCommand: "restart-xray",
-		Runner:         runner,
-	}
-	err := applier.Start(context.Background(), Peer{Endpoint: "203.0.113.10:65101"}, "fixture")
-	if err == nil || !strings.Contains(err.Error(), "validation failed") {
-		t.Fatalf("want validation failure, got %v", err)
-	}
-	got, _ := os.ReadFile(configPath)
-	if string(got) != `{"original":true}` {
-		t.Errorf("a failed validation must leave the live config untouched, got %q", got)
-	}
-	if _, err := os.Stat(applier.MarkerPath); !os.IsNotExist(err) {
-		t.Error("a failed validation must not claim ownership")
+	if _, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), 200*time.Millisecond); err == nil {
+		t.Error("Stop must close the SOCKS listener")
 	}
 }
 
-func TestXrayApplierEnablesOpenWrtXrayServiceAndCleanupRestoresIt(t *testing.T) {
-	dir := t.TempDir()
-	var commands []string
-	runner := func(_ context.Context, command, _ string, _ []string) error {
-		commands = append(commands, command)
-		return nil
+func TestShadowsocksApplierRejectsBadConfigBeforeListening(t *testing.T) {
+	cfg := proxyFixture()
+	cfg.KeyFormat = KeyFormatBase64Key
+	applier := NewShadowsocksApplier(cfg)
+	applier.DisableTPROXY = true
+	applier.StatePath = ""
+	if err := applier.Start(context.Background(), Peer{Endpoint: "127.0.0.1:1"}, "not-a-valid-key"); err == nil {
+		t.Fatal("invalid base64-key must fail Start")
 	}
-	applier := &XrayApplier{
-		cfg:                  proxyFixture(),
-		ConfigPath:           filepath.Join(dir, "config.json"),
-		Binary:               "xray",
-		RestartCommand:       "restart-xray",
-		StopCommand:          "stop-xray",
-		MarkerPath:           filepath.Join(dir, "owned"),
-		BackupPath:           filepath.Join(dir, "backup.json"),
-		StatePath:            filepath.Join(dir, "state.json"),
-		Runner:               runner,
-		ManageOpenWrtService: true,
-	}
-	if err := applier.Start(context.Background(), Peer{Endpoint: "203.0.113.10:65101"}, "fixture"); err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-	if len(commands) != 3 {
-		t.Fatalf("want validate + enable + restart, got %v", commands)
-	}
-	enable := commands[1]
-	for _, want := range []string{
-		"/etc/config/xray",
-		DefaultProxyXrayEnabledStatePath,
-		"uci -q get xray.enabled.enabled",
-		"uci set xray.enabled.enabled=1",
-		"uci commit xray",
-	} {
-		if !strings.Contains(enable, want) {
-			t.Errorf("enable command missing %q:\n%s", want, enable)
-		}
-	}
-	if commands[2] != "restart-xray" {
-		t.Errorf("restart must run after enabling, got %q", commands[2])
-	}
-	cleanup := ProxyCleanupScript()
-	for _, want := range []string{DefaultProxyXrayEnabledStatePath, `uci set xray.enabled.enabled="$prev"`, "uci commit xray"} {
-		if !strings.Contains(cleanup, want) {
-			t.Errorf("cleanup must restore prior xray UCI enabled state (%q missing):\n%s", want, cleanup)
-		}
-	}
-}
-
-func TestProxyPrerequisitesNameXrayAndTproxy(t *testing.T) {
-	got := strings.Join(ProxyPrerequisites(), ",")
-	if !strings.Contains(got, "xray-core") || !strings.Contains(got, "kmod-nft-tproxy") {
-		t.Fatalf("proxy prerequisites must name xray-core and kmod-nft-tproxy, got %v", ProxyPrerequisites())
-	}
-}
-
-func TestProxyCleanupScriptIsGuardedByIdentity(t *testing.T) {
-	s := ProxyCleanupScript()
-	for _, want := range []string{
-		DefaultProxyMarkerPath,
-		DefaultXrayConfigPath,
-		DefaultProxyBackupPath,
-		"/etc/init.d/xray stop",
-	} {
-		if !strings.Contains(s, want) {
-			t.Errorf("proxy cleanup script missing %q:\n%s", want, s)
-		}
-	}
-	if !strings.Contains(FlushScript(), DefaultProxyMarkerPath) {
-		t.Error("FlushScript must clean up the module-owned proxy config on disable")
+	cfg = proxyFixture()
+	applier = NewShadowsocksApplier(cfg)
+	applier.DisableTPROXY = true
+	if err := applier.Start(context.Background(), Peer{Endpoint: "127.0.0.1:1"}, ""); err == nil {
+		t.Fatal("empty credential must fail Start")
 	}
 }

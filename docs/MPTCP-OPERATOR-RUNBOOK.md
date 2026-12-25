@@ -14,7 +14,7 @@ the measured evidence. Do **not** market this as doubling a connection.
 |---|---|
 | Linux kernel with MPTCP (`net.mptcp.enabled=1`) | Without it there is no multipath at all. OpenWrt 24.10.2/25.12.5 ship it (kernel 6.12.94 verified on GL-MT6000 and GL-MT3000). |
 | `ip-full` | BusyBox `ip` has **no `mptcp` subcommand**. Every command below fails with a usage error on a stock image. |
-| `xray-core` + `kmod-nft-tproxy` | The default turnkey transport renders an Xray TPROXY inbound + Shadowsocks outbound with `tcpMptcp`, and the steering chain uses nft `tproxy`. Skip these only if you set `mptcp_bonding.apply_command` to run a different MPTCP proxy. |
+| `kmod-nft-tproxy` | The steering chain uses nft `tproxy`; the default transport is the module's built-in Shadowsocks-over-MPTCP client (TPROXY + SOCKS, `SetMultipathTCP`), supporting both classic password and OMR `base64-key` credentials. Skip TPROXY only if you set `mptcp_bonding.apply_command` to use a different proxy. |
 | ≥2 local addresses the peer can reach | MPTCP needs distinct local addresses to form subflows. Two addresses on the *same* L2 is not enough — see "Real paths vs. fake paths". |
 | The far end also speaks MPTCP | A plain TCP far end yields a single-path connection. |
 
@@ -24,10 +24,10 @@ The package manager depends on the OpenWrt era:
 
 ```sh
 # OpenWrt 25.12 and newer (apk)
-apk update && apk add ip-full xray-core kmod-nft-tproxy
+apk update && apk add ip-full kmod-nft-tproxy
 
 # OpenWrt 24.10 and older (opkg)
-opkg update && opkg install ip-full xray-core kmod-nft-tproxy
+opkg update && opkg install ip-full kmod-nft-tproxy
 ```
 
 Verify the binary the bond will actually execute, not just the package name:
@@ -201,24 +201,25 @@ tollgate config set mptcp_bonding.enabled true
 tollgate config set mptcp_bonding.policy guest_only
 tollgate config set mptcp_bonding.transport proxy-terminated
 tollgate config set mptcp_bonding.server 203.0.113.10:65101
-tollgate config set mptcp_bonding.steering_cidr 192.168.97.0/24
-# arrays (uplinks/tunnels/peers) and the write-only password: config save <json>
+tollgate config set mptcp_bonding.steering_cidr 192.168.1.0/24
+# optional non-gated LANs: trusted_steering_cidrs (array)
+# arrays (uplinks/tunnels/peers, trusted_steering_cidrs) and the write-only password: config save <json>
 tollgate config save '<full config json>'
 tollgate restart
 ```
 
 At boot and on interface/address events the daemon renders and runs the
 idempotent MPTCP endpoint/policy-routing script, installs the NDS-aware TPROXY
-steering chain, and starts the active peer's proxy (Xray by default; an
-external `apply_command` if set). Each endpoint is left alone when it is
+steering chain, and starts the active peer's proxy (the built-in Shadowsocks
+client by default; an external `apply_command` if set). Each endpoint is left alone when it is
 already registered with the right device, so a reconcile does not churn live
 subflows.
 
 It emits nothing when the bond is disabled and runs the rollback scripts
-instead: proxy stop/restore, endpoint flush, per-uplink policy-route teardown
-and steering-chain removal. The bind password is **never** rendered into a
-shell script or the state file: it is written only to the root-owned `0600`
-proxy config (`/etc/xray/config.json`).
+instead: endpoint flush, per-uplink policy-route teardown and steering-chain
+removal (the in-process proxy listeners stop with the bond configuration).
+The bind credential is held only in memory and is **never** rendered into a
+shell script, environment variable, command line or the state file.
 
 ## Verify
 
@@ -227,7 +228,7 @@ ip mptcp limits                  # ceilings must cover your uplink count
 ip mptcp endpoint show           # flags must MATCH your transport shape (rule 1)
 cat /proc/sys/net/mptcp/enabled  # must be 1
 nft list chain inet fw4 mptcp_steer   # NDS-marked TPROXY steering chain present
-pgrep -af xray                   # proxy running (or your apply_command transport)
+netstat -lntp | grep -E ":(1081|1082) "   # built-in SOCKS + TPROXY listeners
 ip rule show                     # per-uplink from-address rules + steering fwmark rule
 ip route get <peer> from <uplink-addr>   # each uplink leaves its own interface
 ```

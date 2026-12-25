@@ -36,7 +36,8 @@ fleet heuristics belong in this repository.
 
 TollGate does not ship or depend on OpenMPTCProuter firmware or patches. The
 router-side MPTCP data path is built from upstream OpenWrt packages (`ip-full`,
-`xray-core`, `kmod-nft-tproxy`) and this repository's Go/script renderers. The
+`kmod-nft-tproxy`) and this repository's Go/script renderers (including the
+built-in Shadowsocks-over-MPTCP proxy). The
 optional external-applier seam (`mptcp_bonding.apply_command`) lets an operator
 use another MPTCP proxy binary without forking TollGate.
 
