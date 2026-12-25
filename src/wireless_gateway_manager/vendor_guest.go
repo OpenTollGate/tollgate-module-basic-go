@@ -167,7 +167,7 @@ func (v *VendorElementProcessor) resolveGuestTargets(hostapdIfaces []string) (ta
 	}
 	guestIf := map[string]uciSection{}
 	privateIf := map[string]bool{}
-	guestSSIDs := map[string]uciSection{}
+	guestSSIDs := map[string][]uciSection{}
 	privateSSIDs := map[string]bool{}
 	for _, s := range sections {
 		if isGuestSection(s) {
@@ -175,7 +175,7 @@ func (v *VendorElementProcessor) resolveGuestTargets(hostapdIfaces []string) (ta
 				guestIf[ifn] = s
 			}
 			if ssid := strings.TrimSpace(s.options["ssid"]); ssid != "" {
-				guestSSIDs[ssid] = s
+				guestSSIDs[ssid] = append(guestSSIDs[ssid], s)
 			}
 		}
 		if isPrivateSection(s) {
@@ -212,6 +212,7 @@ func (v *VendorElementProcessor) resolveGuestTargets(hostapdIfaces []string) (ta
 		}
 		var st struct {
 			SSID string `json:"ssid"`
+			Phy  string `json:"phy"`
 		}
 		if json.Unmarshal([]byte(out), &st) != nil || st.SSID == "" {
 			continue
@@ -219,9 +220,20 @@ func (v *VendorElementProcessor) resolveGuestTargets(hostapdIfaces []string) (ta
 		if privateSSIDs[st.SSID] {
 			continue
 		}
-		if sec, ok := guestSSIDs[st.SSID]; ok {
-			targets = append(targets, GuestAPTarget{Interface: full, Section: sec.name, SSID: st.SSID})
-			sectionByIface[full] = sec
+		if candidates := guestSSIDs[st.SSID]; len(candidates) > 0 {
+			// Two guest APs often share one SSID (2.4 + 5 GHz). Match the
+			// hostapd status phy ("phy0") to the UCI device ("radio0") so both
+			// sections are persisted, not whichever map entry won last.
+			chosen := candidates[0]
+			for _, c := range candidates {
+				dev := strings.TrimSpace(c.options["device"])
+				if st.Phy != "" && strings.HasSuffix(st.Phy, strings.TrimPrefix(dev, "radio")) {
+					chosen = c
+					break
+				}
+			}
+			targets = append(targets, GuestAPTarget{Interface: full, Section: chosen.name, SSID: st.SSID})
+			sectionByIface[full] = chosen
 			statusResolved = true
 		}
 	}

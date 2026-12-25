@@ -7,8 +7,9 @@ import (
 )
 
 type fakeGuestRouter struct {
-	uci   map[string]string
-	calls []string
+	uci           map[string]string
+	calls         []string
+	statusByIface map[string]string
 }
 
 func (f *fakeGuestRouter) runUCI(args ...string) (string, error) {
@@ -47,7 +48,12 @@ func (f *fakeGuestRouter) runUCI(args ...string) (string, error) {
 func (f *fakeGuestRouter) runUbus(args ...string) (string, error) {
 	f.calls = append(f.calls, "ubus "+strings.Join(args, " "))
 	if len(args) > 0 && args[0] == "list" {
-		return "hostapd.phy0-ap0\nhostapd.phy0-ap1\nnetwork.interface\n", nil
+		return "hostapd.phy0-ap0\nhostapd.phy0-ap1\nhostapd.phy1-ap0\nnetwork.interface\n", nil
+	}
+	if len(args) >= 3 && args[0] == "call" && args[2] == "get_status" {
+		if out, ok := f.statusByIface[args[1]]; ok {
+			return out, nil
+		}
 	}
 	return "", nil
 }
@@ -111,6 +117,59 @@ func TestEmitVendorIEGuestOnlyPersistsAndPreservesForeign(t *testing.T) {
 	got2 := f.uci["wireless.tollgate_2g_open.vendor_elements"]
 	if got2 != got {
 		t.Errorf("emit not idempotent:\nfirst  %s\nsecond %s", got, got2)
+	}
+}
+
+func TestEmitVendorIEGuestSharedSSIDPersistsBothRadios(t *testing.T) {
+	// OpenWrt often does not persist ifname; both guest APs share the SSID.
+	f := &fakeGuestRouter{
+		uci: map[string]string{
+			"wireless.default_radio0":         "wifi-iface",
+			"wireless.default_radio0.mode":    "ap",
+			"wireless.default_radio0.network": "lan",
+			"wireless.default_radio0.name":    "tollgate_2g_open",
+			"wireless.default_radio0.device":  "radio0",
+			"wireless.default_radio0.ssid":    "WLAN-PRTA",
+			"wireless.default_radio0.hidden":  "1",
+			"wireless.default_radio1":         "wifi-iface",
+			"wireless.default_radio1.mode":    "ap",
+			"wireless.default_radio1.network": "lan",
+			"wireless.default_radio1.name":    "tollgate_5g_open",
+			"wireless.default_radio1.device":  "radio1",
+			"wireless.default_radio1.ssid":    "WLAN-PRTA",
+			"wireless.default_radio1.hidden":  "1",
+			"wireless.private_radio0":         "wifi-iface",
+			"wireless.private_radio0.mode":    "ap",
+			"wireless.private_radio0.network": "private",
+			"wireless.private_radio0.ssid":    "Private-test",
+		},
+		statusByIface: map[string]string{
+			"hostapd.phy0-ap0": `{"ssid":"WLAN-PRTA","phy":"phy0"}`,
+			"hostapd.phy1-ap0": `{"ssid":"WLAN-PRTA","phy":"phy1"}`,
+			"hostapd.phy0-ap1": `{"ssid":"Private-test","phy":"phy0"}`,
+		},
+	}
+	conn := &Connector{runUCI: f.runUCI, runUbus: f.runUbus}
+	p := NewVendorElementProcessor(conn, true)
+	if err := EmitTollGateVendorIE(p, TollGateAdvertisement{Version: 1, PricePerStep: 1, StepSize: 60000}); err != nil {
+		t.Fatal(err)
+	}
+	for _, sec := range []string{"wireless.default_radio0.vendor_elements", "wireless.default_radio1.vendor_elements"} {
+		if !strings.Contains(f.uci[sec], tollgateOUI+"01") {
+			t.Errorf("%s not persisted: %q", sec, f.uci[sec])
+		}
+	}
+	if got := f.uci["wireless.private_radio0.vendor_elements"]; got != "" {
+		t.Errorf("private AP vendor_elements written: %q", got)
+	}
+	joined := strings.Join(f.calls, "\n")
+	if strings.Contains(joined, "hostapd.phy0-ap1 set_vendor_elements") {
+		t.Errorf("private AP interface written:\n%s", joined)
+	}
+	for _, iface := range []string{"hostapd.phy0-ap0", "hostapd.phy1-ap0"} {
+		if !strings.Contains(joined, "ubus call "+iface+" set_vendor_elements") {
+			t.Errorf("guest interface %s not written:\n%s", iface, joined)
+		}
 	}
 }
 
