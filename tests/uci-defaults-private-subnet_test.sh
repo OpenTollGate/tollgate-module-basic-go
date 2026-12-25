@@ -203,18 +203,48 @@ ip_out=$(pick)
     && ok "LAN 192.168.255.0/24: candidate 192.168.254.1 kept" \
     || bad "expected 192.168.254.1, got '${ip_out}'"
 
-echo "== the fallback is a draw, not a constant"
+echo "== the fallback is a draw, not a constant (two fresh setups)"
+lan 192.168.1.1 255.255.255.0
+upstream '3: eth1    inet 192.168.2.17/24 brd 192.168.2.255 scope global eth1'
+draw 01 02
+first=$(pick)
+# Two fresh installs (no persisted marker) may draw differently; a re-run of
+# the same install must keep the first selection (next case).
+lan 192.168.1.1 255.255.255.0
+upstream '3: eth1    inet 192.168.2.17/24 brd 192.168.2.255 scope global eth1'
+draw 0a 0b
+second=$(pick)
+[ "$first" = "10.1.2.1" ] && ok "first draw 10.1.2.1" || bad "first draw: expected 10.1.2.1, got '${first}'"
+[ "$second" = "10.10.11.1" ] && ok "second draw 10.10.11.1" || bad "second draw: expected 10.10.11.1, got '${second}'"
+[ "$first" != "$second" ] \
+    && ok "two fresh setups over the same collision draw different /24s (randomised, not fixed)" \
+    || bad "the fallback /24 is fixed ('${first}' twice)"
+
+echo "== a re-run keeps the persisted management /24"
 lan 192.168.1.1 255.255.255.0
 upstream '3: eth1    inet 192.168.2.17/24 brd 192.168.2.255 scope global eth1'
 draw 01 02
 first=$(pick)
 draw 0a 0b
 second=$(pick)
-[ "$first" = "10.1.2.1" ] && ok "first draw 10.1.2.1" || bad "first draw: expected 10.1.2.1, got '${first}'"
-[ "$second" = "10.10.11.1" ] && ok "second draw 10.10.11.1" || bad "second draw: expected 10.10.11.1, got '${second}'"
-[ "$first" != "$second" ] \
-    && ok "two runs over the same collision pick different /24s (randomised, not fixed)" \
-    || bad "the fallback /24 is fixed ('${first}' twice)"
+[ "$second" = "$first" ] \
+    && ok "re-run keeps ${first} (tollgate.private_subnet)" \
+    || bad "re-run re-derived: first ${first}, second ${second}"
+[ "$(prefix "$second")" = "$(uci -q get tollgate.private_subnet)" ] \
+    && ok "tollgate.private_subnet persisted as $(prefix "$second")" \
+    || bad "tollgate.private_subnet not persisted"
+
+echo "== a provisioner-set private subnet is honored and persisted"
+lan 192.168.1.1 255.255.255.0
+upstream '3: eth1    inet 192.168.2.17/24 brd 192.168.2.255 scope global eth1'
+draw 5a 5a
+TOLLGATE_PRIVATE_SUBNET=10.88.88 ip_out=$(pick)
+[ "$ip_out" = "10.88.88.1" ] \
+    && ok "TOLLGATE_PRIVATE_SUBNET=10.88.88 -> 10.88.88.1" \
+    || bad "provisioner subnet ignored: got '${ip_out}'"
+[ "$(uci -q get tollgate.private_subnet)" = "10.88.88" ] \
+    && ok "provisioned subnet persisted" \
+    || bad "provisioned subnet not persisted"
 
 echo
 echo "passed=$PASS failed=$FAIL"
