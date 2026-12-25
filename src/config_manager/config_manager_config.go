@@ -95,6 +95,19 @@ type Config struct {
 	// keeps the legacy mapping rather than fighting over a port. See
 	// docs/architecture/default-ui-and-entry-port-decision.md (D1-D4).
 	EntryUI string `json:"entry_ui"`
+	// ClosingMintMigration controls the guarded migration of funds held at a
+	// mint classified as closing/sunset. Defaults are safe: no automatic melt
+	// unless AutoMigrate is explicitly enabled, and destination falls back to
+	// the owner identity's lightning_address in identities.json.
+	ClosingMintMigration ClosingMintMigrationConfig `json:"closing_mint_migration,omitempty"`
+}
+
+// ClosingMintMigrationConfig configures guarded closing-mint fund migration.
+type ClosingMintMigrationConfig struct {
+	AutoMigrate            bool   `json:"auto_migrate,omitempty"`
+	DryRun                 bool   `json:"dry_run,omitempty"`
+	MaxFeeSats             uint64 `json:"max_fee_sats,omitempty"`
+	PayoutLightningAddress string `json:"payout_lightning_address,omitempty"`
 }
 
 type UpstreamWifiConfig struct {
