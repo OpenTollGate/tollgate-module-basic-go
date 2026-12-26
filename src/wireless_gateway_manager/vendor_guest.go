@@ -333,6 +333,15 @@ func (v *VendorElementProcessor) SetGuestAPVendorElements(elements map[string]st
 		if _, err := v.connector.ExecuteUbus("call", t.Interface, "set_vendor_elements", string(payload)); err != nil {
 			failed++
 			logger.WithError(err).WithField("interface", t.Interface).Warn("SetGuestAPVendorElements: set_vendor_elements failed")
+			continue
+		}
+		// hostapd's runtime setter changes the in-memory element set, but does
+		// not necessarily rebuild the beacon/probe-response template on every
+		// driver. Force that rebuild explicitly. This is guest-only: the private
+		// management AP is never selected by resolveGuestTargets.
+		if _, err := v.connector.ExecuteUbus("call", t.Interface, "update_beacon"); err != nil {
+			failed++
+			logger.WithError(err).WithField("interface", t.Interface).Warn("SetGuestAPVendorElements: update_beacon failed")
 		}
 	}
 	if attempted > 0 && failed == attempted {

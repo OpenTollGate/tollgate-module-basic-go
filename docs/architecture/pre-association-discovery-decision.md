@@ -64,13 +64,18 @@ beacons: UCI and `/var/run/hostapd-phy1.conf` contained the TollGate IE
 (`dd4d21212101…`) while an independent x280 `iw scan` of the hidden guest BSS
 showed no `Vendor specific` IE (even for a minimal test IE `dd0411223301`).
 `wpad-basic` only carries `ap_vendor_elements`/`set_vendor_elements` support,
-not the full `vendor_elements` path. Therefore the on-air vendor-IE discovery
-hint requires a hostapd/wpad build with vendor-elements support (full `wpad`
-package or an equivalent image), in addition to the emitter/persistence code
-here. Until the image/feed provides that, hidden/visible SSIDs still work but
-the vendor-IE hint is not observable on air; the signed kind-10021 advert on
-`:2121` remains authoritative. PRTA's external-scanner path documents the
-assertion and fails when the router's own hidden BSS lacks the IE.
+not the full `vendor_elements` path. A controlled GL-MT3000 trial of official
+full `wpad-mbedtls` plus matching `hostapd-common` files (with a timed and
+boot-time rollback) also did not make even hostapd's minimal documented IE
+observable by x280; it was automatically restored to the pinned basic package.
+Therefore a package swap alone is not a sufficient claim of compatibility.
+The emitter now calls `update_beacon` after each successful guest-only
+`set_vendor_elements`, because the runtime setter may otherwise leave the
+beacon/probe-response template stale. Until a bench-level radio/driver capture
+validates the result, hidden/visible SSIDs still work but the vendor-IE hint is
+not claimed observable on air; the signed kind-10021 advert on `:2121` remains
+authoritative. PRTA's external-scanner path documents the assertion and fails
+when the router's own hidden BSS lacks the IE.
 
 ## Consequences and limits
 

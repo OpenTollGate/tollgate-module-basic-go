@@ -92,6 +92,12 @@ func TestEmitVendorIEGuestOnlyPersistsAndPreservesForeign(t *testing.T) {
 	if !strings.Contains(joined, "ubus call hostapd.phy0-ap1 set_vendor_elements") {
 		t.Errorf("guest hidden AP did not receive set_vendor_elements:\n%s", joined)
 	}
+	if !strings.Contains(joined, "ubus call hostapd.phy0-ap1 update_beacon") {
+		t.Errorf("guest hidden AP did not rebuild its beacon after set_vendor_elements:\n%s", joined)
+	}
+	if strings.Contains(joined, "hostapd.phy0-ap0 update_beacon") {
+		t.Errorf("private AP beacon was updated:\n%s", joined)
+	}
 	if strings.Contains(joined, "wireless.private_radio0.vendor_elements=") {
 		t.Errorf("private AP UCI vendor_elements was written:\n%s", joined)
 	}
@@ -169,6 +175,9 @@ func TestEmitVendorIEGuestSharedSSIDPersistsBothRadios(t *testing.T) {
 	for _, iface := range []string{"hostapd.phy0-ap0", "hostapd.phy1-ap0"} {
 		if !strings.Contains(joined, "ubus call "+iface+" set_vendor_elements") {
 			t.Errorf("guest interface %s not written:\n%s", iface, joined)
+		}
+		if !strings.Contains(joined, "ubus call "+iface+" update_beacon") {
+			t.Errorf("guest interface %s did not rebuild its beacon:\n%s", iface, joined)
 		}
 	}
 }
