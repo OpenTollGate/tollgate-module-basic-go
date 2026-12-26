@@ -275,6 +275,44 @@ func GetConfigSchema() []FieldSchema {
 			},
 		},
 		{
+			Name: "Mining", JSONKey: "mining", Type: "object",
+			Description: "Optional opt-in proof-of-work tariff / ehash settlement layer. Disabled by default and independent of the base TollGate path: mining.enabled=false changes nothing. Stratum V1 is the pure-Go proxy with local share accounting (no mint, no bearer token); Stratum V2 delegates to an external SV2/ehash translator + CDK wallet sidecar. Secrets stay outside the repo (pool_password is write-only).",
+			Required:    false, Editable: true,
+			Children: []FieldSchema{
+				{Name: "Enabled", JSONKey: "enabled", Type: "bool", Description: "Enable the opt-in mining backend (default false)", Default: false, Required: false, Editable: true},
+				{Name: "Backend", JSONKey: "backend", Type: "string", Description: "Mining backend: stratum_v1 = pure-Go Stratum V1 proxy + local share tariff; stratum_v2 = external Stratum V2 ehash translator + CDK wallet sidecar", Default: "stratum_v1", Required: false, Editable: true, Enum: []string{"stratum_v1", "stratum_v2"}},
+				{Name: "ListenPort", JSONKey: "listen_port", Type: "int", Description: "TCP port the local Stratum proxy/sidecar bridge listens on (default 3333)", Default: 3333, Required: false, Editable: true, Min: 1, Max: 65535},
+				{Name: "UpstreamPool", JSONKey: "upstream_pool", Type: "string", Description: "Upstream Stratum V1 pool host:port (plaintext/local proxy endpoint; credentials stay in pool_password/OpenBao)", Default: "", Required: false, Editable: true},
+				{Name: "PoolWorker", JSONKey: "pool_worker", Type: "string", Description: "Upstream pool worker name (for example router.default; no password)", Default: "", Required: false, Editable: true},
+				{Name: "PoolPassword", JSONKey: "pool_password", Type: "string", Description: "Upstream pool password (sensitive; write-only, injected at deploy time)", Default: "", Required: false, Editable: true, Secret: true},
+				{
+					Name: "StratumV1", JSONKey: "stratum_v1", Type: "object",
+					Description: "Stratum V1 proxy and local-session credit tariff", Required: false, Editable: true,
+					Children: []FieldSchema{
+						{Name: "CreditBytesPerDifficulty", JSONKey: "credit_bytes_per_difficulty", Type: "uint64", Description: "Bytes credited per unit of accepted share difficulty (0 disables byte credit)", Default: uint64(0), Required: false, Editable: true, Min: uint64(0)},
+						{Name: "CreditMillisPerDifficulty", JSONKey: "credit_millis_per_difficulty", Type: "uint64", Description: "Milliseconds credited per unit of accepted share difficulty (0 disables time credit)", Default: uint64(0), Required: false, Editable: true, Min: uint64(0)},
+						{Name: "MinShareDifficulty", JSONKey: "min_share_difficulty", Type: "float64", Description: "Minimum pool difficulty a share must carry before it earns credit", Default: 1.0, Required: false, Editable: true, Min: 0.0, Max: 1e9},
+						{Name: "MaxSessionCreditBytes", JSONKey: "max_session_credit_bytes", Type: "uint64", Description: "Maximum cumulative bytes credited per client MAC (0 = no local cap)", Default: uint64(0), Required: false, Editable: true, Min: uint64(0)},
+						{Name: "MaxSessionCreditMillis", JSONKey: "max_session_credit_millis", Type: "uint64", Description: "Maximum cumulative milliseconds credited per client MAC (0 = no local cap)", Default: uint64(0), Required: false, Editable: true, Min: uint64(0)},
+						{Name: "AllowPreauthStratum", JSONKey: "allow_preauth_stratum", Type: "bool", Description: "Open only the configured Stratum proxy port in NDS's pre-auth allow-list so unpaid clients can earn a throttled session by submitting shares (all other pre-auth traffic stays gated)", Default: false, Required: false, Editable: true},
+						{Name: "ValidateShares", JSONKey: "validate_shares", Type: "bool", Description: "Locally validate the share header hash against the tracked job/difficulty before crediting a pool-accepted submit", Default: true, Required: false, Editable: true},
+					},
+				},
+				{
+					Name: "StratumV2", JSONKey: "stratum_v2", Type: "object",
+					Description: "Stratum V2 ehash / CDK sidecar bridge configuration (no keys here)", Required: false, Editable: true,
+					Children: []FieldSchema{
+						{Name: "EhashMintURL", JSONKey: "ehash_mint_url", Type: "string", Description: "Ehash-capable Cashu mint URL accepted by the sidecar (never a mint secret)", Default: "", Required: false, Editable: true},
+						{Name: "MintKeysetID", JSONKey: "mint_keyset_id", Type: "string", Description: "Optional ehash mint keyset id to pin", Default: "", Required: false, Editable: true},
+						{Name: "Unit", JSONKey: "unit", Type: "string", Description: "Ehash token unit (for example ehash or an epoch unit)", Default: "ehash", Required: false, Editable: true},
+						{Name: "PoolNoisePubkey", JSONKey: "pool_noise_pubkey", Type: "string", Description: "Optional expected Stratum V2 pool Noise static public key", Default: "", Required: false, Editable: true},
+						{Name: "CDKSocket", JSONKey: "cdk_socket", Type: "string", Description: "AF_UNIX socket of the cdk-walletd sidecar used for ehash tokens", Default: "/var/run/cdk-walletd.sock", Required: false, Editable: true},
+						{Name: "SidecarSocket", JSONKey: "sidecar_socket", Type: "string", Description: "AF_UNIX socket of the external SV2/ehash translator sidecar", Default: "/var/run/tollgate-sv2-sidecar.sock", Required: false, Editable: true},
+					},
+				},
+			},
+		},
+		{
 			Name: "ClosingMintMigration", JSONKey: "closing_mint_migration", Type: "object",
 			Description: "Guarded migration of funds held at a closing/sunset Cashu mint (opt-in auto_migrate; destination defaults to owner lightning_address)", Required: false, Editable: true,
 			Children: []FieldSchema{

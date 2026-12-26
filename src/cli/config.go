@@ -267,6 +267,10 @@ func (s *CLIServer) handleConfigSave(jsonStr string) CLIResponse {
 			cfg.MPTCPBonding.Password = stored.MPTCPBonding.Password
 			preserved = append(preserved, "mptcp_bonding.password")
 		}
+		if cfg.Mining.PoolPassword == "" && stored.Mining.PoolPassword != "" {
+			cfg.Mining.PoolPassword = stored.Mining.PoolPassword
+			preserved = append(preserved, "mining.pool_password")
+		}
 	}
 
 	// The wholesale path bypasses per-key schema validation, so the enum values
@@ -284,6 +288,22 @@ func (s *CLIServer) handleConfigSave(jsonStr string) CLIResponse {
 		return CLIResponse{
 			Success:   false,
 			Error:     fmt.Sprintf("Invalid admin_access: %v", err),
+			Timestamp: time.Now(),
+		}
+	}
+	if cfg.Mining.Backend != "" {
+		if err := config_manager.ValidateValue("mining.backend", cfg.Mining.Backend); err != nil {
+			return CLIResponse{
+				Success:   false,
+				Error:     fmt.Sprintf("Invalid mining.backend: %v", err),
+				Timestamp: time.Now(),
+			}
+		}
+	}
+	if cfg.Mining.ListenPort != 0 && (cfg.Mining.ListenPort < 1 || cfg.Mining.ListenPort > 65535) {
+		return CLIResponse{
+			Success:   false,
+			Error:     fmt.Sprintf("Invalid mining.listen_port: %d out of range 1..65535", cfg.Mining.ListenPort),
 			Timestamp: time.Now(),
 		}
 	}
