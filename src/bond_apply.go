@@ -1,6 +1,8 @@
 package main
 
 import (
+	"time"
+
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/mptcp_bonding"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/upstream_detector"
 	"github.com/sirupsen/logrus"
@@ -55,11 +57,29 @@ func applyBondConfig(
 
 	if !cfg.Enabled {
 		// Disable-path teardown: idempotent; a no-op on kernels without MPTCP.
+		// Endpoints and the per-uplink policy rules are separate pieces of
+		// kernel state and must both be removed, or a later enable inherits
+		// stale rules for addresses it no longer owns.
+		flushOK := true
 		if err := applier("/bin/sh", "-c", mptcp_bonding.FlushScript()); err != nil {
 			logger.WithError(err).Warn("MPTCP bond disabled; endpoint flush failed")
-			return
+			flushOK = false
 		}
-		logger.Info("MPTCP bond disabled; kernel endpoints flushed")
+		if extra := cfg.PolicyRoutingFlushScript(); extra != "" {
+			if err := applier("/bin/sh", "-c", "#!/bin/sh\n"+extra); err != nil {
+				logger.WithError(err).Warn("MPTCP bond disabled; policy-route flush failed")
+				flushOK = false
+			}
+		}
+		if script := cfg.SteeringFlushScript(); script != "" {
+			if err := applier("/bin/sh", "-c", script); err != nil {
+				logger.WithError(err).Warn("MPTCP bond disabled; steering flush failed")
+				flushOK = false
+			}
+		}
+		if flushOK {
+			logger.Info("MPTCP bond disabled; kernel endpoints, policy routes and steering flushed")
+		}
 		return
 	}
 
@@ -67,8 +87,32 @@ func applyBondConfig(
 	reconciler := mptcp_bonding.NewReconciler(cfg, run)
 	register(reconciler)
 
+	// A DHCP client or another writer can replace a metric route or flush an
+	// endpoint without producing the address event the reconciler sees. The
+	// apply script is idempotent, so an opt-in timer is the drift repair.
+	if cfg.ReconcileIntervalSeconds > 0 {
+		interval := time.Duration(cfg.ReconcileIntervalSeconds) * time.Second
+		go func() {
+			ticker := time.NewTicker(interval)
+			defer ticker.Stop()
+			for range ticker.C {
+				if err := reconciler.ReconcileNow(); err != nil {
+					logger.WithError(err).Warn("MPTCP bond periodic reconcile failed")
+				}
+			}
+		}()
+	}
+
 	if err := reconciler.ReconcileCurrent(); err != nil {
 		logger.WithError(err).Error("MPTCP bond initial reconcile failed")
+	}
+	// Guest steering is firewall state, not endpoint state, and a reload
+	// restarts nodogsplash; it is applied once here rather than on every
+	// interface-event reconcile.
+	if script := cfg.SteeringApplyScript(); script != "" {
+		if err := applier("/bin/sh", "-c", script); err != nil {
+			logger.WithError(err).Error("MPTCP bond steering apply failed")
+		}
 	}
 	// #972 observability: the bond wires up late in boot (after merchant
 	// construction), and early samples read as false negatives without a

@@ -37,6 +37,16 @@ case "$cmd" in
     key="${1%%=*}"
     grep -v -F -- "$key=" "$state" > "$state.tmp" 2>/dev/null; mv "$state.tmp" "$state"
     printf '%s\n' "$1" >> "$state" ;;
+  show)
+    cfg="${1:-}"
+    [ -n "$cfg" ] || cfg=wireless
+    grep -F -- "$cfg." "$state" 2>/dev/null | while IFS='=' read -r k v; do
+      rest="${k#"$cfg".}"
+      case "$rest" in
+        *.*) printf "%s='%s'\n" "$k" "$v" ;;
+        *) printf '%s=%s\n' "$k" "$v" ;;
+      esac
+    done ;;
   *) : ;;
 esac
 exit 0

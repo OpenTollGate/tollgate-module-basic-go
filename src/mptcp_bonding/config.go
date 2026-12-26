@@ -42,6 +42,10 @@ type Uplink struct {
 	// Address, when set, is the local address advertised for this subflow.
 	// Empty means "discover at runtime".
 	Address string `json:"address,omitempty"`
+	// Gateway is the next hop for this uplink. Empty means "discover at
+	// runtime"; a static value is needed when the uplink has no default route
+	// (for example a DHCP client configured with defaultroute=0).
+	Gateway string `json:"gateway,omitempty"`
 }
 
 // Config is the bond configuration.
@@ -63,15 +67,55 @@ type Config struct {
 	// repo. TollGate stores it via its existing config manager.
 	Password string `json:"password,omitempty"`
 
+	// Peers is the candidate list for rehoming. When non-empty it supersedes
+	// Server/Method/Password; a legacy single-server config is synthesised
+	// into one peer by EffectivePeers, so nothing about it changes.
+	Peers []Peer `json:"peers,omitempty"`
+
+	// Rehoming policy. Every field is optional and defaults are chosen to be
+	// deliberately slow: a bond that flaps is worse than a bond that stays on
+	// a working peer.
+	ProbeInterval      int     `json:"probe_interval,omitempty"`        // seconds
+	ProbeCommand       string  `json:"probe_command,omitempty"`         // optional egress probe
+	SwitchCooldown     int     `json:"switch_cooldown,omitempty"`       // seconds
+	MaxSwitchesPerHour int     `json:"max_switches_per_hour,omitempty"` // discretionary switches
+	HysteresisPct      float64 `json:"hysteresis_pct,omitempty"`        // price must improve by this %
+	FailureThreshold   int     `json:"failure_threshold,omitempty"`     // consecutive probe failures
+	MaxLossPct         float64 `json:"max_loss_pct,omitempty"`
+	MaxRTTMs           float64 `json:"max_rtt_ms,omitempty"`
+	StatePath          string  `json:"state_path,omitempty"`
+	ApplyCommand       string  `json:"apply_command,omitempty"`
+
+	// Discovery: static peers are always used; these add internet-wide
+	// advertisements (Nostr kind 10021 with capability=bonding) and/or a
+	// direct GET of a peer's advert endpoint.
+	DiscoverRelays []string `json:"discover_relays,omitempty"`
+	AdvertURLs     []string `json:"advert_urls,omitempty"`
+	AdvertRefresh  int      `json:"advert_refresh,omitempty"` // seconds
+	MaxPeerAge     int      `json:"max_peer_age,omitempty"`   // seconds
+
 	// Uplinks are the bond members. At least two make a bond meaningful.
 	Uplinks []Uplink `json:"uplinks"`
 
 	// Subflows is the kernel MPTCP subflow ceiling.
 	Subflows int `json:"subflows"`
 
-	// SteeringCIDR, for PolicyGuestOnly, is the guest network whose traffic
-	// is steered into the bond.
+	// ReconcileIntervalSeconds re-applies the bond on a timer to repair state
+	// that changed without an interface/address event (a DHCP client replacing
+	// a metric route, a flushed endpoint, a deleted rule). Zero disables the
+	// periodic pass; the event-driven reconciler still runs.
+	ReconcileIntervalSeconds int `json:"reconcile_interval_s,omitempty"`
+
+	// SteeringCIDR, for PolicyGuestOnly, is the guest network whose
+	// portal-authenticated (NDS-marked) traffic is steered into the bond.
 	SteeringCIDR string `json:"steering_cidr,omitempty"`
+
+	// TrustedSteeringCIDRs are additional client networks whose forwarded
+	// TCP is steered into the bond WITHOUT requiring an NDS portal mark.
+	// This is for a non-gated management/private LAN that should use the
+	// bond. It must never list a captive-portal guest network, because
+	// pre-authentication traffic would then bypass the portal.
+	TrustedSteeringCIDRs []string `json:"trusted_steering_cidrs,omitempty"`
 
 	// ProxyPorts are the local ports the transport listens on.
 	SocksPort  int `json:"socks_port"`
@@ -107,6 +151,12 @@ type Config struct {
 	// Empty means "advertised-address", so an existing config that never
 	// mentions this field keeps its exact historic behaviour.
 	Transport string `json:"transport,omitempty"`
+
+	// KeyFormat selects how the Shadowsocks credential is interpreted:
+	// "password" (default, classic EVP_BytesToKey derivation) or
+	// "base64-key" (a base64-encoded raw AEAD key, the format used by
+	// OpenMPTCProuter's patched shadowsocks-libev).
+	KeyFormat string `json:"key_format,omitempty"`
 
 	// Tunnels are optional per-uplink WireGuard overlays.
 	//
@@ -144,6 +194,21 @@ func (c *Config) EffectiveTransport() string {
 	return c.Transport
 }
 
+// Key format shapes. See Config.KeyFormat.
+const (
+	KeyFormatPassword  = "password"
+	KeyFormatBase64Key = "base64-key"
+)
+
+// EffectiveKeyFormat resolves the configured key format, defaulting to classic
+// password derivation when the field is absent.
+func (c *Config) EffectiveKeyFormat() string {
+	if c == nil || c.KeyFormat == "" {
+		return KeyFormatPassword
+	}
+	return c.KeyFormat
+}
+
 // DefaultSubflows is the kernel default and a sane ceiling for a mobile box.
 const DefaultSubflows = 8
 
@@ -159,26 +224,58 @@ func (c *Config) Validate() error {
 		return nil
 	}
 
-	if c.Server == "" {
-		return fmt.Errorf("mptcp_bonding: server is required when enabled")
-	}
-	host, portStr, err := net.SplitHostPort(c.Server)
-	if err != nil {
-		return fmt.Errorf("mptcp_bonding: server must be host:port: %w", err)
-	}
-	if host == "" {
-		return fmt.Errorf("mptcp_bonding: server host is empty")
-	}
-	port, err := strconv.Atoi(portStr)
-	if err != nil || port < 1 || port > 65535 {
-		return fmt.Errorf("mptcp_bonding: server port %q is not a valid port", portStr)
+	if len(c.Peers) > 0 {
+		if err := c.validatePeers(); err != nil {
+			return err
+		}
+	} else {
+		// Legacy single-server shape. Keep the exact errors existing configs
+		// and tests expect.
+		if c.Server == "" {
+			return fmt.Errorf("mptcp_bonding: server is required when enabled")
+		}
+		host, portStr, err := net.SplitHostPort(c.Server)
+		if err != nil {
+			return fmt.Errorf("mptcp_bonding: server must be host:port: %w", err)
+		}
+		if host == "" {
+			return fmt.Errorf("mptcp_bonding: server host is empty")
+		}
+		port, err := strconv.Atoi(portStr)
+		if err != nil || port < 1 || port > 65535 {
+			return fmt.Errorf("mptcp_bonding: server port %q is not a valid port", portStr)
+		}
+
+		if c.Method == "" {
+			return fmt.Errorf("mptcp_bonding: method is required")
+		}
+		if c.Password == "" {
+			return fmt.Errorf("mptcp_bonding: password is required")
+		}
 	}
 
-	if c.Method == "" {
-		return fmt.Errorf("mptcp_bonding: method is required")
+	// Rehoming policy ranges. Zero means "use the default", so only reject
+	// explicit negative/out-of-range values.
+	if c.ProbeInterval < 0 {
+		return fmt.Errorf("mptcp_bonding: probe_interval must be >= 0")
 	}
-	if c.Password == "" {
-		return fmt.Errorf("mptcp_bonding: password is required")
+	if c.SwitchCooldown < 0 {
+		return fmt.Errorf("mptcp_bonding: switch_cooldown must be >= 0")
+	}
+	if c.MaxSwitchesPerHour < 0 {
+		return fmt.Errorf("mptcp_bonding: max_switches_per_hour must be >= 0")
+	}
+	if c.HysteresisPct < 0 || c.HysteresisPct > 100 {
+		return fmt.Errorf("mptcp_bonding: hysteresis_pct must be in 0..100")
+	}
+	if c.FailureThreshold < 0 {
+		return fmt.Errorf("mptcp_bonding: failure_threshold must be >= 0")
+	}
+	if c.MaxLossPct < 0 || c.MaxLossPct > 100 {
+		return fmt.Errorf("mptcp_bonding: max_loss_pct must be in 0..100")
+	}
+	if c.MaxRTTMs < 0 {
+		return fmt.Errorf("mptcp_bonding: max_rtt_ms must be >= 0")
 	}
 
 	// Two uplinks is the point of bonding. One uplink is a configuration
@@ -227,6 +324,15 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("mptcp_bonding: steering_cidr %q is not a CIDR: %w", c.SteeringCIDR, err)
 		}
 	}
+	for i, raw := range c.TrustedSteeringCIDRs {
+		ip, _, err := net.ParseCIDR(strings.TrimSpace(raw))
+		if err != nil {
+			return fmt.Errorf("mptcp_bonding: trusted_steering_cidrs[%d] %q is not a CIDR: %w", i, raw, err)
+		}
+		if ip.To4() == nil {
+			return fmt.Errorf("mptcp_bonding: trusted_steering_cidrs[%d] %q must be IPv4 (steering rules are IPv4)", i, raw)
+		}
+	}
 
 	if c.Subflows == 0 {
 		c.Subflows = DefaultSubflows
@@ -264,6 +370,13 @@ func (c *Config) Validate() error {
 					"them takes the default route, so both tunnels share one uplink)",
 				i, t.Name)
 		}
+	}
+
+	switch c.EffectiveKeyFormat() {
+	case KeyFormatPassword, KeyFormatBase64Key:
+	default:
+		return fmt.Errorf("mptcp_bonding: unknown key_format %q (want %q or %q)",
+			c.KeyFormat, KeyFormatPassword, KeyFormatBase64Key)
 	}
 
 	// The transport value is validated rather than ignored. Guessing which shape
@@ -314,35 +427,42 @@ func (c *Config) ShouldSteer(srcIP, dstIP net.IP) bool {
 			return false
 		}
 		_, netw, err := net.ParseCIDR(c.SteeringCIDR)
-		if err != nil {
-			return false
+		if err == nil && netw.Contains(srcIP) {
+			return true
 		}
-		return netw.Contains(srcIP)
+		for _, raw := range c.TrustedSteeringCIDRs {
+			if _, trusted, err := net.ParseCIDR(strings.TrimSpace(raw)); err == nil && trusted.Contains(srcIP) {
+				return true
+			}
+		}
+		return false
 	default:
 		return false
 	}
 }
 
-// isServerIP reports whether ip is the configured far end.
+// isServerIP reports whether ip is one of the configured far ends.
 func (c *Config) isServerIP(ip net.IP) bool {
-	host, _, err := net.SplitHostPort(c.Server)
-	if err != nil {
-		return false
+	for _, host := range c.peerEndpoints() {
+		if servers := net.ParseIP(host); servers != nil && servers.Equal(ip) {
+			return true
+		}
 	}
-	servers := net.ParseIP(host)
-	return servers != nil && servers.Equal(ip)
+	return false
 }
 
 // LocalDontSteerAddrs returns addresses that must never be diverted, for
 // rendering into the firewall rule. Callers should also add the box's own
 // interface addresses.
 func (c *Config) LocalDontSteerAddrs() []string {
-	var out []string
-	if host, _, err := net.SplitHostPort(c.Server); err == nil && host != "" {
-		out = append(out, host)
-	}
+	out := c.peerEndpoints()
 	if c.Policy == PolicyGuestOnly && c.SteeringCIDR != "" {
 		if _, netw, err := net.ParseCIDR(c.SteeringCIDR); err == nil {
+			out = append(out, netw.String())
+		}
+	}
+	for _, raw := range c.TrustedSteeringCIDRs {
+		if _, netw, err := net.ParseCIDR(strings.TrimSpace(raw)); err == nil {
 			out = append(out, netw.String())
 		}
 	}

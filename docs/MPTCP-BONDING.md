@@ -7,6 +7,19 @@ Related: [`mt6000-mptcp-bonding`](https://github.com/felixfelix-bot/mt6000-mptcp
 holds the Ansible that builds and verifies the bond, plus the full list of
 platform gotchas.
 
+Hardware-specific constraints, the CVE-2026-98432 kernel floor, and the
+two-STA limitation are recorded in [MPTCP-MT3000.md](MPTCP-MT3000.md).
+
+Peer selection and rehoming (the client half of the paid-peer design) is in
+[`MPTCP-BOND-REHOMING.md`](MPTCP-BOND-REHOMING.md).
+
+The generic repository boundary (TollGate owns the mechanism; no OMR firmware/
+code; an OMR-compatible server is an external peer service) and the optional
+future layers (peer/mesh mode, FIPS over the bond, FIPS-metric shortcuts,
+cost-aware shaping — all opt-in and independent of the hub-and-spoke baseline)
+are recorded in [`MPTCP-ROADMAP.md`](MPTCP-ROADMAP.md) and its ADRs under
+`docs/architecture/`.
+
 ## The idea in one paragraph
 
 TollGate's job is portal + payment + gated access. Its **uplink** is whatever
@@ -97,6 +110,48 @@ device must not fail.
 
 `password` is supplied at runtime through the existing config manager and must
 never be committed.
+
+## Turnkey LAN datapath: built-in proxy + steering
+
+The endpoint/policy-routing core is necessary but not sufficient for a gateway:
+LAN clients must enter the bond through a proxy. The module now brings up that
+path itself unless an operator sets `apply_command` to use an external proxy:
+
+- `ShadowsocksApplier` runs an in-process Shadowsocks-over-MPTCP client:
+  a **TPROXY listener** (`IP_TRANSPARENT`) on `tproxy_port`, a loopback-only
+  **SOCKS5 listener** on `socks_port` for testing, and an outbound dialer using
+  Go's `SetMultipathTCP(true)` so the kernel creates the extra subflows from the
+  endpoints registered by `ApplyScript`. It speaks standard Shadowsocks AEAD
+  (`key_format: password`, the default) and OpenMPTCProuter's raw base64-key
+  format (`key_format: base64-key`), so it talks to both standard `ss-server`
+  peers and OMR-compatible peers without an external proxy binary.
+- The bind credential is held only in memory: it is never written to disk, a
+  shell script, an environment variable, a command line or the non-secret
+  `/var/run/tollgate/bond-active.json` state file.
+- `SteeringNFTRules` / `SteeringApplyScript` install
+  `/etc/nftables.d/50-mptcp-steering.nft`, a chain inside fw4's `inet` table at
+  prerouting priority `-140` (after NDS marking at `-150`). It matches only the
+  NDS-admitted marks (`0x20000` trusted, `0x30000` authenticated) for
+  `steering_cidr`, so pre-authentication guest traffic never gets a free tunnel
+  into the paid bond; optional `trusted_steering_cidrs` steer explicitly
+  opted-in non-gated LANs (for example a managed private LAN) without an NDS
+  mark. It returns for every local address, local client subnets and the
+  far-end peer(s), so router management/SSH, LAN-to-LAN traffic and the
+  proxy's own MPTCP connection are never diverted. The script also installs
+  the fwmark rule/table and `local default dev lo` route TPROXY needs, and
+  reloads fw4 only when the rendered file changes.
+- On disable, `FlushScript` removes the kernel endpoints (the in-process proxy
+  listeners stop with the bond configuration), `PolicyRoutingFlushScript`
+  removes the per-uplink rules/tables and `SteeringFlushScript` removes the
+  chain and fwmark rule/table.
+
+`kmod-nft-tproxy` (plus `ip-full`) is the kernel prerequisite for this turnkey
+shape; `ProxyPrerequisites()` declares it. Operators using a different MPTCP
+proxy (for example an `ss-redir --mptcp` build) keep the external-applier seam
+by setting `mptcp_bonding.apply_command`.
+
+The `stealth_mode` toggle is independent of the bond: see the operator guide
+and README network settings.
 
 ## Integration hazards (measured, not theorised)
 

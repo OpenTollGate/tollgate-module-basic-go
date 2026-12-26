@@ -70,6 +70,34 @@ func TestAbsentBondSectionAlsoFlushes(t *testing.T) {
 	}
 }
 
+// A disabled bond that still carries uplink addresses must also remove the
+// per-uplink policy rules and tables. Endpoint flush alone leaves those
+// behind, and a later enable inherits rules for addresses it no longer owns.
+func TestDisabledBondWithUplinksFlushesPolicyRoutes(t *testing.T) {
+	app := &recordingApplier{}
+
+	applyBondConfig([]byte(`{"enabled":false,"fwmark_table":100,
+		"uplinks":[{"interface":"eth1","address":"192.0.2.10"},{"interface":"phy1-sta0","address":"198.51.100.7"}]}`),
+		app.run, func(upstream_detector.InterfaceEventSink) {}, &capturingLogger{})
+
+	if len(app.scripts) != 2 {
+		t.Fatalf("disable path ran %d script(s), want endpoint flush + policy-route flush: %q",
+			len(app.scripts), app.joined())
+	}
+	if !strings.Contains(app.joined(), "ip mptcp endpoint flush") {
+		t.Errorf("disable path did not flush endpoints:\n%s", app.joined())
+	}
+	for _, want := range []string{
+		"ip rule del from 192.0.2.10/32 lookup 101",
+		"ip route flush table 101",
+		"ip rule del from 198.51.100.7/32 lookup 102",
+	} {
+		if !strings.Contains(app.joined(), want) {
+			t.Errorf("disable path did not remove policy routing (%q missing):\n%s", want, app.joined())
+		}
+	}
+}
+
 // An enabled bond must register a reconciler and must NOT flush — flushing
 // would tear down the endpoints it is about to manage.
 func TestEnabledBondRegistersAndDoesNotFlush(t *testing.T) {
@@ -90,6 +118,28 @@ func TestEnabledBondRegistersAndDoesNotFlush(t *testing.T) {
 	}
 	if strings.Contains(app.joined(), "ip mptcp endpoint flush") {
 		t.Fatalf("an enabled bond must not flush its own endpoints:\n%s", app.joined())
+	}
+}
+
+// Enabling the bond must install the NDS-aware steering chain once, and a
+// disable must remove it, even though the config section is still present.
+func TestBondAppliesAndFlushesSteering(t *testing.T) {
+	cfg := []byte(`{"enabled":true,"server":"203.0.113.10:65101","method":"chacha20-ietf-poly1305",
+		"password":"fixture","policy":"guest_only","steering_cidr":"10.115.249.0/24",
+		"fwmark":"0x1","fwmark_table":100,"tproxy_port":1082,
+		"uplinks":[{"interface":"eth1","address":"192.0.2.10"},{"interface":"phy1-sta0","address":"198.51.100.7"}]}`)
+	app := &recordingApplier{}
+	applyBondConfig(cfg, app.run, func(upstream_detector.InterfaceEventSink) {}, &capturingLogger{})
+	if !strings.Contains(app.joined(), "/etc/nftables.d/50-mptcp-steering.nft") {
+		t.Fatalf("enabled bond did not install steering:\n%s", app.joined())
+	}
+
+	disabled := []byte(`{"enabled":false,"policy":"guest_only","steering_cidr":"10.115.249.0/24",
+		"fwmark":"0x1","fwmark_table":100}`)
+	flushApp := &recordingApplier{}
+	applyBondConfig(disabled, flushApp.run, func(upstream_detector.InterfaceEventSink) {}, &capturingLogger{})
+	if !strings.Contains(flushApp.joined(), `rm -f "$FILE"`) {
+		t.Fatalf("disable did not remove steering:\n%s", flushApp.joined())
 	}
 }
 

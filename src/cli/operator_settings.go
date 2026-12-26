@@ -294,7 +294,179 @@ func ApplyOperatorSettings(cfg *config_manager.Config) []SettingResult {
 	results := []SettingResult{applyAdminAccess(cfg.AdminAccess)}
 	results = append(results, applyPrivateNetworkCredentials(cfg)...)
 	results = append(results, applySSIDNames(cfg)...)
+	results = append(results, applyStealthMode(cfg)...)
 	return results
+}
+
+// applyStealthMode converges the generic stealth_mode setting onto the
+// TollGate guest AP UCI sections. The private management network is
+// deliberately excluded: hiding it would make the operator's own recovery
+// network harder to find while adding nothing to the guest stealth feature.
+//
+// Compare-and-converge: an absent `hidden` option means visible (0), so the
+// default stealth_mode=false never writes or reloads Wi-Fi on a stock router.
+func applyStealthMode(cfg *config_manager.Config) []SettingResult {
+	if cfg == nil {
+		return []SettingResult{{Setting: "stealth_mode", Status: statusSkipped, Detail: "no configuration available"}}
+	}
+	if _, err := exec.LookPath("uci"); err != nil {
+		return []SettingResult{{
+			Setting: "stealth_mode",
+			Status:  statusSkipped,
+			Detail:  "uci is not available on this host (not an OpenWrt router); the value is recorded in config.json and stays here",
+		}}
+	}
+
+	sections := guestAPSectionNames()
+	if len(sections) == 0 {
+		return []SettingResult{{
+			Setting: "stealth_mode",
+			Status:  statusSkipped,
+			Detail:  "no TollGate guest AP section was found in wireless config; nothing to hide",
+		}}
+	}
+
+	desired := "0"
+	if cfg.StealthMode {
+		desired = "1"
+	}
+
+	var changed []string
+	failed := false
+	for _, section := range sections {
+		current, err := getUCIValue(section + ".hidden")
+		if err != nil {
+			current = ""
+		}
+		alreadyHidden := current == "1" || strings.EqualFold(current, "true") || strings.EqualFold(current, "yes")
+		if cfg.StealthMode && alreadyHidden {
+			continue
+		}
+		if !cfg.StealthMode && !alreadyHidden {
+			continue
+		}
+		if err := setUCIValue(section+".hidden", desired); err != nil {
+			failed = true
+			opLogger.WithError(err).WithField("section", section).Error("Failed to set stealth mode")
+			return []SettingResult{{
+				Setting: "stealth_mode",
+				Status:  statusFailed,
+				Detail:  fmt.Sprintf("cannot set %s.hidden: %v", section, err),
+			}}
+		}
+		changed = append(changed, section)
+	}
+	if failed {
+		return []SettingResult{{Setting: "stealth_mode", Status: statusFailed, Detail: "failed to set hidden on one or more guest APs"}}
+	}
+	if len(changed) == 0 {
+		state := "visible"
+		if cfg.StealthMode {
+			state = "hidden"
+		}
+		return []SettingResult{{
+			Setting: "stealth_mode",
+			Status:  statusUnchanged,
+			Detail:  "guest SSIDs already " + state + " on " + strings.Join(sections, ", "),
+		}}
+	}
+	if err := commitUCI("wireless"); err != nil {
+		return []SettingResult{{
+			Setting: "stealth_mode",
+			Status:  statusFailed,
+			Detail:  fmt.Sprintf("UCI written but not committed: %v", err),
+		}}
+	}
+	result := SettingResult{
+		Setting: "stealth_mode",
+		Status:  statusApplied,
+		Detail:  fmt.Sprintf("guest SSIDs %s on %s", map[bool]string{true: "hidden", false: "visible"}[cfg.StealthMode], strings.Join(changed, ", ")),
+	}
+	if err := reloadWireless(); err != nil {
+		result.Warning = fmt.Sprintf("UCI committed but the wireless did not reload (%v): the change takes effect at the next wifi reload or reboot", err)
+		opLogger.WithError(err).Warn("Failed to reload wireless after changing stealth mode")
+	}
+	return []SettingResult{result}
+}
+
+// uciWirelessSection is one wifi-iface discovered from `uci show wireless`.
+type uciWirelessSection struct {
+	Name    string
+	Options map[string]string
+}
+
+// wirelessIfaces parses `uci show wireless` for wifi-iface sections. Parsing
+// the show output (instead of guessing section names) is what lets stealth
+// mode hide an adopted stock AP such as default_radio0 whose `name` option was
+// set to tollgate_2g_open by 99-tollgate-setup.
+func wirelessIfaces() ([]uciWirelessSection, error) {
+	out, err := exec.Command("uci", "-q", "show", "wireless").Output()
+	if err != nil {
+		return nil, err
+	}
+	var sections []uciWirelessSection
+	index := map[string]int{}
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		eq := strings.IndexByte(line, '=')
+		if eq < 0 {
+			continue
+		}
+		key := strings.TrimSpace(line[:eq])
+		val := strings.TrimSpace(line[eq+1:])
+		val = strings.Trim(val, "'\"")
+		if !strings.HasPrefix(key, "wireless.") {
+			continue
+		}
+		rest := strings.TrimPrefix(key, "wireless.")
+		if !strings.Contains(rest, ".") {
+			if val == "wifi-iface" {
+				index[rest] = len(sections)
+				sections = append(sections, uciWirelessSection{Name: rest, Options: map[string]string{}})
+			}
+			continue
+		}
+		dot := strings.IndexByte(rest, '.')
+		secName := rest[:dot]
+		opt := rest[dot+1:]
+		if i, ok := index[secName]; ok {
+			sections[i].Options[opt] = val
+		}
+	}
+	return sections, nil
+}
+
+// guestAPSectionNames returns the UCI keys ("wireless.<section>") of the
+// TollGate guest/captive APs. It matches the installer's own section names and
+// logical labels (tollgate_2g_open, tollgate_5g_open, legacy tollgate) and the
+// portal network name, and explicitly excludes private-management APs and STAs.
+func guestAPSectionNames() []string {
+	sections, err := wirelessIfaces()
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, s := range sections {
+		if s.Options["mode"] != "ap" {
+			continue
+		}
+		key := "wireless." + s.Name
+		if strings.HasPrefix(s.Name, "private_radio") || s.Options["network"] == "private" {
+			continue
+		}
+		label := strings.TrimSpace(s.Options["name"])
+		network := strings.TrimSpace(s.Options["network"])
+		isGuest := s.Name == "tollgate" || s.Name == "tollgate_2g_open" || s.Name == "tollgate_5g_open" ||
+			label == "tollgate" || label == "tollgate_2g_open" || label == "tollgate_5g_open" ||
+			(network != "" && network != "private" && (network == "tollgate" || strings.HasPrefix(network, "tollgate_")))
+		if isGuest {
+			out = append(out, key)
+		}
+	}
+	return out
 }
 
 // applyAdminAccess converges the admin_access scope.
@@ -656,7 +828,10 @@ func applySSIDNames(cfg *config_manager.Config) []SettingResult {
 	forced := strings.TrimSpace(cfg.SSIDSuffix) != "" || strings.TrimSpace(cfg.PrivateSSIDOperator) != "" || strings.TrimSpace(cfg.PrivateSSID) != ""
 	wirelessDirty := false
 
-	guestSections := []string{"wireless.tollgate_2g_open", "wireless.tollgate_5g_open"}
+	// Discover the guest APs the same way stealth mode does: the installer
+	// adopts a stock AP (default_radio0 on many images) and labels it via the
+	// `name` option instead of renaming the UCI section.
+	guestSections := guestAPSectionNames()
 	guestChanged := []string{}
 	for _, section := range guestSections {
 		current, err := getUCIValue(section + ".ssid")
@@ -859,6 +1034,22 @@ func redactSecretFields(cfg *config_manager.Config) *config_manager.Config {
 	// payload even though the schema marks it Secret.
 	redacted.MPTCPBonding = cfg.MPTCPBonding
 	redacted.MPTCPBonding.Password = ""
+	if len(cfg.MPTCPBonding.Peers) > 0 {
+		peers := make([]config_manager.MPTCPBondPeerConfig, len(cfg.MPTCPBonding.Peers))
+		copy(peers, cfg.MPTCPBonding.Peers)
+		for i := range peers {
+			peers[i].Credential = ""
+		}
+		redacted.MPTCPBonding.Peers = peers
+	}
+	if len(cfg.MPTCPBonding.Tunnels) > 0 {
+		tunnels := make([]config_manager.MPTCPTunnelConfig, len(cfg.MPTCPBonding.Tunnels))
+		copy(tunnels, cfg.MPTCPBonding.Tunnels)
+		for i := range tunnels {
+			tunnels[i].PrivateKey = ""
+		}
+		redacted.MPTCPBonding.Tunnels = tunnels
+	}
 	return &redacted
 }
 
@@ -872,9 +1063,25 @@ func secretFieldValues(cfg *config_manager.Config) map[string]string {
 	if cfg == nil {
 		return map[string]string{}
 	}
+	peerCredential := ""
+	for _, p := range cfg.MPTCPBonding.Peers {
+		if p.Credential != "" {
+			peerCredential = "set"
+			break
+		}
+	}
+	tunnelPrivateKey := ""
+	for _, t := range cfg.MPTCPBonding.Tunnels {
+		if t.PrivateKey != "" {
+			tunnelPrivateKey = "set"
+			break
+		}
+	}
 	return map[string]string{
-		"private_key": cfg.PrivateKey,
-		"password":    cfg.MPTCPBonding.Password,
+		"private_key":           cfg.PrivateKey,
+		"password":              cfg.MPTCPBonding.Password,
+		"peers[].credential":    peerCredential,
+		"tunnels[].private_key": tunnelPrivateKey,
 	}
 }
 
@@ -899,18 +1106,27 @@ func secretFieldState(cfg *config_manager.Config) map[string]bool {
 // grows, so the walk must be recursive.
 func secretJSONKeys() []string {
 	var keys []string
-	var walk func([]config_manager.FieldSchema)
-	walk = func(fields []config_manager.FieldSchema) {
+	var walk func([]config_manager.FieldSchema, string)
+	walk = func(fields []config_manager.FieldSchema, prefix string) {
 		for _, field := range fields {
+			full := prefix + field.JSONKey
 			if field.Secret {
-				keys = append(keys, field.JSONKey)
+				keys = append(keys, full)
 			}
 			if len(field.Children) > 0 {
-				walk(field.Children)
+				childPrefix := prefix
+				if field.Type == "array" {
+					// An array's children are per-item secrets. Name them
+					// "peers[].credential" so they cannot collide with a
+					// top-level "credential" and so the test can require
+					// explicit handling.
+					childPrefix = full + "[]."
+				}
+				walk(field.Children, childPrefix)
 			}
 		}
 	}
-	walk(config_manager.GetConfigSchema())
+	walk(config_manager.GetConfigSchema(), "")
 	return keys
 }
 

@@ -267,6 +267,38 @@ func (s *CLIServer) handleConfigSave(jsonStr string) CLIResponse {
 			cfg.MPTCPBonding.Password = stored.MPTCPBonding.Password
 			preserved = append(preserved, "mptcp_bonding.password")
 		}
+		for i := range cfg.MPTCPBonding.Peers {
+			if cfg.MPTCPBonding.Peers[i].Credential != "" {
+				continue
+			}
+			for _, sp := range stored.MPTCPBonding.Peers {
+				if sp.Credential == "" {
+					continue
+				}
+				sameID := sp.ID != "" && cfg.MPTCPBonding.Peers[i].ID == sp.ID
+				sameEndpoint := sp.Endpoint != "" && cfg.MPTCPBonding.Peers[i].Endpoint == sp.Endpoint
+				if sameID || sameEndpoint {
+					cfg.MPTCPBonding.Peers[i].Credential = sp.Credential
+					preserved = append(preserved, "mptcp_bonding.peers[].credential")
+					break
+				}
+			}
+		}
+		for i := range cfg.MPTCPBonding.Tunnels {
+			if cfg.MPTCPBonding.Tunnels[i].PrivateKey != "" {
+				continue
+			}
+			for _, st := range stored.MPTCPBonding.Tunnels {
+				if st.PrivateKey == "" {
+					continue
+				}
+				if st.Name == cfg.MPTCPBonding.Tunnels[i].Name {
+					cfg.MPTCPBonding.Tunnels[i].PrivateKey = st.PrivateKey
+					preserved = append(preserved, "mptcp_bonding.tunnels[].private_key")
+					break
+				}
+			}
+		}
 	}
 
 	// The wholesale path bypasses per-key schema validation, so the enum values

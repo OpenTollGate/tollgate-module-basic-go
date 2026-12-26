@@ -12,16 +12,32 @@ the measured evidence. Do **not** market this as doubling a connection.
 
 | Requirement | Why |
 |---|---|
-| Linux kernel with MPTCP (`net.mptcp.enabled=1`) | Without it there is no multipath at all. OpenWrt 24.10.2 ships it (verified on GL-MT6000, kernel 6.12.94). |
+| Linux kernel with MPTCP (`net.mptcp.enabled=1`) | Without it there is no multipath at all. OpenWrt 24.10.2/25.12.5 ship it (kernel 6.12.94 verified on GL-MT6000 and GL-MT3000). |
 | `ip-full` | BusyBox `ip` has **no `mptcp` subcommand**. Every command below fails with a usage error on a stock image. |
+| `kmod-nft-tproxy` | The steering chain uses nft `tproxy`; the default transport is the module's built-in Shadowsocks-over-MPTCP client (TPROXY + SOCKS, `SetMultipathTCP`), supporting both classic password and OMR `base64-key` credentials. Skip TPROXY only if you set `mptcp_bonding.apply_command` to use a different proxy. |
 | ≥2 local addresses the peer can reach | MPTCP needs distinct local addresses to form subflows. Two addresses on the *same* L2 is not enough — see "Real paths vs. fake paths". |
 | The far end also speaks MPTCP | A plain TCP far end yields a single-path connection. |
 
-Install the mandatory package:
+`ip-full` is a declared dependency of the TollGate package. On a router where
+TollGate was installed before that dependency existed, install it manually.
+The package manager depends on the OpenWrt era:
 
 ```sh
-opkg update && opkg install ip-full
+# OpenWrt 25.12 and newer (apk)
+apk update && apk add ip-full kmod-nft-tproxy
+
+# OpenWrt 24.10 and older (opkg)
+opkg update && opkg install ip-full kmod-nft-tproxy
 ```
+
+Verify the binary the bond will actually execute, not just the package name:
+
+```sh
+ip mptcp limits
+```
+
+A BusyBox usage error means `ip-full` is installed but not first on `PATH`;
+check `command -v ip` and `/sbin/ip`.
 
 > `mptcpize`, `mptcpd`, and `ncat` are also available from the stock OpenWrt
 > feeds if you need them. `mptcpize` is only required to make a *normal* binary
@@ -177,20 +193,33 @@ ip route get <peer> from 10.2.1.122     # must now say dev phy0-sta0
 
 ## Apply
 
-Render the script from the bond config and run it. It is **idempotent** — safe on
-every boot and every interface change, because each endpoint is preceded by a
-delete of the same address.
+Configure the bond through the schema-backed CLI (the same contract the admin
+board and Ansible use), then restart the service:
 
 ```sh
-sh /etc/tollgate/mptcp-bond.sh
+tollgate config set mptcp_bonding.enabled true
+tollgate config set mptcp_bonding.policy guest_only
+tollgate config set mptcp_bonding.transport proxy-terminated
+tollgate config set mptcp_bonding.server 203.0.113.10:65101
+tollgate config set mptcp_bonding.steering_cidr 192.168.1.0/24
+# optional non-gated LANs: trusted_steering_cidrs (array)
+# arrays (uplinks/tunnels/peers, trusted_steering_cidrs) and the write-only password: config save <json>
+tollgate config save '<full config json>'
+tollgate restart
 ```
 
-It emits nothing at all when the bond is disabled, checks its own prerequisites
-(`ip`, `net.mptcp.enabled`, the `mptcp` subcommand) and fails with a clear
-message rather than half-applying.
+At boot and on interface/address events the daemon renders and runs the
+idempotent MPTCP endpoint/policy-routing script, installs the NDS-aware TPROXY
+steering chain, and starts the active peer's proxy (the built-in Shadowsocks
+client by default; an external `apply_command` if set). Each endpoint is left alone when it is
+already registered with the right device, so a reconcile does not churn live
+subflows.
 
-The bind password is deliberately **not** rendered into the script — it belongs
-in the transport's own configuration, not a generated file at a predictable path.
+It emits nothing when the bond is disabled and runs the rollback scripts
+instead: endpoint flush, per-uplink policy-route teardown and steering-chain
+removal (the in-process proxy listeners stop with the bond configuration).
+The bind credential is held only in memory and is **never** rendered into a
+shell script, environment variable, command line or the state file.
 
 ## Verify
 
@@ -198,6 +227,10 @@ in the transport's own configuration, not a generated file at a predictable path
 ip mptcp limits                  # ceilings must cover your uplink count
 ip mptcp endpoint show           # flags must MATCH your transport shape (rule 1)
 cat /proc/sys/net/mptcp/enabled  # must be 1
+nft list chain inet fw4 mptcp_steer   # NDS-marked TPROXY steering chain present
+netstat -lntp | grep -E ":(1081|1082) "   # built-in SOCKS + TPROXY listeners
+ip rule show                     # per-uplink from-address rules + steering fwmark rule
+ip route get <peer> from <uplink-addr>   # each uplink leaves its own interface
 ```
 
 The endpoint listing tells you which shape is actually live, so read it against
