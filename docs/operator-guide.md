@@ -903,6 +903,28 @@ carry a `"tokens"` array inside `data`: those tokens were produced
 irreversibly and belong to you — persist them before investigating the
 `errors` entries.
 
+## Router identity and the FIPS mesh address
+
+`GET /identity` returns the public attributes TollGate derives from the
+merchant key in `/etc/tollgate/identities.json`:
+
+```json
+{
+  "npub": "npub1…",
+  "ipv4": "100.71.205.1",
+  "fips_ipv6": "fd10:93b2:8586:6046:e42d:c089:3228:ccff",
+  "macs": {"br-lan": "02:…", "wlan0": "02:…", "wlan1": "02:…"}
+}
+```
+
+`fips_ipv6` is the FIPS mesh address for the same key, derived exactly as the
+fips daemon derives it: `0xfd` followed by the first 15 bytes of
+`SHA-256(pubkey)` (see `fipsctl address`). It is shown so an operator can see
+whether the router's merchant identity and its FIPS identity are the same key;
+it does not configure fips. Making them the same key is a deliberate
+migration (`tollgate identity adopt-fips` / `provision-fips`), not a side
+effect of reading this endpoint.
+
 ## Client identity, MAC addresses, and what changing one does
 
 TollGate has no accounts and no user identifiers: a customer is identified
