@@ -170,5 +170,8 @@
   "LN008_label": "Mint meşgul",
   "LN008_message": "Seçilen mint şu anda meşgul. Lütfen birkaç saniye sonra tekrar deneyin.",
   "LN009_label": "İstek sınırına ulaşıldı",
-  "LN009_message": "Bu TollGate şu anda meşgul. Lütfen birkaç saniye sonra tekrar deneyin."
+  "LN009_message": "Bu TollGate şu anda meşgul. Lütfen birkaç saniye sonra tekrar deneyin.",
+  "LN010_label": "Mint kapanıyor",
+  "LN010_message": "Seçilen mint kapanıyor ve fatura oluşturamıyor. Lütfen başka bir mint seçin.",
+  "operator_identity": "Bir c08r4d0r tarafından işletilir — TollGate operatörlerinin ortak takma adı. “cobrador”, İspanyolca ve Portekizcede “ücret tahsildarı” anlamına gelir."
 }

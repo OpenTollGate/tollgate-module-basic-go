@@ -170,5 +170,8 @@
   "LN008_label": "Mint sedang sibuk",
   "LN008_message": "Mint yang dipilih sedang sibuk. Coba lagi dalam beberapa detik.",
   "LN009_label": "Batas permintaan tercapai",
-  "LN009_message": "TollGate ini sedang sibuk. Coba lagi dalam beberapa detik."
+  "LN009_message": "TollGate ini sedang sibuk. Coba lagi dalam beberapa detik.",
+  "LN010_label": "Mint sedang ditutup",
+  "LN010_message": "Mint yang dipilih sedang ditutup dan tidak dapat membuat invoice. Pilih mint lain.",
+  "operator_identity": "Dioperasikan oleh seorang c08r4d0r — pseudonim bersama untuk operator TollGate. Dari “cobrador”, bahasa Spanyol dan Portugis untuk “pemungut biaya”."
 }
