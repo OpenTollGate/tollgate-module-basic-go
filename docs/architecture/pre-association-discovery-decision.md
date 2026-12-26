@@ -56,6 +56,22 @@ is trivially spoofed.
 - Hidden-SSID/vendor-IE router acceptance lives in
   `OpenTollGate/physical-router-test-automation`.
 
+## Hardware/package requirement found on GL-MT3000 (2026-12-26)
+
+The GL-MT3000 image tested ships `wpad-basic-mbedtls`. Its hostapd exposes
+`set_vendor_elements` but does not emit the configured `vendor_elements` in
+beacons: UCI and `/var/run/hostapd-phy1.conf` contained the TollGate IE
+(`dd4d21212101…`) while an independent x280 `iw scan` of the hidden guest BSS
+showed no `Vendor specific` IE (even for a minimal test IE `dd0411223301`).
+`wpad-basic` only carries `ap_vendor_elements`/`set_vendor_elements` support,
+not the full `vendor_elements` path. Therefore the on-air vendor-IE discovery
+hint requires a hostapd/wpad build with vendor-elements support (full `wpad`
+package or an equivalent image), in addition to the emitter/persistence code
+here. Until the image/feed provides that, hidden/visible SSIDs still work but
+the vendor-IE hint is not observable on air; the signed kind-10021 advert on
+`:2121` remains authoritative. PRTA's external-scanner path documents the
+assertion and fails when the router's own hidden BSS lacks the IE.
+
 ## Consequences and limits
 
 - A foreign element set at runtime (not persisted in UCI) still cannot be read
