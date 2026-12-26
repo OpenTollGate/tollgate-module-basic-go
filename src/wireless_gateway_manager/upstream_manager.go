@@ -44,8 +44,12 @@ type UpstreamManager struct {
 	failMu               sync.Mutex
 	consecutiveFails     int
 	cooldownUntil        time.Time
-	connectivityCheckFn  func() bool
-	connectivityProbeFn  func() ConnectivityResult
+	// postSwitchVerifyFn overrides the detached post-switch verification. Tests
+	// that are not asserting on it inject a no-op; tests that are call
+	// WaitBackground instead of racing it. nil means the real verification.
+	postSwitchVerifyFn  func(ssid, bssid string, generation uint64)
+	connectivityCheckFn func() bool
+	connectivityProbeFn func() ConnectivityResult
 	// Command/proof seams keep manager control-flow tests off the host network.
 	runCommandFn    func(string, ...string) ([]byte, error)
 	tollGateProbeFn func(string) bool
@@ -289,11 +293,7 @@ func (um *UpstreamManager) startupConnectivityCheck() {
 		}) {
 			return
 		}
-		um.verifyWG.Add(1)
-		go func() {
-			defer um.verifyWG.Done()
-			um.verifyPostSwitchConnectivity(candidate.SSID, candidate.BSSID, verifiedGeneration)
-		}()
+		um.spawnPostSwitchVerify(candidate.SSID, candidate.BSSID, verifiedGeneration)
 		switched = true
 		break
 	}
@@ -622,14 +622,28 @@ func (um *UpstreamManager) runScanCycleGeneration(generation uint64, activeIface
 			}) {
 				return
 			}
-			um.verifyWG.Add(1)
-			go func() {
-				defer um.verifyWG.Done()
-				um.verifyPostSwitchConnectivity(candidate.SSID, candidate.BSSID, verifiedGeneration)
-			}()
+			um.spawnPostSwitchVerify(candidate.SSID, candidate.BSSID, verifiedGeneration)
 		}
 	}
 }
+
+// spawnPostSwitchVerify starts the detached post-switch check and tracks it.
+func (um *UpstreamManager) spawnPostSwitchVerify(ssid, bssid string, generation uint64) {
+	verify := um.postSwitchVerifyFn
+	if verify == nil {
+		verify = um.verifyPostSwitchConnectivity
+	}
+	um.verifyWG.Add(1)
+	go func() {
+		defer um.verifyWG.Done()
+		verify(ssid, bssid, generation)
+	}()
+}
+
+// WaitBackground blocks until detached post-switch verification has finished.
+// Production never calls it; tests use it so the check is observed rather than
+// raced, and so it cannot outlive the test that started it.
+func (um *UpstreamManager) WaitBackground() { um.verifyWG.Wait() }
 
 func (um *UpstreamManager) waitForDefaultRoute(timeout time.Duration) bool {
 	deadline := time.Now().Add(timeout)
