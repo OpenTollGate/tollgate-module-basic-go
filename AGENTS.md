@@ -61,6 +61,12 @@ creating a new one. A required check that was skipped or never run is
 reported as such, never as PASS. Do not duplicate declarations (versions,
 ports, package contracts) that another repository owns.
 
+**Protocol PRs are proposals.** Do not merge a TIP in
+`OpenTollGate/tollgate`; the protocol maintainers review it. TIP-11:
+#68 merged -> #69 reverted -> #70 open. Implementation PRs (e.g. #1311) do
+not accept the protocol. Do not change a ruleset or bypass a required
+review to force a merge; ask a human reviewer.
+
 All fund-safety, crash-consistency and environment-truth rules below remain
 in force.
 
