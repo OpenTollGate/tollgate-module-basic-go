@@ -544,7 +544,7 @@ at service start. All four are also on the admin board's Settings page.
 | Field | Values | Meaning |
 |---|---|---|
 | `ssid_suffix` | 1–12 chars, or empty | Display suffix shared by the guest and private SSIDs. **Empty uses the router's stored four-character device code**, which keeps the suffix stable across reinstalls. A custom value renames both networks and disconnects current clients; the hostname and TLS identity do not change. |
-| `private_ssid_operator` | 1–32 chars, or empty | Operator token in `Private-<operator>-<suffix>`. **Empty keeps the stored token**; the shipped default is `c08r4d0r` (leetspeak for *cobrador*, Spanish for the person who collects the toll/fare). A brand build can set another default, for example `Archipelago`. |
+| `private_ssid_operator` | 1–32 chars, or empty | Operator token in `Private-<operator>-<suffix>`. **Empty keeps the stored token**; all TollGate operators share the shipped default `c08r4d0r` — a shared pseudonym from *cobrador*, Spanish and Portuguese for “fee collector.” A brand build can set another default, for example `Archipelago`. |
 | `private_ssid` | any SSID, ≤ 32 bytes | Full override for the private (management) network, on both private radios. **Empty derives** `Private-<operator>-<suffix>`. A custom value is preserved. |
 | `private_key` | 8-63 characters | WPA passphrase of the private network. **Empty keeps the passphrase the router has.** Write-only: no read path ever returns it. |
 | `private_encryption` | `psk2+ccmp` (default), `psk2+tkip+ccmp`, `psk-mixed+ccmp` | Encryption mode of the private network. WPA3-SAE is not offered: the shipped `wpad` has no SAE support and selecting it would leave the management network unable to start. |
@@ -701,10 +701,11 @@ and `docs/architecture/one-device-code.md`).
   default nym prefix, **no** leading exclamation mark — guests never see it, WPA2/PSK. Both
   radios share it. The passphrase is a
   memorable `Word-Word-Word-NN` string set on first boot and preserved on
-  upgrade. The `c08r4d0r` prefix is the project's generic default nym —
-  every installation shares it, so it names the product rather than any
-  operator; an operator who personalizes the nym does so as a visible
-  choice. [#531](https://github.com/OpenTollGate/tollgate-module-basic-go/pull/531)
+  upgrade. The `c08r4d0r` prefix is the shared pseudonym every TollGate operator
+  may use — every installation shares it. It is leetspeak for *cobrador*,
+  Spanish and Portuguese for “fee collector,” and names the operator role
+  rather than a particular person; an operator who personalizes the nym does so
+  as a visible choice. [#531](https://github.com/OpenTollGate/tollgate-module-basic-go/pull/531)
   proposed renaming this default and was closed as superseded by that
   decision.
 - **nodogsplash name** — the captive-portal gate shows the public SSID followed

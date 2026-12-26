@@ -384,9 +384,10 @@ Changes the SSID on both radios and reloads wireless immediately. Any
 device currently connected to the old SSID will be disconnected.
 
 The default private SSID is `Private-c08r4d0r-<suffix>`. `c08r4d0r` is a
-leetspeak spelling of *cobrador*, Spanish for the person who collects the
-toll/fare — the TollGate operator. A brand build can set another operator
-token, for example `Private-Archipelago-<suffix>`.
+shared pseudonym for TollGate operators — every operator is **a c08r4d0r**.
+It is leetspeak for *cobrador*, Spanish and Portuguese for “fee collector.”
+A brand build can set another operator token, for example
+`Private-Archipelago-<suffix>`.
 
 The suffix is shared by the guest and private SSIDs and is stable across
 reinstalls. Change it with the schema-backed setting rather than renaming each

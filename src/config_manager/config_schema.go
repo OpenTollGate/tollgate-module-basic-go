@@ -169,7 +169,7 @@ func GetConfigSchema() []FieldSchema {
 		},
 		{
 			Name: "PrivateSSIDOperator", JSONKey: "private_ssid_operator", Type: "string",
-			Description: "Operator token in the private SSID (Private-<operator>-<suffix>). Empty keeps the stored operator token; the default is c08r4d0r (leetspeak for cobrador, Spanish for the person who collects the toll). A brand build can set this default, and an operator can override it here. Changing it renames the private network only.",
+			Description: "Operator token in the private SSID (Private-<operator>-<suffix>). All TollGate operators share c08r4d0r — a shared pseudonym from cobrador, Spanish and Portuguese for “fee collector.” Empty keeps the stored token; a brand build can override the default. Changing it renames the private network only.",
 			Default:     "", Required: false, Editable: true,
 			MaxLength: 32,
 		},
