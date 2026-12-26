@@ -75,6 +75,10 @@ type Store struct {
 	poisoned, closed bool
 	rename           func(string, string) error
 	syncDir          func(string) error
+	// retention is the policy whose cap governs admission. It is set at open and may be
+	// lowered later, never above maxRecords: the field is a knob an operator can turn, not a
+	// validator, so a lower bound applies to NEW admissions and never shrinks what is stored.
+	retention Retention
 }
 
 var (
@@ -174,6 +178,44 @@ func syncDirectory(path string) error {
 
 func Open(dir string) (*Store, error) {
 	return open(dir, syncDirectory)
+}
+
+// OpenWithRetention opens a store whose admission cap comes from ret, refusing a policy the
+// store cannot honour. A lower cap than maxRecords applies to new admissions only; it never
+// removes records already on disk, because those are money that was already recorded.
+func OpenWithRetention(dir string, ret Retention) (*Store, error) {
+	if err := ret.validate(); err != nil {
+		return nil, err
+	}
+	s, err := open(dir, syncDirectory)
+	if err != nil {
+		return nil, err
+	}
+	s.retention = ret
+	return s, nil
+}
+
+// SetRetention installs a retention policy for a store already open. It refuses an out-of-range
+// policy rather than clamping it, so a caller that asked for a bound it cannot have finds out
+// here instead of discovering later that its configured limit never applied.
+func (s *Store) SetRetention(ret Retention) error {
+	if err := ret.validate(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.ready(); err != nil {
+		return err
+	}
+	s.retention = ret
+	return nil
+}
+
+// capacityLocked is the record count the policy currently allows. Existing records are never
+// counted out: a journal already holding more than a newly lowered bound keeps them all, and
+// simply admits nothing new until pruning brings it back under.
+func (s *Store) capacityLocked() int {
+	return s.retention.capFor()
 }
 
 func open(dir string, syncDir func(string) error) (*Store, error) {
@@ -435,7 +477,7 @@ func (s *Store) Prepare(o Operation, budget Budget) (Operation, error) {
 	if o.PaymentHash != "" && s.invoiceUsed(o.ID, o.WalletID, o.Direction, o.PaymentHash) {
 		return Operation{}, ErrRefused
 	}
-	if len(s.data.Operations) >= maxRecords {
+	if len(s.data.Operations) >= s.capacityLocked() {
 		return Operation{}, ErrRefused
 	}
 	if o.Direction == Outgoing {
