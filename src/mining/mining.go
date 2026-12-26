@@ -171,6 +171,15 @@ func ValidateConfig(cfg config_manager.MiningConfig) error {
 		if strings.TrimSpace(cfg.StratumV2.CDKSocket) == "" {
 			return fmt.Errorf("%w: stratum_v2 requires cdk_socket", ErrInvalidConfig)
 		}
+		if cfg.StratumV2.MaxSettlementSats == 0 || cfg.StratumV2.MaxDailySettlementSats == 0 || cfg.StratumV2.MaxFeeSats == 0 {
+			return fmt.Errorf("%w: stratum_v2 requires non-zero max_settlement_sats, max_daily_settlement_sats, and max_fee_sats", ErrInvalidConfig)
+		}
+		if cfg.StratumV2.MaxSettlementSats > cfg.StratumV2.MaxDailySettlementSats {
+			return fmt.Errorf("%w: max_settlement_sats cannot exceed max_daily_settlement_sats", ErrInvalidConfig)
+		}
+		if !cfg.StratumV2.StopOnUnknown {
+			return fmt.Errorf("%w: stratum_v2 requires stop_on_unknown=true", ErrInvalidConfig)
+		}
 	}
 	return nil
 }

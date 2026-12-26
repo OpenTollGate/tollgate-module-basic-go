@@ -138,8 +138,24 @@ func TestValidateConfigMatrix(t *testing.T) {
 			t.Fatal("stratum_v2 without ehash_mint_url accepted")
 		}
 		cfg.StratumV2.EhashMintURL = "https://mint.hashpool.dev"
+		if err := ValidateConfig(cfg); err == nil {
+			t.Fatal("stratum_v2 without settlement limits accepted")
+		}
+		cfg.StratumV2.MaxSettlementSats = 1
+		cfg.StratumV2.MaxDailySettlementSats = 10
+		cfg.StratumV2.MaxFeeSats = 1
+		cfg.StratumV2.StopOnUnknown = true
 		if err := ValidateConfig(cfg); err != nil {
 			t.Fatalf("valid stratum_v2 rejected: %v", err)
+		}
+		cfg.StratumV2.MaxSettlementSats = 11
+		if err := ValidateConfig(cfg); err == nil {
+			t.Fatal("per-settlement cap above daily cap accepted")
+		}
+		cfg.StratumV2.MaxSettlementSats = 1
+		cfg.StratumV2.StopOnUnknown = false
+		if err := ValidateConfig(cfg); err == nil {
+			t.Fatal("stratum_v2 without stop_on_unknown accepted")
 		}
 	})
 }
@@ -414,6 +430,10 @@ func TestStratumV2SidecarBridge(t *testing.T) {
 	cfg.StratumV2.SidecarSocket = sock
 	cfg.StratumV2.CDKSocket = filepath.Join(dir, "cdk.sock")
 	cfg.StratumV2.MintKeysetID = "keyset-1"
+	cfg.StratumV2.MaxSettlementSats = 1
+	cfg.StratumV2.MaxDailySettlementSats = 10
+	cfg.StratumV2.MaxFeeSats = 1
+	cfg.StratumV2.StopOnUnknown = true
 
 	creditor := &fakeCreditor{}
 	var tokenMu sync.Mutex
@@ -514,12 +534,30 @@ func TestSidecarHandshakeCarriesNoSecret(t *testing.T) {
 	cfg.Backend = BackendStratumV2
 	cfg.PoolPassword = "super-secret-pool-password"
 	cfg.StratumV2.EhashMintURL = "https://mint.example"
+	cfg.StratumV2.MaxSettlementSats = 1
+	cfg.StratumV2.MaxDailySettlementSats = 10
+	cfg.StratumV2.MaxFeeSats = 1
+	cfg.StratumV2.StopOnUnknown = true
 	raw, err := SidecarHandshakeForTest(cfg)
 	if err != nil {
 		t.Fatalf("handshake: %v", err)
 	}
 	if strings.Contains(string(raw), "super-secret") || strings.Contains(string(raw), "pool_password") {
 		t.Fatalf("handshake leaked secret: %s", raw)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("decode handshake: %v", err)
+	}
+	for key, want := range map[string]any{
+		"max_settlement_sats":       float64(1),
+		"max_daily_settlement_sats": float64(10),
+		"max_fee_sats":              float64(1),
+		"stop_on_unknown":           true,
+	} {
+		if got[key] != want {
+			t.Errorf("handshake %s = %#v, want %#v", key, got[key], want)
+		}
 	}
 }
 

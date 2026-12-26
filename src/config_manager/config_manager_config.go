@@ -223,6 +223,14 @@ type MiningStratumV2Config struct {
 	PoolNoisePubkey string `json:"pool_noise_pubkey"`
 	CDKSocket       string `json:"cdk_socket"`
 	SidecarSocket   string `json:"sidecar_socket"`
+	// Settlement limits are mandatory when the SV2/eHash backend is enabled.
+	// The external sidecar must enforce them before creating an outgoing
+	// settlement; the Go process includes them in the authenticated local
+	// contract but never handles wallet credentials.
+	MaxSettlementSats      uint64 `json:"max_settlement_sats"`
+	MaxDailySettlementSats uint64 `json:"max_daily_settlement_sats"`
+	MaxFeeSats             uint64 `json:"max_fee_sats"`
+	StopOnUnknown          bool   `json:"stop_on_unknown"`
 }
 
 // DefaultMiningConfig returns the opt-in mining defaults (disabled). It is

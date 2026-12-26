@@ -81,5 +81,10 @@ The approved initial settlement policy is deliberately limited:
 - automatic stop at the first ambiguous/unknown outcome;
 - no automatic retry after ambiguity; manual re-enable only.
 
-Those caps must be enforced by the settlement sidecar/policy layer before any
-real-fund activation; they are not a reason to enable the V1 proxy early.
+When `stratum_v2` is enabled, TollGate now refuses to start unless all three
+non-zero caps and `stop_on_unknown=true` are configured. It serializes those
+values in the local AF_UNIX sidecar handshake without including any pool
+password or mint secret. The sidecar is still responsible for enforcing the
+caps before settlement and for persisting the stop state; it must be
+independently reviewed and tested before any real-fund activation. These gates
+are not a reason to enable the V1 proxy early.

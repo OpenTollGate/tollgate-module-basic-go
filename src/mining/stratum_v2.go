@@ -24,15 +24,19 @@ const SidecarProtocolVersion = 1
 // deliberately carries no pool password or mint secret: those stay in the
 // trust root / OpenBao and are injected into the sidecar process environment.
 type sidecarConfig struct {
-	Type            string `json:"type"`
-	ProtocolVersion int    `json:"protocol_version"`
-	EhashMintURL    string `json:"ehash_mint_url"`
-	MintKeysetID    string `json:"mint_keyset_id,omitempty"`
-	Unit            string `json:"unit"`
-	PoolNoisePubkey string `json:"pool_noise_pubkey,omitempty"`
-	CDKSocket       string `json:"cdk_socket"`
-	UpstreamPool    string `json:"upstream_pool,omitempty"`
-	PoolWorker      string `json:"pool_worker,omitempty"`
+	Type                   string `json:"type"`
+	ProtocolVersion        int    `json:"protocol_version"`
+	EhashMintURL           string `json:"ehash_mint_url"`
+	MintKeysetID           string `json:"mint_keyset_id,omitempty"`
+	Unit                   string `json:"unit"`
+	PoolNoisePubkey        string `json:"pool_noise_pubkey,omitempty"`
+	CDKSocket              string `json:"cdk_socket"`
+	UpstreamPool           string `json:"upstream_pool,omitempty"`
+	PoolWorker             string `json:"pool_worker,omitempty"`
+	MaxSettlementSats      uint64 `json:"max_settlement_sats"`
+	MaxDailySettlementSats uint64 `json:"max_daily_settlement_sats"`
+	MaxFeeSats             uint64 `json:"max_fee_sats"`
+	StopOnUnknown          bool   `json:"stop_on_unknown"`
 }
 
 // sidecarEvent is one newline-delimited JSON event from the sidecar.
@@ -91,15 +95,19 @@ func (b *StratumV2Backend) Start(ctx context.Context) error {
 	b.mu.Unlock()
 
 	handshake := sidecarConfig{
-		Type:            "config",
-		ProtocolVersion: SidecarProtocolVersion,
-		EhashMintURL:    b.cfg.StratumV2.EhashMintURL,
-		MintKeysetID:    b.cfg.StratumV2.MintKeysetID,
-		Unit:            b.cfg.StratumV2.Unit,
-		PoolNoisePubkey: b.cfg.StratumV2.PoolNoisePubkey,
-		CDKSocket:       b.cfg.StratumV2.CDKSocket,
-		UpstreamPool:    b.cfg.UpstreamPool,
-		PoolWorker:      b.cfg.PoolWorker,
+		Type:                   "config",
+		ProtocolVersion:        SidecarProtocolVersion,
+		EhashMintURL:           b.cfg.StratumV2.EhashMintURL,
+		MintKeysetID:           b.cfg.StratumV2.MintKeysetID,
+		Unit:                   b.cfg.StratumV2.Unit,
+		PoolNoisePubkey:        b.cfg.StratumV2.PoolNoisePubkey,
+		CDKSocket:              b.cfg.StratumV2.CDKSocket,
+		UpstreamPool:           b.cfg.UpstreamPool,
+		PoolWorker:             b.cfg.PoolWorker,
+		MaxSettlementSats:      b.cfg.StratumV2.MaxSettlementSats,
+		MaxDailySettlementSats: b.cfg.StratumV2.MaxDailySettlementSats,
+		MaxFeeSats:             b.cfg.StratumV2.MaxFeeSats,
+		StopOnUnknown:          b.cfg.StratumV2.StopOnUnknown,
 	}
 	line, err := json.Marshal(handshake)
 	if err != nil {
@@ -222,14 +230,18 @@ func (b *StratumV2Backend) Stats() Stats { return b.stats.snapshot() }
 func SidecarHandshakeForTest(cfg config_manager.MiningConfig) ([]byte, error) {
 	cfg = NormalizeConfig(cfg)
 	return json.Marshal(sidecarConfig{
-		Type:            "config",
-		ProtocolVersion: SidecarProtocolVersion,
-		EhashMintURL:    cfg.StratumV2.EhashMintURL,
-		MintKeysetID:    cfg.StratumV2.MintKeysetID,
-		Unit:            cfg.StratumV2.Unit,
-		PoolNoisePubkey: cfg.StratumV2.PoolNoisePubkey,
-		CDKSocket:       cfg.StratumV2.CDKSocket,
-		UpstreamPool:    cfg.UpstreamPool,
-		PoolWorker:      cfg.PoolWorker,
+		Type:                   "config",
+		ProtocolVersion:        SidecarProtocolVersion,
+		EhashMintURL:           cfg.StratumV2.EhashMintURL,
+		MintKeysetID:           cfg.StratumV2.MintKeysetID,
+		Unit:                   cfg.StratumV2.Unit,
+		PoolNoisePubkey:        cfg.StratumV2.PoolNoisePubkey,
+		CDKSocket:              cfg.StratumV2.CDKSocket,
+		UpstreamPool:           cfg.UpstreamPool,
+		PoolWorker:             cfg.PoolWorker,
+		MaxSettlementSats:      cfg.StratumV2.MaxSettlementSats,
+		MaxDailySettlementSats: cfg.StratumV2.MaxDailySettlementSats,
+		MaxFeeSats:             cfg.StratumV2.MaxFeeSats,
+		StopOnUnknown:          cfg.StratumV2.StopOnUnknown,
 	})
 }
