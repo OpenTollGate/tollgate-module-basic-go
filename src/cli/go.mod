@@ -14,8 +14,12 @@ require (
 require (
 	github.com/ImVexed/fasturl v0.0.0-20230304231329-4e41488060f3 // indirect
 	github.com/OpenTollGate/gonuts-tollgate v0.17.1 // indirect
+	github.com/OpenTollGate/tollgate-module-basic-go/src/brag v0.0.0
+	github.com/OpenTollGate/tollgate-module-basic-go/src/capability_registry v0.0.0
 	github.com/OpenTollGate/tollgate-module-basic-go/src/lightning v0.0.0-00010101000000-000000000000 // indirect
+	github.com/OpenTollGate/tollgate-module-basic-go/src/stealthssid v0.0.0
 	github.com/OpenTollGate/tollgate-module-basic-go/src/tollwallet v0.0.0 // indirect
+	github.com/OpenTollGate/tollgate-module-basic-go/src/transportmode v0.0.0
 	github.com/OpenTollGate/tollgate-module-basic-go/src/utils v0.0.0 // indirect
 	github.com/OpenTollGate/tollgate-module-basic-go/src/valve v0.0.0 // indirect
 	github.com/aead/chacha20 v0.0.0-20180709150244-8b13a72661da // indirect
@@ -107,3 +111,11 @@ replace (
 	github.com/OpenTollGate/tollgate-module-basic-go/src/valve => ../valve
 	github.com/OpenTollGate/tollgate-module-basic-go/src/wireless_gateway_manager => ../wireless_gateway_manager
 )
+
+replace github.com/OpenTollGate/tollgate-module-basic-go/src/capability_registry => ../capability_registry
+
+replace github.com/OpenTollGate/tollgate-module-basic-go/src/stealthssid => ../stealthssid
+
+replace github.com/OpenTollGate/tollgate-module-basic-go/src/transportmode => ../transportmode
+
+replace github.com/OpenTollGate/tollgate-module-basic-go/src/brag => ../brag

@@ -29,11 +29,33 @@ func TestEverySchemaSecretIsRedactedAndReported(t *testing.T) {
 	cfg := config_manager.NewDefaultConfig()
 	cfg.PrivateKey = "Unique-Pass-2026"
 	cfg.MPTCPBonding.Password = "fixture-bond-value-not-a-secret"
+	cfg.MPTCPBonding.Peers = []config_manager.MPTCPBondPeerConfig{{
+		Endpoint:   "203.0.113.10:65101",
+		Credential: "fixture-peer-value-not-a-secret",
+	}}
+	cfg.MPTCPBonding.Tunnels = []config_manager.MPTCPTunnelConfig{{
+		Name:       "mptcp-wan1",
+		PrivateKey: "fixture-tunnel-value-not-a-secret",
+	}}
 
 	handled := map[string]func() string{
 		"private_key": func() string { return redactSecretFields(cfg).PrivateKey },
 		"password": func() string {
 			return redactSecretFields(cfg).MPTCPBonding.Password
+		},
+		"peers[].credential": func() string {
+			peers := redactSecretFields(cfg).MPTCPBonding.Peers
+			if len(peers) == 0 {
+				return ""
+			}
+			return peers[0].Credential
+		},
+		"tunnels[].private_key": func() string {
+			tunnels := redactSecretFields(cfg).MPTCPBonding.Tunnels
+			if len(tunnels) == 0 {
+				return ""
+			}
+			return tunnels[0].PrivateKey
 		},
 	}
 

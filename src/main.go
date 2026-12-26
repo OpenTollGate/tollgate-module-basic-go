@@ -624,6 +624,12 @@ func init() {
 	if mainConfig != nil && mainConfig.UpstreamWifi.DHCPTimeoutSeconds > 0 {
 		sharedConnector.DHCPTimeout = time.Duration(mainConfig.UpstreamWifi.DHCPTimeoutSeconds) * time.Second
 	}
+	if mainConfig != nil && len(mainConfig.UpstreamWifi.BondedSTANames) > 0 {
+		sharedConnector.BondedSTANames = make(map[string]bool, len(mainConfig.UpstreamWifi.BondedSTANames))
+		for _, name := range mainConfig.UpstreamWifi.BondedSTANames {
+			sharedConnector.BondedSTANames[name] = true
+		}
+	}
 	// The vendor-IE discovery flag was declared in config but never read, so
 	// the scan-side producer that identifies TollGates by their vendor element
 	// could never fire. Wire it here so the flag has a consumer. The field
@@ -693,6 +699,19 @@ func bootSequence(addr string, construct merchantConstructor) error {
 		return fmt.Errorf("create merchant: %w", err)
 	}
 	installMerchant(merchantInstance)
+
+	if err := startUDPCarrier(configManager.GetConfig()); err != nil {
+		mainLogger.WithError(err).Warn("Experimental UDP-over-bond carrier not started; baseline/failover remains active")
+	}
+
+	// Re-apply the guest-AP discovery hint after boot / wifi reload / config
+	// apply. Non-fatal: the signed kind-10021 advertisement on :2121 remains
+	// the authority and the portal must serve even when hostapd is busy.
+	if _, statErr := os.Stat("/etc/config/wireless"); statErr == nil && os.Getenv("TOLLGATE_TEST_CONFIG_DIR") == "" {
+		if err := emitGuestVendorIEFor(merchantProvider, configManager.GetConfig()); err != nil {
+			mainLogger.WithError(err).Warn("Vendor IE advertisement was not applied; signed :2121 advert remains authoritative")
+		}
+	}
 
 	initUpstreamDetector()
 
@@ -827,6 +846,8 @@ func initUpstreamDetector() {
 	applyBondConfig(bondConfigJSON(), func(name string, arg ...string) error {
 		return exec.Command(name, arg...).Run()
 	}, upstreamDetectorInstance.SetBondReconciler, logrusBondLogger{mainLogger})
+
+	startBondRehomer()
 
 	go func() {
 		err := upstreamDetectorInstance.Start()
@@ -2152,6 +2173,7 @@ func installShutdownHandler() {
 	go func() {
 		sig := <-signals
 		mainLogger.WithField("signal", sig.String()).Info("Stopping: draining the ndsctl invocations that are in flight, so a restart does not end a child that was about to answer")
+		stopUDPCarrier()
 		valve.Stop()
 		mainLogger.WithField("signal", sig.String()).Info("Stopped")
 		os.Exit(0)

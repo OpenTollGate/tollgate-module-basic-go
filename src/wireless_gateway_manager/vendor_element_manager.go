@@ -227,12 +227,10 @@ func (v *VendorElementProcessor) ExtractAndScore(ni NetworkInfo) (map[string]int
 func (v *VendorElementProcessor) calculateScore(ni NetworkInfo, vendorElements map[string]interface{}) int {
 	score := ni.Signal
 
-	// SSID heuristic: small boost for a brand-prefix name (TollGate-… or the
-	// whitelabel re-brand's prefix, case-insensitively — see hasTollGateSSID).
-	// This is a weak signal (easily spoofed) so the boost is intentionally small.
-	if hasTollGateSSID(ni.SSID) {
-		score += 10
-	}
+	// Brand-SSID discovery boost is deliberately REMOVED: the vendor IE is the
+	// TollGate hint, and a blend-in guest SSID must be discovered exactly like
+	// a branded one. The signed kind-10021 advertisement on :2121 remains the
+	// authority for price/mint/pubkey.
 
 	// Vendor IE (definitive identification via OUI + TLV structure).
 	// Conditional boost: only prefer TollGate APs with usable signal.
@@ -458,25 +456,4 @@ func NewVendorElementProcessor(connector *Connector, enabled ...bool) *VendorEle
 		p.disabled = false
 	}
 	return p
-}
-
-// EmitTollGateVendorIE encodes the advertisement and pushes it to hostapd.
-// It is a no-op when vendor-IE discovery is disabled.
-func EmitTollGateVendorIE(processor *VendorElementProcessor, adv TollGateAdvertisement) error {
-	if processor == nil || processor.disabled {
-		return nil
-	}
-	ieHex, truncated, err := EncodeTollGateVendorIE(adv)
-	if err != nil {
-		return fmt.Errorf("failed to encode vendor IE: %w", err)
-	}
-	if truncated {
-		logger.WithFields(logrus.Fields{
-			"mint_url_len": len(adv.MintURL),
-			"pubkey_len":   len(adv.Pubkey),
-		}).Warn("EmitTollGateVendorIE: body exceeded the 255-byte cap — mint TLV dropped; the signed advertisement on :2121 remains authoritative")
-	}
-
-	elements := map[string]string{"tollgate": ieHex}
-	return processor.SetLocalAPVendorElements(elements)
 }

@@ -403,6 +403,76 @@ change the router hostname or TLS identity. `private_ssid_operator` changes
 only the private SSID token. Leave either setting empty to keep the stored
 default (device code / `c08r4d0r`).
 
+### Stealth mode (hide the guest SSID)
+
+Stealth mode hides the TollGate guest/captive-portal SSID(s) while leaving the
+private management network visible and all portal, payment and service
+behaviour unchanged:
+
+```sh
+tollgate config set stealth_mode true    # hide the guest SSID
+tollgate config set stealth_mode false   # show it again
+```
+
+The value is a schema field (`stealth_mode`, boolean, default `false`), so the
+same toggle is on the admin board's Settings page and works through
+`tollgate config save` or `tollgate config apply` (Ansible/automation uses the
+same schema/CLI contract). It sets `hidden=1` on the guest AP UCI sections only
+(adopted stock APs whose `name` is `tollgate_2g_open`/`tollgate_5g_open` are
+included; `private_radio*` and STA sections are never touched) and reloads
+Wi-Fi. A hidden SSID is **obfuscation, not security**: clients that know the
+name can still find and associate with it; the captive portal authentication is
+still the access control.
+
+### Blend-in guest name (suggestion only)
+
+`stealth_ssid_mode` records `branded`, `blend`, or `custom`; `guest_ssid` is the
+explicit operator choice. Suggestions are never auto-applied. Get offline
+suggestions, then pick one (or type your own):
+
+    tollgate network stealth suggest 5
+    tollgate network stealth apply WLAN-7F3A
+
+A selected name is applied to the guest APs only, reloads Wi-Fi, and updates the
+portal gateway name. Brand names (`TollGate-*`, `Archipelago-*`), `Private-*`
+names, the private SSID, over-long names and control characters are refused.
+Blend names never copy neighbours/ISPs or derive from identity keys. The
+optional paid Routstr backend is controller-side/on-demand only: it requires an
+explicit confirmed spend, a configured cap and sufficient balance, sends no
+neighbour/location data, and caches suggestions. Nothing calls it at boot or
+config apply.
+
+### Transport mode (failover default; optional layers opt-in)
+
+    tollgate config set transport_mode failover      # default, no optional layers
+    tollgate config set transport_mode mptcp         # TCP aggregation
+    tollgate config set transport_mode fips          # control/peer UDP overlay
+    tollgate config set transport_mode mptcp_fips    # experimental; needs UDP carrier
+    tollgate network transport status
+
+`mptcp_fips` requires `fips_underlay=mptcp_udp_carrier` (a single UDP transport
+surfaced to FIPS over the bond; not standard MPTCP UDP). Missing capabilities
+report `feasible=false` and fall back to `failover`; the status command never
+pretends an unavailable layer is active. `mesh_underlay=80211s` is lab-only and
+allowed only under FIPS; the captive portal stays at the IP edge.
+
+### Opt-in brag / wifistr publishing
+
+Publishing is off by default and always requires a coarse operator-supplied
+geohash (max 5 chars; exact coordinates are refused). Aggregates are counters
+only; no MAC/IP, user, payload, topology or secret fields are published.
+
+    tollgate config set brag_enabled true       # opt-in
+    # set brag_geohash (e.g. ezjmq) and brag_relays via `tollgate config save`
+    tollgate publish status
+    tollgate publish milestone "10 sessions" sessions_total=10 bytes_gib_bucket=3
+    tollgate publish wifistr HomeNet-4C2B captive
+
+`publish wifistr` emits kind 38787 with `security=None`, no credential tags, and
+refuses the management/private SSID. Kind 0/1 and optional kind-30078 status are
+rate-limited per kind (defaults: 1 hour minimum interval, 2/hour). BTC Map is a
+separate OSM listing/export workflow, not an automatic publisher.
+
 ### Change the password
 
 ```sh
@@ -637,7 +707,7 @@ Most `config set` changes take effect only after
 `tollgate restart` (or `/etc/init.d/tollgate-wrt restart`), because
 the running service reads the file at startup.
 
-Two settings are the exception, and they are the reason `config set` also
+Some settings are the exception, and they are the reason `config set` also
 reports what it applied:
 
 ```sh
@@ -645,20 +715,21 @@ tollgate config set ssid_suffix myplace
 tollgate config set private_ssid_operator Archipelago
 tollgate config set private_ssid Private-Archipelago-myplace
 tollgate config set admin_access br-private
+tollgate config set stealth_mode true
 ```
 
 ```
 Set ssid_suffix = myplace; runtime: 4 applied, 0 not applicable here
 ```
 
-The private network's SSID, passphrase and encryption live in UCI
-(`/etc/config/wireless`), which hostapd reads, and `admin_access` is an
-nftables property. Neither can be honoured by a file the service merely reads,
-so `config set`/`config save` write them to the router as well, and say for
-each setting whether the runtime was changed (`applied`), already matched
-(`unchanged`), could not be applied on this host (`skipped`), or was refused
-with the reason (`refused` — e.g. `admin_access=br-mgmt` on a router that has
-no `br-mgmt` bridge yet). See the README's
+The private network's SSID, passphrase and encryption and the guest AP
+`hidden` flag live in UCI (`/etc/config/wireless`), which hostapd reads, and
+`admin_access` is an nftables property. They cannot be honoured by a file the
+service merely reads, so `config set`/`config save` write them to the router as
+well, and say for each setting whether the runtime was changed (`applied`),
+already matched (`unchanged`), could not be applied on this host (`skipped`),
+or was refused with the reason (`refused` — e.g. `admin_access=br-mgmt` on a
+router that has no `br-mgmt` bridge yet). See the README's
 [Network settings](../README.md#network-settings-v009) for the values.
 
 Setting `private_key` from the CLI never echoes the passphrase back.
@@ -669,10 +740,10 @@ Setting `private_key` from the CLI never echoes the passphrase back.
 tollgate config apply
 ```
 
-Re-applies every declared operator setting — the private-network credentials
-and the admin-access scope — and reports per setting what happened. The same
-work runs automatically after `config set`/`config save` and at service start,
-so this verb is for a `config.json` you edited by hand:
+Re-applies every declared operator setting — the private-network credentials,
+the admin-access scope and stealth mode — and reports per setting what
+happened. The same work runs automatically after `config set`/`config save`
+and at service start, so this verb is for a `config.json` you edited by hand:
 
 ```
 Operator settings converged (runtime: 1 unchanged, 1 not applicable here)

@@ -201,10 +201,10 @@ func TestParseVendorIEsFromScanData_TruncatedAtEnd(t *testing.T) {
 	assert.Equal(t, uint8(1), results[0].Version)
 }
 
-func TestCalculateScore_TollGateSSID(t *testing.T) {
+func TestCalculateScore_BrandSSIDGetsNoBoost(t *testing.T) {
 	v := &VendorElementProcessor{}
 	score := v.calculateScore(NetworkInfo{SSID: "TollGate-ABCD", Signal: -50}, nil)
-	assert.Equal(t, -50+10, score)
+	assert.Equal(t, -50, score)
 }
 
 func TestCalculateScore_IsTollGateFlag(t *testing.T) {
@@ -216,7 +216,7 @@ func TestCalculateScore_IsTollGateFlag(t *testing.T) {
 func TestCalculateScore_TollGateSSIDAndFlag(t *testing.T) {
 	v := &VendorElementProcessor{}
 	score := v.calculateScore(NetworkInfo{SSID: "TollGate-X", Signal: -40, IsTollGate: true}, nil)
-	assert.Equal(t, -40+10+15, score)
+	assert.Equal(t, -40+15, score)
 }
 
 func TestCalculateScore_TollGateFlagWeakSignalNoBoost(t *testing.T) {

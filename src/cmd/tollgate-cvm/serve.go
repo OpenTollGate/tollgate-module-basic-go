@@ -64,18 +64,19 @@ func Serve(ctx context.Context, cfg *ServerConfig, bridge Bridge) error {
 	// Maintainer resolution: config.json via the socket is the source of
 	// truth; the env var is an override for first-boot claiming.
 	maintainer := cfg.MaintainerNpub
-	readMaintainer := func() string {
+	readConfig := func() (string, string) {
 		if bridge == nil {
-			return ""
+			return "", "public"
 		}
 		resp, err := bridge.Call(CLIMessage{Command: "config", Args: []string{"get"}, Timestamp: time.Now()})
 		if err != nil || !resp.Success {
-			return ""
+			return "", "public"
 		}
-		return MaintainerFromConfigPayload(resp.Data)
+		return MaintainerFromConfigPayload(resp.Data), ReadPolicyFromConfigPayload(resp.Data)
 	}
+	configMaintainer, readPolicy := readConfig()
 	if maintainer == "" {
-		maintainer = readMaintainer()
+		maintainer = configMaintainer
 	}
 
 	// Claim gate: no maintainer, no service. See RequireMaintainer for why
@@ -85,6 +86,7 @@ func Serve(ctx context.Context, cfg *ServerConfig, bridge Bridge) error {
 	}
 
 	authz := NewAuthorizer(maintainer)
+	authz.SetReadPolicy(readPolicy)
 	dispatcher := NewDispatcher(authz, bridge)
 
 	pool := nostr.NewSimplePool(ctx)
@@ -132,7 +134,11 @@ func Serve(ctx context.Context, cfg *ServerConfig, bridge Bridge) error {
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				current := readMaintainer()
+				current, policy := readConfig()
+				if policy != authz.ReadPolicy() {
+					authz.SetReadPolicy(policy)
+					logf("read policy changed to %q — authorization updated", authz.ReadPolicy())
+				}
 				if current == authz.Maintainer() {
 					continue
 				}

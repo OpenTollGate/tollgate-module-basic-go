@@ -79,6 +79,44 @@ type Config struct {
 	PrivateKey          string `json:"private_key,omitempty"`
 	PrivateEncryption   string `json:"private_encryption"`
 	AdminAccess         string `json:"admin_access"`
+	// StealthMode hides the TollGate guest SSID (the captive-portal APs stop
+	// broadcasting). The private management network stays visible so the
+	// operator can always find the box. Hidden SSIDs are obfuscation, not
+	// security; the value is generic and converged onto UCI by the applier.
+	StealthMode bool `json:"stealth_mode"`
+	// StealthSSIDMode records the operator's naming strategy: branded (the
+	// existing !<brand>-<suffix>), blend (ordinary-looking suggestion) or
+	// custom. It is advice/UI state only: suggestions never write config.
+	// GuestSSID is the explicit operator selection applied to the guest APs;
+	// empty keeps the generated branded name.
+	StealthSSIDMode string `json:"stealth_ssid_mode,omitempty"`
+	GuestSSID       string `json:"guest_ssid,omitempty"`
+	// TransportMode selects the opt-in data-plane composition. Empty and
+	// "failover" mean the baseline: no MPTCP, no FIPS, no mesh requirement.
+	// mptcp, fips and the experimental mptcp_fips are explicit operator
+	// choices; see src/transportmode for feasibility/fallback rules.
+	TransportMode string `json:"transport_mode,omitempty"`
+	FIPSUnderlay  string `json:"fips_underlay,omitempty"`
+	FIPSScope     string `json:"fips_scope,omitempty"`
+	MeshUnderlay  string `json:"mesh_underlay,omitempty"`
+	// CVMReadPolicy controls ContextVM read tools: public (any signed caller,
+	// default) or owner_only (maintainer only). Write tools are always owner.
+	CVMReadPolicy string `json:"cvm_read_policy,omitempty"`
+	// Opt-in brag/wifistr publishing. Disabled by default; requires a coarse
+	// operator-supplied geohash and explicit relay lists. No credentials or
+	// exact locations are ever published.
+	BragEnabled   bool     `json:"brag_enabled"`
+	BragGeohash   string   `json:"brag_geohash,omitempty"`
+	BragRelays    []string `json:"brag_relays,omitempty"`
+	WifistrRelays []string `json:"wifistr_relays,omitempty"`
+	// Experimental UDP-over-bond carrier (single UDP transport over one
+	// TCP/MPTCP connection, surfaced to FIPS). Off by default and not standard
+	// MPTCP UDP; see src/udpbond and the transport-modes ADR.
+	UDPCarrierEnabled bool   `json:"udp_carrier_enabled"`
+	UDPCarrierMode    string `json:"udp_carrier_mode,omitempty"`   // client | server
+	UDPCarrierListen  string `json:"udp_carrier_listen,omitempty"` // server TCP listen or client local UDP listen
+	UDPCarrierServer  string `json:"udp_carrier_server,omitempty"` // client: carrier TCP host:port
+	UDPCarrierTarget  string `json:"udp_carrier_target,omitempty"` // server: fixed UDP peer host:port
 	// PaidBridge names the bridge device that carries paid/captive clients
 	// (`br-lan` on the stock layout, `br-tollgate` on an isolated one).
 	//
@@ -125,6 +163,9 @@ type UpstreamWifiConfig struct {
 	DHCPTimeoutSeconds     int  `json:"dhcp_timeout_seconds"`
 	ManualPauseSeconds     int  `json:"manual_pause_seconds"`
 	VendorIEDiscovery      bool `json:"vendor_ie_discovery"`
+	// BondedSTANames lists wifi-iface sections owned by an MPTCP bond. The
+	// single-STA upstream manager must never disable or overwrite them.
+	BondedSTANames []string `json:"bonded_sta_names,omitempty"`
 }
 
 // MPTCPBondingConfig describes an optional MPTCP multi-WAN bond.
@@ -135,18 +176,73 @@ type UpstreamWifiConfig struct {
 //
 // Password is a SECRET and must be redacted on read paths.
 type MPTCPBondingConfig struct {
-	Enabled      bool                `json:"enabled"`
-	Policy       string              `json:"policy,omitempty"`
-	Server       string              `json:"server,omitempty"`
-	Method       string              `json:"method,omitempty"`
-	Password     string              `json:"password,omitempty"`
-	Uplinks      []MPTCPUplinkConfig `json:"uplinks,omitempty"`
-	Subflows     int                 `json:"subflows,omitempty"`
-	SteeringCIDR string              `json:"steering_cidr,omitempty"`
-	SocksPort    int                 `json:"socks_port,omitempty"`
-	TproxyPort   int                 `json:"tproxy_port,omitempty"`
-	FwMark       string              `json:"fwmark,omitempty"`
-	FwMarkTable  int                 `json:"fwmark_table,omitempty"`
+	Enabled  bool                  `json:"enabled"`
+	Policy   string                `json:"policy,omitempty"`
+	Server   string                `json:"server,omitempty"`
+	Method   string                `json:"method,omitempty"`
+	Password string                `json:"password,omitempty"`
+	Peers    []MPTCPBondPeerConfig `json:"peers,omitempty"`
+	Uplinks  []MPTCPUplinkConfig   `json:"uplinks,omitempty"`
+	// Transport selects the bond's far-end shape. Empty means the historic
+	// advertised-address shape; "proxy-terminated" is the NAT-safe shape.
+	Transport string `json:"transport,omitempty"`
+	// KeyFormat selects how the Shadowsocks credential is interpreted:
+	// "password" (default, EVP_BytesToKey) or "base64-key" (the raw base64
+	// key format used by OpenMPTCProuter's shadowsocks-libev).
+	KeyFormat string `json:"key_format,omitempty"`
+	// Tunnels are optional per-uplink WireGuard overlays, used when the
+	// advertised-address shape needs a peer-reachable address behind NAT.
+	Tunnels  []MPTCPTunnelConfig `json:"tunnels,omitempty"`
+	Subflows int                 `json:"subflows,omitempty"`
+	// ReconcileIntervalSeconds re-applies the bond on a timer to repair drift
+	// with no interface event (a replaced metric route, a flushed endpoint).
+	// Zero disables the timer; the event-driven reconciler still runs.
+	ReconcileIntervalSeconds int    `json:"reconcile_interval_s,omitempty"`
+	SteeringCIDR             string `json:"steering_cidr,omitempty"`
+	// TrustedSteeringCIDRs are additional client networks whose forwarded TCP
+	// is steered into the bond without an NDS portal mark (for a non-gated
+	// management/private LAN that should use the bond).
+	TrustedSteeringCIDRs []string `json:"trusted_steering_cidrs,omitempty"`
+	SocksPort            int      `json:"socks_port,omitempty"`
+	TproxyPort           int      `json:"tproxy_port,omitempty"`
+	FwMark               string   `json:"fwmark,omitempty"`
+	FwMarkTable          int      `json:"fwmark_table,omitempty"`
+
+	// Rehoming policy. Defaults are deliberately slow: a flapping bond is
+	// worse than one that stays on a working peer.
+	ProbeInterval      int      `json:"probe_interval,omitempty"`
+	ProbeCommand       string   `json:"probe_command,omitempty"`
+	SwitchCooldown     int      `json:"switch_cooldown,omitempty"`
+	MaxSwitchesPerHour int      `json:"max_switches_per_hour,omitempty"`
+	HysteresisPct      float64  `json:"hysteresis_pct,omitempty"`
+	FailureThreshold   int      `json:"failure_threshold,omitempty"`
+	MaxLossPct         float64  `json:"max_loss_pct,omitempty"`
+	MaxRTTMs           float64  `json:"max_rtt_ms,omitempty"`
+	StatePath          string   `json:"state_path,omitempty"`
+	ApplyCommand       string   `json:"apply_command,omitempty"`
+	DiscoverRelays     []string `json:"discover_relays,omitempty"`
+	AdvertURLs         []string `json:"advert_urls,omitempty"`
+	AdvertRefresh      int      `json:"advert_refresh,omitempty"`
+	MaxPeerAge         int      `json:"max_peer_age,omitempty"`
+}
+
+// MPTCPBondPeerConfig is one candidate de-aggregation peer.
+//
+// Credential is a static seed fallback. The paid path receives an ephemeral
+// per-session password from the server and never persists it here.
+type MPTCPBondPeerConfig struct {
+	ID              string `json:"id,omitempty"`
+	Endpoint        string `json:"endpoint"`
+	Method          string `json:"method,omitempty"`
+	Credential      string `json:"credential,omitempty"`
+	Mint            string `json:"mint,omitempty"`
+	Metric          string `json:"metric,omitempty"`
+	PricePerStep    uint64 `json:"price_per_step,omitempty"`
+	StepSize        uint64 `json:"step_size,omitempty"`
+	MinSteps        uint64 `json:"min_steps,omitempty"`
+	PaymentEndpoint string `json:"payment_endpoint,omitempty"`
+	Priority        int    `json:"priority,omitempty"`
+	Transport       string `json:"transport,omitempty"`
 }
 
 // MPTCPUplinkConfig is one member of the bond. Address may be empty, in which
@@ -154,6 +250,27 @@ type MPTCPBondingConfig struct {
 type MPTCPUplinkConfig struct {
 	Interface string `json:"interface"`
 	Address   string `json:"address,omitempty"`
+	Gateway   string `json:"gateway,omitempty"`
+}
+
+// MPTCPTunnelConfig is one optional per-uplink WireGuard overlay. The JSON
+// tags must match mptcp_bonding.Tunnel exactly: main.go marshals this typed
+// struct into the bytes mptcp_bonding.LoadConfig parses, and that loader
+// rejects unknown fields.
+type MPTCPTunnelConfig struct {
+	Name       string `json:"name"`
+	Interface  string `json:"interface"`
+	LocalAddr  string `json:"local_addr,omitempty"`
+	FwMark     int    `json:"fwmark,omitempty"`
+	Gateway    string `json:"gateway,omitempty"`
+	Table      int    `json:"table,omitempty"`
+	PeerHost   string `json:"peer_host"`
+	PeerPort   int    `json:"peer_port"`
+	PeerPubKey string `json:"peer_pubkey"`
+	Address    string `json:"address"`
+	// PrivateKey is a SECRET and must be redacted on read paths.
+	PrivateKey string `json:"private_key,omitempty"`
+	Keepalive  int    `json:"keepalive,omitempty"`
 }
 
 // MintConfig holds configuration for a specific mint.
@@ -515,6 +632,7 @@ func NewDefaultConfig() *Config {
 			DHCPTimeoutSeconds:     180,
 			ManualPauseSeconds:     120,
 			VendorIEDiscovery:      true,
+			BondedSTANames:         []string{},
 		},
 		// Empty means "keep what the router already has" — see the field
 		// comments on Config. These two are the literals the schema declares,
@@ -525,6 +643,18 @@ func NewDefaultConfig() *Config {
 		PrivateKey:          "",
 		PrivateEncryption:   "psk2+ccmp",
 		AdminAccess:         "both",
+		StealthSSIDMode:     "branded",
+		TransportMode:       "failover",
+		FIPSUnderlay:        "routed",
+		FIPSScope:           "control_peer_only",
+		MeshUnderlay:        "none",
+		CVMReadPolicy:       "public",
+		BragEnabled:         false,
+		BragGeohash:         "",
+		BragRelays:          []string{},
+		WifistrRelays:       []string{},
+		UDPCarrierEnabled:   false,
+		UDPCarrierMode:      "client",
 		EntryUI:             "board",
 		// MPTCP bonding is OPT-IN: Enabled is false, and the remaining fields
 		// carry the schema's declared defaults so defaults_parity_test.go
@@ -533,6 +663,8 @@ func NewDefaultConfig() *Config {
 		MPTCPBonding: MPTCPBondingConfig{
 			Enabled:     false,
 			Policy:      "guest_only",
+			Transport:   "advertised-address",
+			KeyFormat:   "password",
 			Method:      "chacha20-ietf-poly1305",
 			Subflows:    8,
 			SocksPort:   1081,
@@ -712,6 +844,30 @@ func migrateConfig(config *Config, defaults *Config) {
 	if config.AdminAccess == "" {
 		config.AdminAccess = defaults.AdminAccess
 		log.Printf("INFO: Populated admin_access default (%s) on upgrade", defaults.AdminAccess)
+	}
+	if config.StealthSSIDMode == "" {
+		config.StealthSSIDMode = defaults.StealthSSIDMode
+	}
+	if config.TransportMode == "" {
+		config.TransportMode = defaults.TransportMode
+	}
+	if config.FIPSUnderlay == "" {
+		config.FIPSUnderlay = defaults.FIPSUnderlay
+	}
+	if config.FIPSScope == "" {
+		config.FIPSScope = defaults.FIPSScope
+	}
+	if config.MeshUnderlay == "" {
+		config.MeshUnderlay = defaults.MeshUnderlay
+	}
+	if config.CVMReadPolicy == "" {
+		config.CVMReadPolicy = defaults.CVMReadPolicy
+	}
+	if config.BragRelays == nil {
+		config.BragRelays = defaults.BragRelays
+	}
+	if config.WifistrRelays == nil {
+		config.WifistrRelays = defaults.WifistrRelays
 	}
 	// v0.0.10 adds the entry-UI switch. The declared default is the operator's
 	// decision (board), but the effective mapping is release-gated: 99 honours

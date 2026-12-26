@@ -535,11 +535,12 @@ interfaces *the router itself serves on* to prevent self-probing.
 
 ### Network settings (`v0.0.11`)
 
-Six fields configure the router's own networks. They are **declared intent**:
+Seven fields configure the router's own networks. They are **declared intent**:
 the service converges them onto the router (UCI `/etc/config/wireless` for the
-credentials, a generated `/etc/nftables.d/34-admin-access-scope.nft` for the
-scope) after every `config set`/`config save`, on `tollgate config apply`, and
-at service start. All four are also on the admin board's Settings page.
+credentials and guest-AP visibility, a generated
+`/etc/nftables.d/34-admin-access-scope.nft` for the scope) after every
+`config set`/`config save`, on `tollgate config apply`, and at service start.
+All are also on the admin board's Settings page.
 
 | Field | Values | Meaning |
 |---|---|---|
@@ -549,6 +550,7 @@ at service start. All four are also on the admin board's Settings page.
 | `private_key` | 8-63 characters | WPA passphrase of the private network. **Empty keeps the passphrase the router has.** Write-only: no read path ever returns it. |
 | `private_encryption` | `psk2+ccmp` (default), `psk2+tkip+ccmp`, `psk-mixed+ccmp` | Encryption mode of the private network. WPA3-SAE is not offered: the shipped `wpad` has no SAE support and selecting it would leave the management network unable to start. |
 | `admin_access` | `both` (default), `br-private`, `br-mgmt`, `loopback-only` | Which network may reach the administration surfaces — the board and LuCI, on whichever port pair `entry_ui` assigns (default `board`: the board on `:8080`/`:443`, LuCI on `:8090`/`:8443`). Since the physical LAN ports moved onto it, `br-private` is the private SSID **and the cable**. The guest network the customers pay on is **never** an administration path, whatever this says. |
+| `stealth_mode` | `false` (default), `true` | Hide the TollGate guest SSID: the captive-portal APs are set to `hidden=1` so they stop broadcasting their SSID. The private management AP stays visible, and all TollGate portal/payment/service behaviour is unchanged. Toggle it from the admin board's Settings page, with `tollgate config set stealth_mode true`, or through `config save`. **A hidden SSID is obfuscation, not security** — it is still discoverable by a passive client that knows the name; portal authentication remains the access control. |
 
 Notes that matter when you change them:
 

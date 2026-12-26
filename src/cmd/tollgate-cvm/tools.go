@@ -4,55 +4,37 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+
+	"github.com/OpenTollGate/tollgate-module-basic-go/src/capability_registry"
 )
 
-// Tool is one CVM tool backed by one CLI socket command. The surface below IS
-// the security boundary the ADR fixes (cvm-control-plane-decision.md, D3):
-// every entry here becomes a callable tool over Nostr, so an addition to this
-// list is a security decision, not a feature toggle.
+// Tool is one CVM tool backed by one CLI socket command. The canonical list
+// lives in capability_registry, shared with the admin portal/CLI so the
+// surfaces cannot drift. The security boundary is unchanged: additions are
+// security decisions, money/secret operations are structurally excluded.
 type Tool struct {
-	// Name is the MCP tool name (e.g. "wallet_balance" — exposed as
-	// tool:wallet_balance over CVM).
-	Name string
-	// Description is what tools/list tells a remote caller.
+	Name        string
 	Description string
-	// CLICommand and CLIArgs are the socket message this tool maps to.
-	CLICommand string
-	CLIArgs    []string
-	// Write marks state-changing tools. Write tools are maintainer-only
-	// (Authorizer keys on this flag).
-	Write bool
+	CLICommand  string
+	CLIArgs     []string
+	ArgNames    []string
+	Write       bool
+	ReadTier    string
 }
 
-// ToolSurface returns the complete, enumerable tool list. The kind-11317
-// announcement is generated from it, so what is here is what the world sees.
-//
-// Deliberately ABSENT (ADR D3): `drain cashu` (its response IS spendable
-// ecash — publishing it to a relay is a money-printing bug), `wallet fund`
-// (pushes a token through a relay), and all of `ssl *` (credential material).
-// Absent here means absent everywhere: there is no config flag that adds them
-// back without a maintainer-reviewed change to this file and its ADR.
+// ToolSurface returns the complete, enumerable tool list from the canonical
+// capability registry.
 func ToolSurface() []Tool {
-	return []Tool{
-		// — read: open to any signed caller —
-		{Name: "status", Description: "Service status: uptime, running state, config/wallet/network health", CLICommand: "status"},
-		{Name: "health", Description: "Liveness probe: returns healthy only when components are up", CLICommand: "health"},
-		{Name: "version", Description: "Version, commit and build info of the running service", CLICommand: "version"},
-		{Name: "wallet_balance", Description: "Wallet balance in sats (no secrets)", CLICommand: "wallet", CLIArgs: []string{"balance"}},
-		{Name: "wallet_info", Description: "Wallet info: balance and addresses (no key material)", CLICommand: "wallet", CLIArgs: []string{"info"}},
-		{Name: "config_get", Description: "Current configuration (secrets redacted by the service)", CLICommand: "config", CLIArgs: []string{"get"}},
-		{Name: "config_schema", Description: "Configuration schema: every field, its type and editability", CLICommand: "config", CLIArgs: []string{"schema"}},
-		{Name: "private_status", Description: "Private network state: SSID, enabled", CLICommand: "network", CLIArgs: []string{"private", "status"}},
-		{Name: "upstream_list", Description: "Configured upstream STA interfaces", CLICommand: "upstream", CLIArgs: []string{"list-upstream"}},
-		{Name: "upstream_known", Description: "Known upstream networks from the last scan", CLICommand: "upstream", CLIArgs: []string{"known"}},
-		{Name: "upstream_scan", Description: "Scan for upstream WiFi networks now (read-only; does not connect)", CLICommand: "upstream", CLIArgs: []string{"scan"}},
-
-		// — write: maintainer npub only —
-		{Name: "config_set", Description: "Set one config key (e.g. maintainer_npub); validated by the same rules as `tollgate config set`", CLICommand: "config", CLIArgs: []string{"set"}, Write: true},
-		{Name: "private_enable", Description: "Enable the private network", CLICommand: "network", CLIArgs: []string{"private", "enable"}, Write: true},
-		{Name: "private_disable", Description: "Disable the private network", CLICommand: "network", CLIArgs: []string{"private", "disable"}, Write: true},
-		{Name: "private_rename", Description: "Rename the private network (arg: new SSID)", CLICommand: "network", CLIArgs: []string{"private", "rename"}, Write: true},
+	reg := capability_registry.ToolSurface()
+	out := make([]Tool, 0, len(reg))
+	for _, t := range reg {
+		out = append(out, Tool{
+			Name: t.Name, Description: t.Description,
+			CLICommand: t.CLICommand, CLIArgs: t.CLIArgs,
+			ArgNames: t.ArgNames, Write: t.Write, ReadTier: t.ReadTier,
+		})
 	}
+	return out
 }
 
 // Authorizer decides who may call what. Authorization is identity-based: the
@@ -77,7 +59,10 @@ type Authorizer struct {
 	// bech32 npub against the caller's hex could never match, leaving every
 	// write tool permanently refused for the legitimate maintainer.
 	maintainerHex string
-	byName        map[string]Tool
+	// readPolicy is "public" (any signed caller, the historic default) or
+	// "owner_only" (maintainer only), loaded from cvm_read_policy.
+	readPolicy string
+	byName     map[string]Tool
 }
 
 func NewAuthorizer(maintainerNpub string) *Authorizer {
@@ -85,9 +70,31 @@ func NewAuthorizer(maintainerNpub string) *Authorizer {
 	for _, tool := range ToolSurface() {
 		byName[tool.Name] = tool
 	}
-	a := &Authorizer{maintainerNpub: maintainerNpub, byName: byName}
+	a := &Authorizer{maintainerNpub: maintainerNpub, readPolicy: capability_registry.ReadPublic, byName: byName}
 	a.maintainerHex = canonicalMaintainerHex(maintainerNpub)
 	return a
+}
+
+// SetReadPolicy updates the read tier at runtime (config poll). Unknown values
+// fail closed to owner_only rather than silently widening reads.
+func (a *Authorizer) SetReadPolicy(policy string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	switch strings.ToLower(strings.TrimSpace(policy)) {
+	case "", "public":
+		a.readPolicy = capability_registry.ReadPublic
+	case "owner_only":
+		a.readPolicy = capability_registry.ReadOwner
+	default:
+		a.readPolicy = capability_registry.ReadOwner
+	}
+}
+
+// ReadPolicy reports the active read tier.
+func (a *Authorizer) ReadPolicy() string {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.readPolicy
 }
 
 // canonicalMaintainerHex decodes the config-form npub into the hex pubkey the
@@ -135,14 +142,19 @@ func (a *Authorizer) Authorize(callerNpub, toolName string) error {
 	if !ok {
 		return fmt.Errorf("unknown tool %q — tools/list returns the available surface", toolName)
 	}
-	if !tool.Write {
-		return nil
-	}
 	a.mu.RLock()
 	maintainerHex := a.maintainerHex
+	readPolicy := a.readPolicy
 	a.mu.RUnlock()
+	needsOwner := tool.Write || tool.ReadTier == capability_registry.ReadOwner || readPolicy == capability_registry.ReadOwner
+	if !needsOwner {
+		return nil
+	}
 	if maintainerHex == "" {
-		return fmt.Errorf("router is unclaimed (maintainer_npub empty): no write tools are authorized until a maintainer claims it")
+		if tool.Write {
+			return fmt.Errorf("router is unclaimed (maintainer_npub empty): no write tools are authorized until a maintainer claims it")
+		}
+		return fmt.Errorf("tool %q is owner-only and the router is unclaimed", toolName)
 	}
 	if strings.ToLower(callerNpub) != maintainerHex {
 		return fmt.Errorf("tool %q is maintainer-only", toolName)

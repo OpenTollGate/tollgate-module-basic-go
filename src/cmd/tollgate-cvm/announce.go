@@ -86,6 +86,7 @@ func BuildToolsAnnouncement(serverSK, maintainerNpub string) (nostr.Event, error
 		entry := map[string]interface{}{
 			"name":        tool.Name,
 			"description": tool.Description,
+			"read_tier":   tool.ReadTier,
 		}
 		if tool.Write {
 			// CEP-8 explicit gating: state-changing tools say so up front.
