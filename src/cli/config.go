@@ -13,7 +13,7 @@ func (s *CLIServer) handleConfigCommand(args []string, flags map[string]string) 
 	if len(args) == 0 {
 		return CLIResponse{
 			Success:   false,
-			Error:     "Config command requires a subcommand (get, set, apply, schema, save, save-identities)",
+			Error:     "Config command requires a subcommand (get, set, set-owner-lightning, apply, schema, save, save-identities)",
 			Timestamp: time.Now(),
 		}
 	}
@@ -31,6 +31,13 @@ func (s *CLIServer) handleConfigCommand(args []string, flags map[string]string) 
 			}
 		}
 		return s.handleConfigSet(args[1], args[2])
+	case "set-owner-lightning":
+		if len(args) < 2 {
+			return CLIResponse{
+				Success: false, Error: "config set-owner-lightning requires <lightning-address>", Timestamp: time.Now(),
+			}
+		}
+		return s.handleOwnerLightningSet(args[1])
 	case "apply":
 		return s.handleConfigApply()
 	case "schema":
@@ -56,7 +63,7 @@ func (s *CLIServer) handleConfigCommand(args []string, flags map[string]string) 
 	default:
 		return CLIResponse{
 			Success:   false,
-			Error:     fmt.Sprintf("Unknown config subcommand: %s (supported: get, set, apply, schema, save, save-identities)", subcommand),
+			Error:     fmt.Sprintf("Unknown config subcommand: %s (supported: get, set, set-owner-lightning, apply, schema, save, save-identities)", subcommand),
 			Timestamp: time.Now(),
 		}
 	}
@@ -89,9 +96,10 @@ func (s *CLIServer) handleConfigGet() CLIResponse {
 		Success: true,
 		Message: "Configuration retrieved",
 		Data: map[string]interface{}{
-			"config":     redactSecretFields(cfg),
-			"identities": redactIdentitySecrets(identities),
-			"secret_set": secretSet,
+			"config":              redactSecretFields(cfg),
+			"identities":          redactIdentitySecrets(identities),
+			"secret_set":          secretSet,
+			"owner_lightning_set": identities.OwnerLightningSet(),
 		},
 		Timestamp: time.Now(),
 	}
@@ -101,6 +109,44 @@ func (s *CLIServer) handleConfigGet() CLIResponse {
 // on demand. The same work runs automatically after a config write and at
 // daemon start; this is the explicit "make the router match the file" verb,
 // for a hand-edited config.json.
+// handleOwnerLightningSet creates or updates the public owner identity without
+// requiring an operator or UI to rewrite unrelated identities (including the
+// merchant signing key). Address validity is established by the payout invoice
+// probe; this command records the requested LNURL/LN address only.
+func (s *CLIServer) handleOwnerLightningSet(address string) CLIResponse {
+	if s.configManager == nil {
+		return CLIResponse{Success: false, Error: "Config manager not available", Timestamp: time.Now()}
+	}
+	address = strings.TrimSpace(address)
+	if address == "" {
+		return CLIResponse{Success: false, Error: "owner Lightning address must not be empty", Timestamp: time.Now()}
+	}
+	identities := s.configManager.GetIdentities()
+	if identities == nil {
+		return CLIResponse{Success: false, Error: "Identities configuration is not available", Timestamp: time.Now()}
+	}
+	found := false
+	for i := range identities.PublicIdentities {
+		if identities.PublicIdentities[i].Name == "owner" {
+			identities.PublicIdentities[i].LightningAddress = address
+			found = true
+			break
+		}
+	}
+	if !found {
+		identities.PublicIdentities = append(identities.PublicIdentities, config_manager.PublicIdentity{
+			Name: "owner", LightningAddress: address,
+		})
+	}
+	if err := config_manager.SaveIdentities(s.configManager.IdentitiesFilePath, identities); err != nil {
+		return CLIResponse{Success: false, Error: fmt.Sprintf("Failed to save owner Lightning address: %v", err), Timestamp: time.Now()}
+	}
+	if err := s.configManager.ReloadIdentities(); err != nil {
+		return CLIResponse{Success: false, Error: fmt.Sprintf("Owner Lightning address saved but reload failed: %v", err), Timestamp: time.Now()}
+	}
+	return CLIResponse{Success: true, Message: "Owner Lightning address saved", Timestamp: time.Now()}
+}
+
 func (s *CLIServer) handleConfigApply() CLIResponse {
 	if s.configManager == nil {
 		return CLIResponse{
