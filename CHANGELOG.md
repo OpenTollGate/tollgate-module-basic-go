@@ -9,6 +9,8 @@ and [Semantic Versioning](https://semver.org/).
 > `v0.4.0` tag.
 
 ## [Unreleased]
+
+## [v0.7.0-alpha.1] - 2026-12-27
 ### Changed / Internal
 
 - **The duplicate-guard harness installs the ndsctl its grant assertion
