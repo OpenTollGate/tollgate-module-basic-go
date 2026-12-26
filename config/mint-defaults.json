@@ -1,0 +1,14 @@
+{
+  "revision": 1,
+  "canonical_form": "https scheme lowercased, host lowercased, scheme default port stripped, exactly one trailing slash on the path (path is never empty: a mint with no path is stored with '/')",
+  "note": "Shared default mint list for TollGate and fips-exit. See docs/architecture/shared-mint-defaults-decision.md. Every entry is already in the form tollwallet.normalizeMintURL produces, which is the normative definition. A consumer whose own canonicaliser disagrees with this file must change, not the file. Test mints never appear here.",
+  "mints": [
+    "https://mint.coinos.io/",
+    "https://mint.minibits.cash/Bitcoin",
+    "https://mint.lnserver.com/",
+    "https://mint.macadamia.cash/",
+    "https://mint.westernbtc.com/",
+    "https://kashu.me/",
+    "https://mint.cubabitcoin.org/"
+  ]
+}
