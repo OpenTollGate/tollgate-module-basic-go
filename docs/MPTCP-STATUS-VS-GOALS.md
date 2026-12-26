@@ -1,6 +1,12 @@
 # FIPS MPTCP multi-WAN bonding — status vs the four goals, with gap analysis
 
 Date: 2026-10-19
+
+> **Update 2026-12-12:** the client-side peer list, health-based rehoming,
+> per-session Cashu payment, and kind-10021 bonding discovery are implemented.
+> The server session endpoint (token redemption, credential, budget) is in the
+> companion `tg-mptcp-server` repo. See
+> [`MPTCP-BOND-REHOMING.md`](MPTCP-BOND-REHOMING.md).
 Consultant pass: network-architecture (independent subagent, no prior session
 context), grounded in this repo's docs and measurements, `tollgate-rs` design docs,
 and `tg-mptcp-server`.
