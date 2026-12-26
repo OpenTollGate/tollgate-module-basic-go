@@ -1,6 +1,10 @@
 package cli
 
-import "time"
+import (
+	"time"
+
+	"github.com/OpenTollGate/tollgate-module-basic-go/src/wireless_gateway_manager"
+)
 
 // CLIMessage represents communication between CLI client and service
 type CLIMessage struct {
@@ -93,6 +97,9 @@ type UpstreamNetwork struct {
 	OpenNetwork            bool   `json:"open_network,omitempty"`
 	MintURL                string `json:"mint_url,omitempty"`
 	Pubkey                 string `json:"pubkey,omitempty"` // hex-encoded signed advertisement key
+	// FirmwareRisk is the advisory hint for this AP's vendor prefix, if the
+	// shipped table knows it. Nil for TollGate peers and unknown vendors.
+	FirmwareRisk *wireless_gateway_manager.FirmwareRisk `json:"firmware_risk,omitempty"`
 }
 
 type UpstreamSTA struct {
