@@ -173,8 +173,13 @@ type MPTCPUplinkConfig struct {
 // bearer token); "stratum_v2" delegates to an external SV2/ehash translator +
 // CDK wallet sidecar (the Go binary never links Rust or Noise).
 type MiningConfig struct {
-	Enabled      bool                  `json:"enabled"`
-	Backend      string                `json:"backend"`
+	Enabled bool   `json:"enabled"`
+	Backend string `json:"backend"`
+	// PoolMode labels the upstream payout model selected by the operator. It
+	// never selects a provider, endpoint, payout address, or credential: those
+	// remain explicit site-local settings. Valid modes are custom, shared,
+	// pplns, and solo.
+	PoolMode     string                `json:"pool_mode"`
 	ListenPort   int                   `json:"listen_port"`
 	UpstreamPool string                `json:"upstream_pool"`
 	PoolWorker   string                `json:"pool_worker"`
@@ -227,6 +232,7 @@ func DefaultMiningConfig() MiningConfig {
 	return MiningConfig{
 		Enabled:      false,
 		Backend:      "stratum_v1",
+		PoolMode:     "custom",
 		ListenPort:   3333,
 		UpstreamPool: "",
 		PoolWorker:   "",
@@ -264,6 +270,9 @@ func (m *MiningConfig) ApplyDefaults() {
 	if m.Backend == "" {
 		m.Backend = d.Backend
 		m.StratumV1.ValidateShares = d.StratumV1.ValidateShares
+	}
+	if m.PoolMode == "" {
+		m.PoolMode = d.PoolMode
 	}
 	if m.ListenPort == 0 {
 		m.ListenPort = d.ListenPort

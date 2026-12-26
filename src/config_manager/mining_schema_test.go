@@ -37,6 +37,10 @@ func TestMiningSchemaContract(t *testing.T) {
 	if backend.Default != "stratum_v1" || len(backend.Enum) != 2 {
 		t.Fatalf("backend schema = %+v", backend)
 	}
+	poolMode := miningChild(t, mining.Children, "pool_mode")
+	if poolMode.Default != "custom" || len(poolMode.Enum) != 4 {
+		t.Fatalf("pool_mode schema = %+v", poolMode)
+	}
 	port := miningChild(t, mining.Children, "listen_port")
 	if port.Default != 3333 || port.Min != 1 || port.Max != 65535 {
 		t.Fatalf("listen_port schema = %+v", port)
@@ -70,6 +74,7 @@ func TestMiningDotPathAndValidation(t *testing.T) {
 	for key, value := range map[string]string{
 		"mining.enabled":                          "true",
 		"mining.backend":                          "stratum_v2",
+		"mining.pool_mode":                        "pplns",
 		"mining.listen_port":                      "4444",
 		"mining.stratum_v1.allow_preauth_stratum": "true",
 		"mining.stratum_v1.validate_shares":       "false",
@@ -84,7 +89,7 @@ func TestMiningDotPathAndValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadConfig: %v", err)
 	}
-	if !loaded.Mining.Enabled || loaded.Mining.Backend != "stratum_v2" || loaded.Mining.ListenPort != 4444 {
+	if !loaded.Mining.Enabled || loaded.Mining.Backend != "stratum_v2" || loaded.Mining.PoolMode != "pplns" || loaded.Mining.ListenPort != 4444 {
 		t.Fatalf("loaded mining = %+v", loaded.Mining)
 	}
 	if !loaded.Mining.StratumV1.AllowPreauthStratum || loaded.Mining.StratumV1.ValidateShares {
@@ -95,6 +100,7 @@ func TestMiningDotPathAndValidation(t *testing.T) {
 	}
 	for key, value := range map[string]string{
 		"mining.backend":                         "bogus",
+		"mining.pool_mode":                       "bogus",
 		"mining.listen_port":                     "70000",
 		"mining.stratum_v1.min_share_difficulty": "-1",
 	} {
@@ -110,7 +116,7 @@ func TestMiningApplyDefaults(t *testing.T) {
 	if zero.Enabled {
 		t.Fatal("ApplyDefaults enabled mining")
 	}
-	if zero.Backend != "stratum_v1" || zero.ListenPort != 3333 || !zero.StratumV1.ValidateShares || zero.StratumV1.MinShareDifficulty != 1.0 {
+	if zero.Backend != "stratum_v1" || zero.PoolMode != "custom" || zero.ListenPort != 3333 || !zero.StratumV1.ValidateShares || zero.StratumV1.MinShareDifficulty != 1.0 {
 		t.Fatalf("legacy zero defaults = %+v", zero)
 	}
 	if zero.StratumV2.Unit != "ehash" || zero.StratumV2.CDKSocket == "" || zero.StratumV2.SidecarSocket == "" {

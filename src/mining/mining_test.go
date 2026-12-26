@@ -107,8 +107,27 @@ func TestValidateConfigMatrix(t *testing.T) {
 			t.Fatal("stratum_v1 without upstream_pool accepted")
 		}
 		cfg.UpstreamPool = "pool.example:3333"
+		if err := ValidateConfig(cfg); err == nil {
+			t.Fatal("stratum_v1 without pool_worker accepted")
+		}
+		cfg.PoolWorker = "operator.bitaxe"
 		if err := ValidateConfig(cfg); err != nil {
 			t.Fatalf("valid stratum_v1 rejected: %v", err)
+		}
+	})
+	t.Run("pool mode must be an explicit supported label", func(t *testing.T) {
+		cfg := config_manager.DefaultMiningConfig()
+		cfg.Enabled = true
+		cfg.Backend = BackendStratumV1
+		cfg.UpstreamPool = "pool.example:3333"
+		cfg.PoolWorker = "operator.bitaxe"
+		cfg.PoolMode = "solo"
+		if err := ValidateConfig(cfg); err != nil {
+			t.Fatalf("valid solo label rejected: %v", err)
+		}
+		cfg.PoolMode = "unknown"
+		if err := ValidateConfig(cfg); err == nil {
+			t.Fatal("unknown pool_mode accepted")
 		}
 	})
 	t.Run("v2 needs mint, unit and sockets", func(t *testing.T) {

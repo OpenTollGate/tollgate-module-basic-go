@@ -142,10 +142,18 @@ func ValidateConfig(cfg config_manager.MiningConfig) error {
 	if cfg.ListenPort < 1 || cfg.ListenPort > 65535 {
 		return fmt.Errorf("%w: listen_port %d out of range 1..65535", ErrInvalidConfig, cfg.ListenPort)
 	}
+	switch cfg.PoolMode {
+	case "custom", "shared", "pplns", "solo":
+	default:
+		return fmt.Errorf("%w: pool_mode %q must be custom, shared, pplns, or solo", ErrInvalidConfig, cfg.PoolMode)
+	}
 	switch cfg.Backend {
 	case BackendStratumV1:
 		if _, _, err := net.SplitHostPort(cfg.UpstreamPool); err != nil {
 			return fmt.Errorf("%w: stratum_v1 requires upstream_pool as host:port: %v", ErrInvalidConfig, err)
+		}
+		if strings.TrimSpace(cfg.PoolWorker) == "" {
+			return fmt.Errorf("%w: stratum_v1 requires a non-empty pool_worker", ErrInvalidConfig)
 		}
 		if cfg.StratumV1.MinShareDifficulty < 0 {
 			return fmt.Errorf("%w: min_share_difficulty must be >= 0", ErrInvalidConfig)
