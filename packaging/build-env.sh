@@ -214,7 +214,11 @@ tg_git_commit() {
         *[!0-9a-f]*) _commit="" ;;
     esac
     [ -n "$_commit" ] || _commit=unknown
-    printf '%s' "${_commit:0:8}"
+    # %.8s, not ${_commit:0:8}: substring expansion is a bashism, and this
+    # file is sourced by /bin/sh scripts (dash on Debian/Ubuntu), where
+    # `${var:0:8}` aborts with "Bad substitution" the moment the function
+    # is called. A precision on a string argument is POSIX and cuts the same.
+    printf '%.8s' "$_commit"
 }
 
 # Release version this build stamps everywhere (ldflags via go_ldflags/

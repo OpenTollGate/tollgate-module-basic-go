@@ -152,8 +152,30 @@ fi
 # same width tg_git_commit cuts HEAD to, or the two lanes' bytes diverge.
 grep -q 'TG_GIT_COMMIT="${GITHUB_SHA:0:8}"' "$NGIT" \
     || fail "the ngit stage-1 compile lane does not export TG_GIT_COMMIT from GITHUB_SHA at the fixed width"
-grep -q 'printf .%s. "\${_commit:0:8}"' "$REPO_ROOT/packaging/build-env.sh" \
-    || fail "tg_git_commit no longer cuts HEAD to the fixed 8-char width the git-less lane stamps"
+# ...and the cut itself is EXECUTED, not grepped, under both shells that
+# source build-env.sh: six #!/bin/sh scripts do (dash on Debian/Ubuntu),
+# and a bashism in tg_git_commit — `${_commit:0:8}` was one — aborts them
+# with "Bad substitution" only when a build runs, never at parse time.
+if ! WANT="$(git -C "$REPO_ROOT" rev-parse HEAD 2>"$TMP/git.err")"; then
+    fail "no git history at $REPO_ROOT — the stamp fence needs a checkout: $(tr '\n' ' ' < "$TMP/git.err")"
+fi
+WANT="${WANT:0:8}"
+for shell in sh bash; do
+    GOT="$(TG_ROOT="$REPO_ROOT" SOURCE_DATE_EPOCH=0 \
+        "$shell" -c '. "$TG_ROOT/packaging/build-env.sh"; tg_git_commit' 2>&1)" \
+        || fail "tg_git_commit does not run under $shell: $GOT"
+    [ "$GOT" = "$WANT" ] \
+        || fail "tg_git_commit printed '$GOT' under $shell; expected the first 8 characters of HEAD ('$WANT')"
+done
+# An exported TG_GIT_COMMIT is the git-less lane's stamp and must win over
+# the derivation inside the one ldflags recipe.
+GOT="$(TG_ROOT="$REPO_ROOT" SOURCE_DATE_EPOCH=0 TG_GIT_COMMIT=deadbeef \
+    sh -c '. "$TG_ROOT/packaging/build-env.sh"; go_ldflags v0.0.0-stamp' 2>&1)" \
+    || fail "go_ldflags does not run under sh: $GOT"
+case "$GOT" in
+    *"cli.GitCommit=deadbeef"*) ;;
+    *) fail "go_ldflags ignores an exported TG_GIT_COMMIT: $GOT" ;;
+esac
 
 # Both compile lanes must derive the fence's subjects from TARGETS, never
 # an enumerated copy of the key list: an enumerated fence silently skips a
