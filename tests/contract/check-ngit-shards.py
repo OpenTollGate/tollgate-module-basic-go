@@ -19,7 +19,8 @@ Checks (exit 1 on any failure):
      against ``"$INPUTS"`` is evaluated here against the real manifest with
      the ``--arg`` bindings the step takes from its matrix, for every leg of
      that shard; ``null`` or empty is a failure (the manifest has no such
-     key for that leg);
+     key for that leg), and so is a jq that reads ``"$INPUTS"`` in a shape
+     this check does not parse — it is reported, never skipped;
   3. resolver agreement — the ``openwrt/sdk:<target>-<release>@<digest>``
      reference a shard composes for a leg equals what
      ``packaging/build-env.sh sdk_image_ref`` returns for the same target
@@ -45,14 +46,36 @@ OUTDIR = REPO / ".ngit" / "act" / "workflows"
 # A manifest lookup in a rendered shard:
 #   DIGEST=$(jq -r --arg f "$FMT" --arg sdk "$SDK" \
 #             '.openwrt_sdk.releases[$f]...' "$INPUTS")
-# The expression is single-quoted and immediately followed by "$INPUTS";
-# a backslash-newline may sit between the --arg list and the expression.
+# The expression is single-quoted and immediately followed by "$INPUTS"; a
+# backslash-newline may sit after -r, between the --arg list and the
+# expression, anywhere the shell allows a continuation.
 LOOKUP = re.compile(
-    r"(?P<var>\w+)=\$\(\s*jq\s+-r\s+(?P<args>(?:--arg\s+\w+\s+\"\$\w+\"\s*\\?\s*)*)"
+    r"(?P<var>\w+)=\$\(\s*jq\s+-r\s+(?:\\\s*)*(?P<args>(?:--arg\s+\w+\s+\"\$\w+\"\s*(?:\\\s*)*)*)"
     r"'(?P<expr>[^']+)'\s+\"\$INPUTS\"",
     re.DOTALL,
 )
 ARG = re.compile(r"--arg\s+(\w+)\s+\"\$(\w+)\"")
+INPUTS_READ = re.compile(r"\"\$INPUTS\"")
+
+
+def raw_lookups(text: str) -> list[tuple[int, str]]:
+    """Every `"$INPUTS"` a jq command reads, whatever the quoting of its
+    expression: the read's command is its line plus the lines it continues
+    (a backslash-newline may sit between --arg and the expression)."""
+    lines = text.splitlines(keepends=True)
+    out: list[tuple[int, str]] = []
+    pos = 0
+    for i, line in enumerate(lines):
+        for m in INPUTS_READ.finditer(line):
+            window = line
+            j = i
+            while j > 0 and lines[j - 1].rstrip("\r\n").endswith("\\"):
+                j -= 1
+                window = lines[j] + window
+            if re.search(r"\bjq\b", window):
+                out.append((pos + m.start(), line.strip()))
+        pos += len(line)
+    return out
 # Shell variables a step binds from the matrix, by the matrix field they carry.
 MATRIX_BINDING = {"SDK": "sdk", "FMT": "format"}
 # The reference the apk step composes from its two lookups.
@@ -107,6 +130,19 @@ def check_lookups() -> int:
             continue
         text = path.read_text()
         found = list(LOOKUP.finditer(text))
+        # Every jq that reads the manifest through "$INPUTS" must be one of the
+        # parsed lookups. A lookup in a shape LOOKUP does not know — other
+        # quoting, another flag order — is reported, never skipped: until
+        # 2026-12-27 the old key in double quotes was passed over silently
+        # and the shard read as healthy (review).
+        for start, shape in raw_lookups(text):
+            if not any(l.start() <= start and start + len('"$INPUTS"') <= l.end() for l in found):
+                line = text.count("\n", 0, start) + 1
+                fail(
+                    f"{path.name}:{line}: reads the manifest with jq in a shape this check does not "
+                    f"parse ({shape[:90]}) — teach LOOKUP; an unparsed lookup is exactly the "
+                    f"drift this fence exists to see"
+                )
         if not found:
             continue
         for leg in shard["legs"]:
