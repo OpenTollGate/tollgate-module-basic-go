@@ -72,6 +72,9 @@ package-apk: portal-build
 # and require byte-identical output. T = binaries | portal | ipk | ipk-upx | apk
 # ARCH = x86_64 (default) | aarch64_cortex-a53 | arm_cortex-a7 | mips_24kc |
 #        mipsel_24kc | aarch64_cortex-a72
+# T = sdk-parity builds the SDK package in one root and the binaries in the
+# other and requires the package payload to BE those binaries (TG_PACKAGE_FORMAT
+# = apk | ipk selects the SDK era; needs docker).
 reproducibility-test:
 	@bash scripts/repro-test.sh "$(T)" "$(ARCH)"
 

@@ -23,7 +23,7 @@ on:
         description: 'Package target to verify (binaries always run)'
         type: choice
         default: ipk
-        options: [ipk, portal, ipk-upx, apk]
+        options: [ipk, portal, ipk-upx, apk, sdk-parity]
       arch:
         description: 'Architecture'
         default: x86_64
@@ -83,12 +83,14 @@ jobs:
       - name: Package reproducibility (${{ github.event.inputs.target }} / ${{ github.event.inputs.arch }})
         run: |
           set -euo pipefail
-          if [ "${{ github.event.inputs.target }}" = apk ]; then
-            # The apk target runs the OpenWrt SDK container via docker.
-            TG_TOOLS=/tmp/tg-tools bash scripts/repro-test.sh apk "${{ github.event.inputs.arch }}"
-          else
-            bash scripts/repro-test.sh "${{ github.event.inputs.target }}" "${{ github.event.inputs.arch }}"
-          fi
+          case "${{ github.event.inputs.target }}" in
+            # apk and sdk-parity run the OpenWrt SDK container via docker;
+            # sdk-parity additionally needs the pinned Go (it builds the
+            # normal binaries in its second root), so it gets TG_TOOLS too.
+            apk) TG_TOOLS=/tmp/tg-tools bash scripts/repro-test.sh apk "${{ github.event.inputs.arch }}" ;;
+            sdk-parity) TG_TOOLS=/tmp/tg-tools bash scripts/repro-test.sh sdk-parity "${{ github.event.inputs.arch }}" ;;
+            *) bash scripts/repro-test.sh "${{ github.event.inputs.target }}" "${{ github.event.inputs.arch }}" ;;
+          esac
 
   # ---------------------------------------------------------------------------
   # Path parity: the SDK path and the shortcut (cloud-lab Docker) path must

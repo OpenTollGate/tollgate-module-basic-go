@@ -124,8 +124,10 @@ SDK_TAG=x86-64-25.12.0 PACKAGE_FORMAT=apk ARTIFACT_DIR=/tmp/art \
 
 ```sh
 make reproducibility-test T=binaries ARCH=x86_64   # or run scripts/repro-test.sh directly
-# targets: binaries | portal | ipk | ipk-upx | apk
+# targets: binaries | portal | ipk | ipk-upx | apk | sdk-parity
 # arch:    x86_64 (default) | aarch64_cortex-a53 | arm_cortex-a7 | mips_24kc | mipsel_24kc | aarch64_cortex-a72
+# sdk-parity: TG_PACKAGE_FORMAT=apk|ipk selects the SDK era (default apk); needs docker
+TG_PACKAGE_FORMAT=ipk make reproducibility-test T=sdk-parity ARCH=mipsel_24kc
 ```
 
 The test creates **two genuinely independent clean roots** (fresh tree
@@ -151,6 +153,15 @@ yield the *same number* of artifacts, the portal tree must be non-empty
 before it is hashed, and at least one real comparison must have happened
 before the all-clear is printed (the run reports how many artifact pairs it
 compared).
+
+`sdk-parity` is the one target whose two roots build *different* things:
+clean root a builds the OpenWrt SDK package (the same way `apk` does; the
+era follows `TG_PACKAGE_FORMAT`, `apk` by default), clean root b builds
+the binaries. It unpacks the package (`.apk` with the apk-tools of the
+same digest-pinned image, `.ipk` with tar) and requires each of the three
+payload binaries to equal the normal build's, byte for byte — three
+comparisons, or the run fails closed. This is the fence for the defect
+above: `apk` and `ipk` only ever proved the SDK lane agrees with itself.
 
 ## Variance testing (reprotest)
 
