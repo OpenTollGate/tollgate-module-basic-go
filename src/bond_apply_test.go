@@ -88,8 +88,11 @@ func TestEnabledBondRegistersAndDoesNotFlush(t *testing.T) {
 	if !registered {
 		t.Errorf("an enabled bond must register its reconciler (logged: %v)", log.all())
 	}
-	if strings.Contains(app.joined(), "mptcp-bonding-owned-endpoints") {
-		t.Fatalf("an enabled bond must not flush its own endpoints:\n%s", app.joined())
+	if strings.Contains(app.joined(), "ip mptcp endpoint flush") {
+		t.Fatalf("an enabled bond must not flush its own or foreign endpoints:\n%s", app.joined())
+	}
+	if !strings.Contains(app.joined(), "mptcp-bonding-owned-endpoints") {
+		t.Fatalf("an enabled bond must reconcile durable owned endpoint state:\n%s", app.joined())
 	}
 }
 
