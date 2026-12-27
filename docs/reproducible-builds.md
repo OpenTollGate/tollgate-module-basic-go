@@ -23,6 +23,13 @@ Bumping the toolchain is an intentional release decision: change the
 manifest, run `scripts/sdk-go-version.sh update` to refresh the feed map,
 and the parity gates will point at anything left behind.
 
+Parity is a property of a point in time. It holds while the pinned
+toolchain is the one the pinned SDK release ships. Moving the SDK pin is
+*expected* to turn `sdk-parity` and the feed audit red until the manifest
+follows the feed: that is the signal to re-align the pinned path, not a
+defect — and the gates stay red until the two produce the same bytes
+again.
+
 **Proof, not vibes:** `repro-check.yml`'s fast lane rebuilds the binaries
 in independent clean roots (identical SHA-256s required); the
 `path-parity` job (workflow_dispatch / scheduled) builds the same commit
