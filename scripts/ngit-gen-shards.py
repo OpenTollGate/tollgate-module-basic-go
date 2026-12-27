@@ -19,7 +19,12 @@ WHY A GENERATOR
   should be able to read the workflow that runs without running a generator.
   `--check` fails when the committed copies drift from the plan, and the
   `release-guard` job runs `--check` before anything is announced, so a stale
-  shard cannot reach a release unnoticed.
+  shard cannot reach a release unnoticed. `--check` cannot see a template
+  reading a key the manifest dropped (that is how the apk shards died at
+  digest resolution until 2026-12-27, green all along);
+  tests/contract/check-ngit-shards.py evaluates the templates' manifest
+  lookups against the real packaging/build-inputs.json and runs `--check`
+  too — in the pre-commit hook, when a shard, the plan or the manifest moves.
 
   Substitution is deliberately `@@TOKEN@@`-based rather than str.format(): the
   bodies are full of `${{ ... }}` workflow expressions and `${...}` shell
@@ -503,10 +508,20 @@ APK_BUILD = """\
           INPUTS="packaging/build-inputs.json"
           [ -f "$INPUTS" ] || INPUTS="src-checkout/packaging/build-inputs.json"
           [ -f "$INPUTS" ] || { echo "ERROR: packaging/build-inputs.json not found (root or src-checkout)" >&2; exit 1; }
-          DIGEST=$(jq -r --arg sdk "$SDK" \\
-            '.openwrt_sdk.targets[$sdk].digest // empty' "$INPUTS")
-          [ -n "$DIGEST" ] || { echo "ERROR: no SDK digest pinned for target $SDK in $INPUTS" >&2; exit 1; }
-          RELEASE=$(jq -r '.openwrt_sdk.release' "$INPUTS")
+          # The manifest pins both eras under .openwrt_sdk.releases[<era>]
+          # (apk 25.12, ipk 24.10), each with its own release and target
+          # digests — the shape scripts/build-env.sh sdk_image_ref reads.
+          # This shard's format names the era. (Until 2026-12-27 this read
+          # .openwrt_sdk.release / .openwrt_sdk.targets, keys the manifest
+          # dropped when the eras split: DIGEST resolved empty and every SDK
+          # shard died here. tests/contract/check-ngit-shards.py evaluates
+          # these lookups against the real manifest.)
+          FMT="${{ matrix.format }}"
+          DIGEST=$(jq -r --arg f "$FMT" --arg sdk "$SDK" \\
+            '.openwrt_sdk.releases[$f].targets[$sdk].digest // empty' "$INPUTS")
+          [ -n "$DIGEST" ] || { echo "ERROR: no SDK digest pinned for era $FMT target $SDK in $INPUTS" >&2; exit 1; }
+          RELEASE=$(jq -r --arg f "$FMT" '.openwrt_sdk.releases[$f].release // empty' "$INPUTS")
+          [ -n "$RELEASE" ] || { echo "ERROR: no SDK release pinned for era $FMT in $INPUTS" >&2; exit 1; }
           echo "SDK_REF=openwrt/sdk:${SDK}-${RELEASE}@${DIGEST}" >> "${GITHUB_ENV:-/dev/null}"
           echo "resolved SDK_REF=openwrt/sdk:${SDK}-${RELEASE}@${DIGEST}"
 
