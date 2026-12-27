@@ -346,11 +346,22 @@ records that mapping:
 sources and exits non-zero on drift:
 
 ```sh
+make audit-feeds                         # = scripts/sdk-go-version.sh check
 scripts/sdk-go-version.sh print 24.10    # official golang on a feed branch
 scripts/sdk-go-version.sh released       # golang in the pinned release's feed
 scripts/sdk-go-version.sh check          # audit the manifest (CI-able)
 scripts/sdk-go-version.sh update         # refresh go_per_release only
 ```
+
+`check` (and so `make audit-feeds`) prints both sides of every pin and
+exits 1 on drift: each `go_per_release` entry against its feed branch
+(`openwrt-<series>`, read from `lang/golang/golang-values.mk` and
+`lang/golang/golang<major.minor>/Makefile`), the pinned `.go.version`
+against the released feed of the pinned SDK release, and the pinned
+tarball URL and sha256 against go.dev/dl's own listing. Read-only,
+anonymous HTTPS; no credentials. It runs in the pre-commit hook, in both
+repro-check lanes on every push, and in the `feeds` job of
+`repro-check.yml` on a weekly schedule and on demand.
 
 Why it matters for the two build paths: the SDK lane cross-compiles the
 binaries on the host with the pinned Go and stages them into the SDK for
