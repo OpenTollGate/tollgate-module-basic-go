@@ -44,6 +44,7 @@ services:
         condition: service_healthy
 
   cdk-walletd:
+    labels: ["ai-legion.lane=tollgate-cloud-lab"]
     image: alpine:3.20
     pull_policy: missing
     container_name: tg-cdk-walletd
@@ -79,12 +80,13 @@ services:
       retries: 15
 
   upstream-cdk:
+    labels: ["ai-legion.lane=tollgate-cloud-lab"]
     build:
       network: host
       context: ../..
       dockerfile: tests/cloud-lab/Dockerfile.tollgate
       args:
-        GO_VERSION: ${TG_GO_VERSION:-1.26.10}
+        GO_VERSION: ${TG_GO_VERSION:-1.26.12}
         PACKAGE_VERSION: ${TG_PACKAGE_VERSION:-0.0.0-r0}
         LDFLAGS: ${TG_LDFLAGS:-}
     container_name: tg-upstream-cdk

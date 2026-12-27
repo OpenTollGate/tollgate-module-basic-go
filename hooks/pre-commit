@@ -1,7 +1,25 @@
 #!/usr/bin/env bash
-# Pre-commit hook: check dependency sync + stale import paths.
+# Pre-commit hook: gitleaks staged scan + dependency sync + stale import paths.
 # Install with: git config core.hooksPath hooks
 set -euo pipefail
+
+# Secrets are cheap to remove BEFORE the commit and expensive after push.
+# Scans the staged diff with gitleaks (same pinned version as CI's lanes —
+# org enrollment #657, one-config/two-lanes #758/#759, frugal lanes #820).
+# Optional-but-recommended locally; GITLEAKS_REQUIRED=1 fails closed when
+# absent. Complements, never replaces, the CI scan (--no-verify bypasses
+# this; only machines with the hook installed are covered).
+if command -v gitleaks >/dev/null 2>&1; then
+    echo "🔍 gitleaks: scanning staged changes..."
+    gitleaks protect --staged --redact --verbose
+elif [ -n "${GITLEAKS_REQUIRED:-}" ]; then
+    echo "❌ gitleaks not found and GITLEAKS_REQUIRED is set"
+    echo "   install: go install github.com/zricethezav/gitleaks/v8@v8.30.1"
+    exit 1
+else
+    echo "⚠️  gitleaks not installed — skipping staged secret scan"
+    echo "   install: go install github.com/zricethezav/gitleaks/v8@v8.30.1"
+fi
 
 if git diff --cached --name-only | grep -q '\.mod$\|go\.sum$'; then
     echo "🔍 Checking dependency sync across go.mod files..."
@@ -108,21 +126,33 @@ fi
 # 1.26.8 -> 1.26.9 with no release tag). Runs on every commit: drift
 # comes from the world, not from the diff. Real drift blocks (cure:
 # scripts/sdk-go-version.sh update + the intentional .go.version bump,
-# docs/reproducible-builds.md "SDK Go alignment"); an unreachable feed
-# only warns — a hook must never block on network (repro-check.yml
-# re-runs this exact fence on every push/PR where network is
-# guaranteed). TG_SKIP_SDK_GO_AUDIT=1 skips.
+# docs/reproducible-builds.md "SDK Go alignment"). The audit has more
+# than one network source (the feed branches, the released feed, and
+# go.dev/dl for the tarball digest), and it reports an unreachable one as
+# `DRIFT ... live=<unreachable>`. Such a line is a warning only when it is
+# the ONLY kind of drift: a DRIFT line whose live side did answer is real
+# drift, and is never waved through because a different host was down. A
+# non-zero exit that names neither is a broken audit (jq, a malformed
+# manifest) and cannot pass. A hook must never block on network alone:
+# CI (repro-check) re-runs this exact fence where network is guaranteed
+# and every unreachable source is a failure there. TG_SKIP_SDK_GO_AUDIT=1 skips.
 if [ -z "${TG_SKIP_SDK_GO_AUDIT:-}" ]; then
-    echo "🔍 Auditing the SDK Go pin against the live OpenWrt feeds..."
+    echo "🔍 Auditing the SDK Go pin against the live OpenWrt feeds and go.dev/dl..."
     if ! audit_out="$(scripts/sdk-go-version.sh check 2>&1)"; then
-        if printf '%s\n' "$audit_out" | grep -q '<unreachable>'; then
-            echo "⚠️  OpenWrt feeds unreachable — fence skipped here; CI (repro-check) will run it."
-        else
-            echo "❌ SDK Go pin drifted from the live OpenWrt feeds:"
-            printf '%s\n' "$audit_out"
+        printf '%s\n' "$audit_out"
+        real_drift="$(printf '%s\n' "$audit_out" | grep '^DRIFT ' | grep -v 'live=<unreachable>$' || true)"
+        if [ -n "$real_drift" ]; then
             echo ""
+            echo "❌ SDK Go pin drifted from the live sources (the DRIFT lines above):"
             echo "Cure: scripts/sdk-go-version.sh update, plus the intentional .go.version"
             echo "bump (docs/reproducible-builds.md) — or TG_SKIP_SDK_GO_AUDIT=1 to skip here."
+            exit 1
+        elif printf '%s\n' "$audit_out" | grep -q 'live=<unreachable>$'; then
+            echo "⚠️  A pin source was unreachable (the <unreachable> line above) and nothing else drifted —"
+            echo "   fence deferred here; CI (repro-check) runs it."
+        else
+            echo "❌ SDK Go audit failed without a verdict (no DRIFT, nothing unreachable):"
+            printf '%s\n' "$audit_out" | tail -5
             exit 1
         fi
     fi

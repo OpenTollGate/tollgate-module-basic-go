@@ -289,6 +289,14 @@ func TestUnmeterableEpisodeEscalatesAgainAfterItsSessionIsRetired(t *testing.T) 
 	// again and the close is refused again.
 	installBytesSession(t, m, macAddress, 22020096)
 	ndsctl.failDeauth(t, true)
+	// Episode two ENDS with the close still refused, so this test hands the
+	// valve a spent close streak for its MAC every run. The gate cleanup
+	// registered above can only reconcile that streak with a working deauth:
+	// lift the marker before it runs (cleanups are LIFO, so this registers
+	// last, runs first). Without it every -count iteration re-emits the
+	// cleanup ERROR line and grows the package-global unconfirmed-closes
+	// counter (#841, #857).
+	t.Cleanup(func() { ndsctl.failDeauth(t, false) })
 
 	buf := captureMerchantLog(t)
 	for i := 0; i < usageMonitorGraceSweeps+1; i++ {

@@ -61,8 +61,114 @@ creating a new one. A required check that was skipped or never run is
 reported as such, never as PASS. Do not duplicate declarations (versions,
 ports, package contracts) that another repository owns.
 
+**Protocol PRs are proposals.** Do not merge a TIP in
+`OpenTollGate/tollgate`; the protocol maintainers review it. TIP-11:
+#68 merged -> #69 reverted -> #70 open. Implementation PRs (e.g. #1311) do
+not accept the protocol. Do not change a ruleset or bypass a required
+review to force a merge; ask a human reviewer.
+
 All fund-safety, crash-consistency and environment-truth rules below remain
 in force.
+
+## New-feature acceptance: module tests + PRTA coverage + human manual validation
+
+Every newly introduced user-visible feature (router-visible behavior, portal
+UX, payment flow, admin/CLI surface, packaging behavior) must be validated at
+all of these levels before it is considered ready to merge, tag, or release.
+This mirrors the PRTA policy in
+[`physical-router-test-automation/AGENTS.md`](https://github.com/OpenTollGate/physical-router-test-automation/blob/main/AGENTS.md).
+
+1. **Source-level verification in this repository.**
+   - Add/update unit, contract and config-schema tests for the new behavior and
+     run `make go-battery` (plus schema/contract checks when config, portal pin
+     or shipped defaults change). Unit tests passing does **not** mean a
+     router-visible change works — say so honestly in the PR.
+   - Keep deterministic tests for branches the code controls; do not make unit
+     tests depend on live external services.
+
+2. **Full automated testing in PRTA (router integration/acceptance).**
+   - Every router-visible feature must be fully tested in
+     [`OpenTollGate/physical-router-test-automation`](https://github.com/OpenTollGate/physical-router-test-automation)
+     (PRTA) — router-level acceptance tests (Playwright/pytest) bound to the
+     artifact sha256 and source SHAs. Feature repos keep their unit/contract
+     tests; PRTA owns the physical/virtual router acceptance evidence.
+   - Cover deterministic branches with controlled stubs/mocks and, when the
+     feature depends on real external services (mints, upstreams, portals),
+     add an opt-in outcome-aware real-network layer that saves raw evidence
+     (HTTP status/body, logs, screenshots/video). Never make CI depend on
+     external services staying healthy.
+   - Reset/isolate state per test (quotes/wallet/lease/config) so local limits
+     are not misdiagnosed as external failures; report required checks that
+     did not run as `NOT RUN`/`NOT_VERIFIED`, never PASS.
+   - Save the run evidence (results.json, logs, video/screenshots) and cite the
+     exact command, artifact/commit SHAs, router model/version, and outcomes in
+     the PR. Coordinate PRTA test PRs with the implementation PR(s).
+
+3. **Human manual validation by the feature developer/maintainer.**
+   - Automated tests — including Playwright videos — are necessary but do not
+     replace a human manually exercising the feature on a real router/device.
+   - Prepare a deterministic test fixture first (router reachable, expected
+     build deployed, clean state, stubs/real mints as appropriate, URLs/ports
+     written down). Back up any configuration you change so it can be restored.
+   - Walk the developer/maintainer through the manual checks **one step at a
+     time**: give one concrete action, state the expected result, then stop and
+     wait for their output before giving the next step. Do not batch steps or
+     ask them to "test everything".
+   - Adapt to what they report (page state, errors, unexpected screens); do not
+     reset/restart services or clear quotes/wallet while a tester is mid-step
+     or has an unpaid/paid invoice in flight. Never ask a tester to pay again
+     after an ambiguous payment error — diagnose the router state first.
+   - Capture the human-visible evidence: tester name/role, date/time, device
+     and browser/phone, router model + OpenWrt/TollGate versions and artifact/
+     source SHAs, exact messages/codes (`#LNxxx`, errors), screenshots, and
+     pass/fail per step. Never request seeds, wallet DBs, `wallet_seed.bin`,
+     private identities, or passwords.
+
+4. **Findings and fixes belong in the PR.**
+   - Any defect, surprise, or product/documentation mismatch found by either
+     the automated suite or the human walkthrough must be surfaced in the PR
+     description or a PR comment: what failed, how to reproduce, the relevant
+     logs/screenshots/response JSON, the fix commit/PR (or a linked follow-up
+     issue/PR if out of scope), and the re-test result.
+   - Do not quietly patch around a finding or merge with an unexplained
+     manual-test failure. If a fix changes behavior covered by tests, update
+     the tests (module and PRTA where applicable) and re-run both the affected
+     automated checks and the affected manual steps.
+
+5. **Approval before merge/release.**
+   - The PR needs explicit human confirmation that the manual validation
+     succeeded — a PR review approval or a clear approving comment from the
+     feature developer/maintainer or the human tester — linked to the recorded
+     evidence. Automated agent sign-off alone is not approval.
+   - If the repository rules require a review, request a reviewer and wait; do
+     not change rulesets, add bypass actors, or use admin merge to skip the
+     gate. Release tags/publication remain a separate human-operated gate.
+
+**PR description template for a new feature or fix:**
+
+```md
+## Summary
+<what changed and why>
+
+## Automated verification
+- Module tests (make go-battery + relevant contract suites):
+- PRTA tests / PR link + command(s):
+- Artifact / source SHAs + router model/OpenWrt version:
+- Results: X passed / Y failed / Z NOT VERIFIED
+- Evidence paths/links (results.json, logs, video/screenshots):
+
+## Manual validation
+- Tester / role:
+- Device + browser/OS:
+- Steps walked and observed results:
+- Human sign-off: <link to approval review/comment or "pending">
+
+## Findings and fixes
+- Findings (repro + evidence):
+- Fix commits / follow-up issues:
+
+## Risks / rollback
+```
 
 ## Fund safety, crash consistency, and distributed transaction invariants
 
@@ -275,9 +381,11 @@ Distinguish eras by package manager, never by release strings:
 era (≤24.10). Parsing `/etc/openwrt_release` where the probe answers is
 a bug. Build truth is `build-inputs.json`'s `openwrt_sdk.releases.{apk,
 ipk}` (both eras' SDK digests pinned); the pinned `.go.version` tracks
-the apk era; `scripts/sdk-go-version.sh` audits `go_per_release`
-against the live feeds; the ipk-era SDK stages prebuilt binaries, so
-its older feed Go never compiles the tree.
+the apk era; `scripts/sdk-go-version.sh` (`make audit-feeds`) audits
+`go_per_release`, the pinned `.go.version` and the pinned tarball digest
+against the live feed branches, the released feed and go.dev/dl; the
+ipk-era SDK stages prebuilt binaries, so its older feed Go never compiles
+the tree.
 
 Support policy (#796): **25.12/apk is the only feature target.**
 24.10.8/ipk is a frozen compatibility lane for the installed base —
@@ -321,8 +429,9 @@ looks easier.
   root, byte-identical). The OpenWrt-SDK way is the **compatibility
   canary**: it exists to notice drift from OpenWrt's own toolchain, not
   to produce artifacts. A red canary is cured by re-tracking the pin
-  intentionally (sdk-go-version.sh update + the .go.version bump), NEVER
-  by unpinning the fast lane to follow the feed.
+  intentionally (sdk-go-version.sh update + the .go.version bump with its
+  go.dev/dl digest + the lockstep literals check-toolchain-parity.py
+  names), NEVER by unpinning the fast lane to follow the feed.
 - **The build contract is generated, and it owns the shipped set.** To
   ship a new binary: add the `PREBUILT_*` line in `packaging/Makefile`,
   run `scripts/gen-build-contract.sh`, and let

@@ -19,10 +19,16 @@
 #                        point release (default: the manifest's pinned
 #                        .openwrt_sdk.release). This is the ground truth of
 #                        the digest-pinned SDK image.
-#   check                verify the manifest against the live feeds: every
-#                        go_per_release entry must match its branch, and the
-#                        pinned .go.version must match the released feed of
-#                        the pinned SDK release. Exit 1 on drift.
+#   check                verify the manifest against the live sources: every
+#                        go_per_release entry must match its feed branch
+#                        (openwrt/packages "openwrt-<series>"), the pinned
+#                        .go.version must match the released feed of the
+#                        pinned SDK release, and the pinned tarball sha256
+#                        must be the one go.dev/dl publishes for that version.
+#                        Prints both sides of every pin; exit 1 on drift.
+#                        Read-only, anonymous HTTPS (no credentials). Also
+#                        reachable as `make audit-feeds`; the pre-commit hook
+#                        and both repro-check lanes run this same check.
 #   update               rewrite drifted go_per_release entries from the
 #                        live branches. The .go.version pin is NOT touched —
 #                        bumping the build toolchain is an intentional
@@ -104,7 +110,19 @@ report() { # <what> <manifest> <live>
     if [ "$2" != "$3" ]; then
         drift=$((drift + 1))
         printf 'DRIFT %s: manifest=%s live=%s\n' "$1" "$2" "$3" >&2
+    else
+        printf 'OK    %s: manifest=%s live=%s\n' "$1" "$2" "$3"
     fi
+}
+
+# go.dev/dl's own listing is where a reproducer gets the tarball, so it is
+# the authority for the digest the manifest pins (the same source
+# scripts/update-build-inputs.sh takes it from). Prints empty when the
+# version or the listing is unreachable.
+godev_sha() { # <version>
+    curl -sf --max-time 30 "https://go.dev/dl/?mode=json&include=all" \
+        | jq -r --arg v "go$1" '.[] | select(.version==$v) | .files[]
+          | select(.filename==($v + ".linux-amd64.tar.gz")) | .sha256' || true
 }
 
 map_series() { # series keys of go_per_release, comment fields skipped
@@ -134,7 +152,7 @@ check|update)
                 && mv "$TMP/bi.json" "$TG_BUILD_INPUTS"
             printf 'UPDATED go_per_release %s -> %s\n' "$_series" "$_live"
         else
-            report "sdk_go:$_series" "$_pinned" "${_live:-<unreachable>}"
+            report "sdk_go:$_series (openwrt/packages openwrt-$_series)" "$_pinned" "${_live:-<unreachable>}"
         fi
     done
 
@@ -143,18 +161,27 @@ check|update)
     _pinned="$(jq -r --arg s "$_series" '.openwrt_sdk.go_per_release[$s] // empty' "$TG_BUILD_INPUTS")"
     [ -n "$_pinned" ] || tg_die "go_per_release has no entry for '$_series' (the series of the pinned SDK release $SDK_RELEASE) — add one"
     _released="$(released_go "$SDK_RELEASE")" || true
-    report "go-version-vs-sdk:$SDK_RELEASE" "$GO_VERSION" "${_released:-<unreachable>}"
+    report "go-version-vs-sdk:$SDK_RELEASE (released feed)" "$GO_VERSION" "${_released:-<unreachable>}"
 
     if [ "$_pinned" != "$_released" ] && [ -n "$_released" ]; then
         printf 'NOTE sdk_go:%s: branch head %s is ahead of the released %s feed (%s) — the next point release of that line picks it up.\n' \
             "$_series" "$_pinned" "$SDK_RELEASE" "$_released"
     fi
 
+    # The tarball digest is the other half of the pin: the manifest names the
+    # exact bytes every lane builds with. A digest copied from another
+    # release, or a version go.dev no longer lists, is drift like any other.
+    _pin_url="$(jq -r '.go.tarball_linux_amd64.url' "$TG_BUILD_INPUTS")"
+    _pin_sha="$(jq -r '.go.tarball_linux_amd64.sha256' "$TG_BUILD_INPUTS")"
+    _live_sha="$(godev_sha "$GO_VERSION")"
+    report "go-tarball-url:go$GO_VERSION" "$_pin_url" "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz"
+    report "go-tarball-sha256:go$GO_VERSION (go.dev/dl)" "$_pin_sha" "${_live_sha:-<unreachable>}"
+
     if [ "$drift" -gt 0 ]; then
-        printf '%d SDK Go pin(s) drifted from the live feeds. Run: scripts/sdk-go-version.sh update\n' "$drift" >&2
+        printf '%d pin(s) drifted from the live sources. Cure: scripts/sdk-go-version.sh update (the feed map), plus the intentional .go.version bump and its go.dev/dl tarball digest (docs/reproducible-builds.md, "Updating pinned versions intentionally").\n' "$drift" >&2
         exit 1
     fi
-    echo "SDK Go pins match the live OpenWrt feeds."
+    echo "SDK Go pins match the live OpenWrt feeds; the tarball digest matches go.dev/dl."
     ;;
 *)
     usage

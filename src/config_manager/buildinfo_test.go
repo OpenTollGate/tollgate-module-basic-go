@@ -45,8 +45,8 @@ func TestNewDefaultConfig_MintsForBranch(t *testing.T) {
 		GitBranch = "main"
 		cfg := NewDefaultConfig()
 
-		if len(cfg.AcceptedMints) != 7 {
-			t.Fatalf("expected 7 accepted mints on main, got %d", len(cfg.AcceptedMints))
+		if len(cfg.AcceptedMints) != 6 {
+			t.Fatalf("expected 6 accepted mints on main, got %d", len(cfg.AcceptedMints))
 		}
 		for _, m := range cfg.AcceptedMints {
 			if m.URL == "https://testnut.cashu.exchange" {
@@ -59,8 +59,8 @@ func TestNewDefaultConfig_MintsForBranch(t *testing.T) {
 		GitBranch = "feature/test-branch"
 		cfg := NewDefaultConfig()
 
-		if len(cfg.AcceptedMints) != 8 {
-			t.Fatalf("expected 8 accepted mints on feature branch, got %d", len(cfg.AcceptedMints))
+		if len(cfg.AcceptedMints) != 7 {
+			t.Fatalf("expected 7 accepted mints on feature branch, got %d", len(cfg.AcceptedMints))
 		}
 
 		found := false
@@ -85,8 +85,8 @@ func TestNewDefaultConfig_MintsForBranch(t *testing.T) {
 		GitBranch = "unknown"
 		cfg := NewDefaultConfig()
 
-		if len(cfg.AcceptedMints) != 7 {
-			t.Fatalf("expected 7 accepted mints for unknown branch, got %d", len(cfg.AcceptedMints))
+		if len(cfg.AcceptedMints) != 6 {
+			t.Fatalf("expected 6 accepted mints for unknown branch, got %d", len(cfg.AcceptedMints))
 		}
 		for _, m := range cfg.AcceptedMints {
 			if m.URL == "https://testnut.cashu.exchange" {
@@ -132,13 +132,18 @@ func TestDefaultTestMint(t *testing.T) {
 
 func TestDefaultProductionMints(t *testing.T) {
 	mints := defaultProductionMints()
-	if len(mints) != 7 {
-		t.Fatalf("expected 7 production mints, got %d", len(mints))
+	if len(mints) != 6 {
+		t.Fatalf("expected 6 production mints, got %d", len(mints))
 	}
-	if mints[0].URL != "https://mint.coinos.io" {
-		t.Errorf("expected first mint coinos.io, got %s", mints[0].URL)
+	if mints[0].URL != "https://mint.minibits.cash/Bitcoin" {
+		t.Errorf("expected first mint minibits, got %s", mints[0].URL)
 	}
-	if mints[1].URL != "https://mint.minibits.cash/Bitcoin" {
-		t.Errorf("expected second mint minibits, got %s", mints[1].URL)
+	if mints[1].URL != "https://mint.lnserver.com" {
+		t.Errorf("expected second mint lnserver, got %s", mints[1].URL)
+	}
+	for _, m := range mints {
+		if m.URL == "https://mint.coinos.io" {
+			t.Errorf("coinos mint must not be in production defaults: %+v", mints)
+		}
 	}
 }

@@ -1,0 +1,1 @@
+- **New features now require PRTA acceptance tests and a human manual walkthrough before merge/release.** `AGENTS.md` codifies the two-level validation flow, one-step-at-a-time manual testing, surfacing findings/fixes in the PR, and explicit human approval (mirroring PRTA's policy). ([#1321](https://github.com/OpenTollGate/tollgate-module-basic-go/pull/1321))
