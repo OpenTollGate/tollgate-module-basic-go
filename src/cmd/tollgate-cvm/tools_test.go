@@ -27,7 +27,7 @@ func TestToolSurfaceExcludesMoneyCommands(t *testing.T) {
 func TestToolSurfaceWriteToolsAreMarked(t *testing.T) {
 	for _, tool := range ToolSurface() {
 		switch tool.Name {
-		case "status", "health", "version", "wallet_balance", "wallet_info", "config_get", "config_schema", "private_status", "upstream_list", "upstream_known", "upstream_scan":
+		case "status", "health", "version", "wallet_balance", "wallet_info", "config_get", "config_schema", "transport_status", "private_status", "upstream_list", "upstream_known", "upstream_scan":
 			if tool.Write {
 				t.Errorf("%s is a read tool but marked Write", tool.Name)
 			}

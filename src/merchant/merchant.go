@@ -404,6 +404,11 @@ type MerchantInterface interface {
 	IssueOnRequest(mintURL, unit string, amount uint64) (string, error)
 	// DefaultIssuanceMint returns the configured mint issuing a unit, or "".
 	DefaultIssuanceMint(unit string) string
+	// Shutdown releases the merchant's resources (wallet, monitors). Both
+	// implementations define it; declaring it here lets interface holders
+	// shut their merchant down without a type assertion (#1026) — the
+	// degraded wrapper's upgrade path already depends on this contract.
+	Shutdown() error
 }
 
 // Merchant represents the financial decision maker for the tollgate
@@ -459,6 +464,9 @@ type Merchant struct {
 	lightningQuotes  map[string]*lightningQuoteRecord
 	lightningQuoteMu sync.RWMutex
 	quoteStore       *quoteStore
+	// closing-mint fund migration state (guarded melt/export).
+	closingMigrationMu           sync.Mutex
+	closingMigrationPathOverride string
 	// mintQuoteBudget is the self-imposed outbound budget toward each mint. It is
 	// a value so `&Merchant{}` literals keep working; its zero value is usable.
 	mintQuoteBudget mintQuoteBudget
@@ -569,6 +577,7 @@ func New(configManager *config_manager.ConfigManager) (MerchantInterface, error)
 	}
 
 	mintHealthTracker := NewMintHealthTracker(configManager)
+	mintHealthTracker.SetClosingMintsPath(filepath.Join(walletDirFor(configManager), "closing-mints.json"))
 	mintHealthTracker.RunInitialProbe()
 
 	reachableMints := mintHealthTracker.GetReachableMintConfigs()
@@ -1536,6 +1545,13 @@ func (m *Merchant) stopPayoutAndJanitor() {
 //     balance stays in the wallet and the next cycle after the mint answers
 //     again picks it up — this is a delay, not a loss of value.
 func (m *Merchant) runPayoutForMint(mintConfig config_manager.MintConfig) {
+	if isClosing, _ := m.mintHealthTracker.IsClosing(mintConfig.URL); isClosing {
+		// Closing/sunset mints are not normal payout targets: run the guarded
+		// migration state machine instead (warn-only unless auto_migrate is
+		// explicitly enabled).
+		m.autoHandleClosingMint(mintConfig.URL)
+		return
+	}
 	if !m.mintHealthTracker.IsReachable(mintConfig.URL) {
 		return
 	}
@@ -2244,16 +2260,32 @@ func CreateAdvertisement(configManager *config_manager.ConfigManager, tracker *M
 	}
 
 	for _, mintConfig := range advertisedMints {
+		// The advertised unit must be the one inside the token a customer
+		// holds, which is the unit the mint issues, not the unit the operator
+		// prices in. On a satoshi mint those are the same string. On a hashpool
+		// mint they are not: PriceUnit is "sat" while the mint issues
+		// "hash_<64hex>_<epoch>", and advertising "sat" there means no token a
+		// miner holds can ever match. An ESP32 does the same comparison on the
+		// other side, verbatim from nucula_wallet_unit(), so a gateway that
+		// rewrites this field ends interop before the first request.
+		// Empty Unit means sat: every pre-existing config is a satoshi mint, so
+		// there the price unit is the advertised unit. Either way the value is
+		// canonicalised — a config may spell a unit "MB" or " sats ", and the
+		// advertisement must speak the protocol's vocabulary in both cases. A
+		// non-canonical spelling looks correct to a human and never matches the
+		// unit inside a real token, which is the "sats" vs "sat" defect this
+		// canonicalisation exists to prevent. See
+		// config_manager.CanonicalPriceUnit.
+		unit := mintConfig.Unit
+		if strings.TrimSpace(unit) == "" {
+			unit = mintConfig.PriceUnit
+		}
+		unit = config_manager.CanonicalPriceUnit(unit)
 		advertisementEvent.Tags = append(advertisementEvent.Tags, nostr.Tag{
 			"price_per_step",
 			"cashu",
 			fmt.Sprintf("%d", mintConfig.PricePerStep),
-			// Advertise the protocol's spelling, never the config's. A config
-			// that says "sats" must not put "sats" on the wire: consumers
-			// compare this against the "sat" inside the customer's token and a
-			// literal mismatch rejects valid e-cash (the portal reports it as a
-			// keyset rotation). See config_manager.CanonicalPriceUnit.
-			config_manager.CanonicalPriceUnit(mintConfig.PriceUnit),
+			unit,
 			mintConfig.URL,
 			fmt.Sprintf("%d", mintConfig.MinPurchaseSteps),
 		})
@@ -2941,6 +2973,31 @@ func (m *Merchant) awaitClientRegistration(macAddress string) {
 // (bytes against a millisecond allotment), which is a watermark that can never be
 // reached. The record is retired and the purchase starts a fresh clock on the
 // metric the router is configured for.
+// GrantMiningCredit is the merchant-side half of the opt-in mining tariff. It
+// turns a validated, pool-accepted share (already converted to bytes and
+// milliseconds by the mining ledger) into the same session allotment and NDS
+// gate opening a Cashu purchase gets. The configured metric selects which
+// amount is applied; a zero amount is a no-op.
+func (m *Merchant) GrantMiningCredit(macAddress string, bytes, millis uint64) error {
+	if m == nil || m.config == nil {
+		return fmt.Errorf("merchant not initialized")
+	}
+	var amount uint64
+	switch m.config.Metric {
+	case "milliseconds":
+		amount = millis
+	case "bytes":
+		amount = bytes
+	default:
+		return fmt.Errorf("unsupported metric for mining credit: %s", m.config.Metric)
+	}
+	if amount == 0 {
+		return nil
+	}
+	_, err := m.grantSessionAccess(macAddress, amount)
+	return err
+}
+
 func (m *Merchant) AddAllotment(macAddress, metric string, amount uint64) (*CustomerSession, error) {
 	macAddress = NormalizeMACAddress(macAddress)
 

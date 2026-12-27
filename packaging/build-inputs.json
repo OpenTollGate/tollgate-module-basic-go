@@ -2,21 +2,21 @@
   "schema": 1,
   "comment": "Immutable build inputs for reproducible tollgate-wrt artifacts. Every byte-affecting external input is pinned here. Update intentionally (see docs/reproducible-builds.md); never point portal.commit at a floating ref.",
   "go": {
-    "version": "1.26.10",
+    "version": "1.26.12",
     "comment": "The toolchain that compiles the shipped binaries. SOURCE OF TRUTH: the official golang of the pinned OpenWrt SDK release's packages feed (see .openwrt_sdk.go_per_release) \u2014 the feed defines it, so our binaries are reproducible against the SDK's own toolchain; never a minor of our own choosing (#448). scripts/sdk-go-version.sh check enforces it against the live feeds; update re-derives it.",
     "tarball_linux_amd64": {
-      "url": "https://go.dev/dl/go1.26.10.linux-amd64.tar.gz",
-      "sha256": "ccfe7ae822d2c2f41f4fe7c956199967a4dac22d0ee0d2b2bfdb440aab3b20c5"
+      "url": "https://go.dev/dl/go1.26.12.linux-amd64.tar.gz",
+      "sha256": "625e6b3f7170876645a980a9c5813c1bba8b3182ba2d06f002b8dcbb599b9f1f"
     }
   },
   "gonuts": {
     "repo": "https://github.com/OpenTollGate/gonuts-tollgate",
-    "version": "v0.17.0",
+    "version": "v0.17.1",
     "comment": "The wallet fork every Go module pins IDENTICALLY. tests/contract/check-gonuts-pin.py enumerates carriers by glob (never a hand list) and fails on any disagreement with this value; scripts/bump-gonuts.sh rewrites manifest and every carrier together. Before a release is cut, release-check verifies this is the fork's latest stable tag. Pseudo-version integration pins are for branches only and must not outlive their tag on main."
   },
   "cdk_go": {
     "repo": "https://github.com/cashubtc/cdk-go",
-    "version": "v0.18.3",
+    "version": "v0.18.8",
     "comment": "The upstream Cashu CDK Go module every carrier pins IDENTICALLY (the post-#1190 state; main's v0.17.3/v0.18.1 split across carriers is exactly the drift this key exists to end). tests/contract/check-cdkgo-pin.py enumerates carriers by glob (never a hand list), REFUSES any replace of the module path (a fork replace voids the pin \u2014 #1149), and fails on any disagreement with this value; scripts/bump-cdkgo.sh rewrites manifest and every carrier together. Before a release is cut, release-check verifies this is upstream's latest stable tag."
   },
   "node": {
@@ -39,7 +39,7 @@
   },
   "portal": {
     "repo": "https://github.com/OpenTollGate/tollgate-captive-portal-site.git",
-    "commit": "38206d78ca7e053e4f9ea3eabddf8e9f8810fd3a"
+    "commit": "24e2b55e9b9ca00aeb746b348e6f871ef2160ea6"
   },
   "nodogsplash": {
     "comment": "The captive-portal daemon the module gates the network THROUGH. A RUNTIME dependency, not a byte of ours: we ship no part of it, we ship a DEPENDS on it (packaging/Makefile) and the SDK/feed resolves which one that is. Until this pin existed nothing in the repo named the version, so a feed bump silently changed what we ship. SOURCE OF TRUTH: the OpenWrt feed branch of each era (openwrt/routing, branch openwrt-<series>), which is what the era's digest-pinned SDK compiles against and what a router installs from. tests/contract/check-nodogsplash-pin.py audits this block three ways (offline identity, live feed, resolved artifact) and REFUSES on mismatch; it never edits, because bumping the daemon is a decision with its own risk, not a refresh.",
@@ -57,7 +57,7 @@
         "feed_branch": "openwrt-25.12",
         "downloads_arch": "x86_64",
         "source_hash": "908d3674e93726fdcefb4c3b6705c745753435df9d46425781a57e3f6b417797",
-        "comment": "The only FEATURE target (25.12/apk). PKG_VERSION/PKG_RELEASE of openwrt/routing@openwrt-25.12; the released 25.12.0 feed publishes nodogsplash-5.0.2-r2.apk. source_hash is the feed recipe's PKG_HASH — the tarball the SDK unpacks. downloads_arch is the arch whose released-feed index is read to prove the package is PUBLISHED (the version is arch-independent; x86_64 always exists)."
+        "comment": "The only FEATURE target (25.12/apk). PKG_VERSION/PKG_RELEASE of openwrt/routing@openwrt-25.12; the released 25.12.0 feed publishes nodogsplash-5.0.2-r2.apk. source_hash is the feed recipe's PKG_HASH \u2014 the tarball the SDK unpacks. downloads_arch is the arch whose released-feed index is read to prove the package is PUBLISHED (the version is arch-independent; x86_64 always exists)."
       },
       "ipk": {
         "version": "5.0.2",
@@ -71,7 +71,7 @@
       }
     },
     "era_divergence": "The two eras DO resolve different packaging releases of the same upstream version: apk 5.0.2-r2, ipk 5.0.2-r1 (the -r2 bump landed on the 25.12 branch only). That is why this pin is per-era rather than one string: a single value would be a false equality, passing for one lane while naming a package the other lane does not publish. Any consumer that names a nodogsplash version with a -rN suffix must name one of these two, and tests/contract/check-nodogsplash-pin.py reports which era each carrier matched instead of collapsing them.",
-    "rebuild": "Bumping this pin is NOT the way to get a fix: scripts/* do not rewrite it. Raise the feed's PKG_RELEASE upstream, or carry a deliberate decision (changelog fragment + ADR) — the daemon's behaviour is what every gate, session and pre-auth allow-list in this repo was bench-verified against, so a version change is a re-verification event."
+    "rebuild": "Bumping this pin is NOT the way to get a fix: scripts/* do not rewrite it. Raise the feed's PKG_RELEASE upstream, or carry a deliberate decision (changelog fragment + ADR) \u2014 the daemon's behaviour is what every gate, session and pre-auth allow-list in this repo was bench-verified against, so a version change is a re-verification event."
   },
   "openwrt_sdk": {
     "image": "openwrt/sdk",
@@ -79,7 +79,7 @@
       "_comment": "Official Go toolchain of each OpenWrt release line, as shipped by that line's openwrt/packages feed (branch openwrt-<series>). scripts/sdk-go-version.sh check|update audits these against the live feed; the pinned .go.version must match the entry of the pinned .release's series. In-SDK Go builds on 23.05/24.10 additionally require the tree's language minimum (generated into packaging/build-contract.json, go.minimum \u2014 1.26.0 today) to be <= these versions, so only 25.x qualifies.",
       "23.05": "1.21.13",
       "24.10": "1.23.12",
-      "25.12": "1.26.10"
+      "25.12": "1.26.12"
     },
     "releases": {
       "apk": {

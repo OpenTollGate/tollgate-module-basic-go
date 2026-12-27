@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/OpenTollGate/tollgate-module-basic-go/src/cli/addressplan"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/config_manager"
 )
 
@@ -17,7 +18,7 @@ func (s *CLIServer) handleNetworkCommand(args []string, flags map[string]string)
 	if len(args) == 0 {
 		return CLIResponse{
 			Success:   false,
-			Error:     "Network command requires a subcommand (private)",
+			Error:     "Network command requires a subcommand (private, address-plan)",
 			Timestamp: time.Now(),
 		}
 	}
@@ -26,12 +27,36 @@ func (s *CLIServer) handleNetworkCommand(args []string, flags map[string]string)
 	switch subcommand {
 	case "private":
 		return s.handlePrivateNetworkCommand(args[1:], flags)
+	case "address-plan":
+		return s.handleNetworkAddressPlan()
 	default:
 		return CLIResponse{
 			Success:   false,
-			Error:     fmt.Sprintf("Unknown network subcommand: %s (supported: private)", subcommand),
+			Error:     fmt.Sprintf("Unknown network subcommand: %s (supported: private, address-plan)", subcommand),
 			Timestamp: time.Now(),
 		}
+	}
+}
+
+// handleNetworkAddressPlan returns the read-only router address inventory and
+// collision report. It never mutates configuration; collision warnings are
+// logged so an operator sees them without polling the board.
+func (s *CLIServer) handleNetworkAddressPlan() CLIResponse {
+	plan := addressplan.Collect()
+	if !plan.Clear {
+		for _, c := range plan.Conflicts {
+			cliLogger.WithFields(map[string]interface{}{
+				"code":        c.Code,
+				"message":     c.Message,
+				"remediation": c.Remediation,
+			}).Warn("Address plan conflict detected")
+		}
+	}
+	return CLIResponse{
+		Success:   true,
+		Message:   plan.Summary(),
+		Data:      plan,
+		Timestamp: time.Now(),
 	}
 }
 

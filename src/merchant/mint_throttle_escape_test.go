@@ -45,6 +45,10 @@ func throttledKeysetsServer(t *testing.T, status func() int, retryAfter func() s
 	t.Helper()
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/info" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		atomic.AddInt32(hits, 1)
 		code := status()
 		if code == http.StatusOK {
@@ -96,7 +100,7 @@ func TestProbe429WithRetryAfterMapsToThrottled(t *testing.T) {
 
 	tracker := newTestTracker(mintConfigWithURLs(srv), nil)
 
-	outcome, wait := tracker.probeMintOutcome(srv, nil)
+	outcome, wait, _ := tracker.probeMintOutcome(srv, nil)
 	if outcome != probeThrottled {
 		t.Fatalf("a 429 carrying Retry-After mapped to %v; want probeThrottled — the mint answered, so it is up", outcome)
 	}

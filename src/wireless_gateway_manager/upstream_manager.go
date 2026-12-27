@@ -44,13 +44,22 @@ type UpstreamManager struct {
 	failMu               sync.Mutex
 	consecutiveFails     int
 	cooldownUntil        time.Time
-	connectivityCheckFn  func() bool
-	connectivityProbeFn  func() ConnectivityResult
+	// postSwitchVerifyFn overrides the detached post-switch verification. Tests
+	// that are not asserting on it inject a no-op; tests that are call
+	// WaitBackground instead of racing it. nil means the real verification.
+	postSwitchVerifyFn  func(ssid, bssid string, generation uint64)
+	connectivityCheckFn func() bool
+	connectivityProbeFn func() ConnectivityResult
 	// Command/proof seams keep manager control-flow tests off the host network.
-	runCommandFn       func(string, ...string) ([]byte, error)
-	tollGateProbeFn    func(string) bool
-	now                func() time.Time
-	portalMu           sync.Mutex
+	runCommandFn    func(string, ...string) ([]byte, error)
+	tollGateProbeFn func(string) bool
+	now             func() time.Time
+	portalMu        sync.Mutex
+	// verifyWG tracks in-flight post-switch verification goroutines so
+	// Stop() can wait them out (#1243): a leaked verifier outlives teardown
+	// and touches the connector after its owner is gone.
+	verifyWG           sync.WaitGroup
+	stopOnce           sync.Once
 	portalLogin        portalLoginEpisode
 	tollGateGeneration atomic.Uint64
 	// fallbackVerifyFn overrides the post-switch route+connectivity check for
@@ -61,6 +70,16 @@ type UpstreamManager struct {
 	// the Start loop — no shared lock, hence atomic.
 	isTollGateConnection atomic.Bool
 	DiscoveryLog         *DiscoveryLogger
+	// apHealth runs on the fast-check tick under writerMu; nil keeps unit
+	// tests and older callers unchanged until main wires the monitor.
+	apHealth *APHealthMonitor
+}
+
+// SetAPHealthMonitor attaches the AP health watchdog. It is invoked from the
+// connectivity tick under the writer lease, so a recovery radio reload never
+// races a manual upstream operation.
+func (um *UpstreamManager) SetAPHealthMonitor(m *APHealthMonitor) {
+	um.apHealth = m
 }
 
 type ConfigReadResult struct {
@@ -274,7 +293,7 @@ func (um *UpstreamManager) startupConnectivityCheck() {
 		}) {
 			return
 		}
-		go um.verifyPostSwitchConnectivity(candidate.SSID, candidate.BSSID, verifiedGeneration)
+		um.spawnPostSwitchVerify(candidate.SSID, candidate.BSSID, verifiedGeneration)
 		switched = true
 		break
 	}
@@ -347,7 +366,11 @@ func (um *UpstreamManager) Start(ctx context.Context) {
 }
 
 func (um *UpstreamManager) Stop() {
-	close(um.stopChan)
+	um.stopOnce.Do(func() { close(um.stopChan) })
+	// Wait out in-flight post-switch verification goroutines (#1243): they
+	// call connector methods whose owner may otherwise already be gone. The
+	// verifiers are bounded by their own probe budgets, so this wait is too.
+	um.verifyWG.Wait()
 }
 
 func (um *UpstreamManager) PauseConnectivityChecks(d time.Duration) {
@@ -599,10 +622,28 @@ func (um *UpstreamManager) runScanCycleGeneration(generation uint64, activeIface
 			}) {
 				return
 			}
-			go um.verifyPostSwitchConnectivity(candidate.SSID, candidate.BSSID, verifiedGeneration)
+			um.spawnPostSwitchVerify(candidate.SSID, candidate.BSSID, verifiedGeneration)
 		}
 	}
 }
+
+// spawnPostSwitchVerify starts the detached post-switch check and tracks it.
+func (um *UpstreamManager) spawnPostSwitchVerify(ssid, bssid string, generation uint64) {
+	verify := um.postSwitchVerifyFn
+	if verify == nil {
+		verify = um.verifyPostSwitchConnectivity
+	}
+	um.verifyWG.Add(1)
+	go func() {
+		defer um.verifyWG.Done()
+		verify(ssid, bssid, generation)
+	}()
+}
+
+// WaitBackground blocks until detached post-switch verification has finished.
+// Production never calls it; tests use it so the check is observed rather than
+// raced, and so it cannot outlive the test that started it.
+func (um *UpstreamManager) WaitBackground() { um.verifyWG.Wait() }
 
 func (um *UpstreamManager) waitForDefaultRoute(timeout time.Duration) bool {
 	deadline := time.Now().Add(timeout)

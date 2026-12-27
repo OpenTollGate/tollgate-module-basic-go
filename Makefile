@@ -1,4 +1,4 @@
-.PHONY: portal-build reproducibility-test reproducibility-variance go-battery test release-check release-check-fast cold-battery manual-check package-ipk package-apk
+.PHONY: portal-build reproducibility-test reproducibility-variance go-battery test release-check release-check-fast cold-battery manual-check package-ipk package-apk audit-feeds
 
 # Package target defaults. Override on the command line:
 #   make package-ipk ARCH=aarch64_cortex-a53
@@ -68,10 +68,24 @@ package-apk: portal-build
 	@SDK_TAG=$(SDK_TAG) PACKAGE_FORMAT=apk ARTIFACT_DIR=$(ARTIFACT_DIR) \
 	  bash scripts/build-sdk-package.sh
 
+# Audit the pinned Go toolchain against the sources it is derived from: the
+# golang of the OpenWrt packages feed branch each SDK era builds with
+# (openwrt-<series>: lang/golang/golang-values.mk GO_DEFAULT_VERSION, then
+# lang/golang/golang<major.minor>/Makefile GO_VERSION_PATCH), the released feed
+# of the pinned SDK release, and the go.dev/dl digest of the pinned tarball.
+# Read-only, anonymous HTTPS; exit 1 on drift with the cure named. The same
+# script runs in the pre-commit hook and in both repro-check lanes (push, and
+# the scheduled/dispatch `feeds` job of .github/workflows/repro-check.yml).
+audit-feeds:
+	@scripts/sdk-go-version.sh check
+
 # Reproducibility check: build an artifact twice in independent clean roots
 # and require byte-identical output. T = binaries | portal | ipk | ipk-upx | apk
 # ARCH = x86_64 (default) | aarch64_cortex-a53 | arm_cortex-a7 | mips_24kc |
 #        mipsel_24kc | aarch64_cortex-a72
+# T = sdk-parity builds the SDK package in one root and the binaries in the
+# other and requires the package payload to BE those binaries (TG_PACKAGE_FORMAT
+# = apk | ipk selects the SDK era; needs docker).
 reproducibility-test:
 	@bash scripts/repro-test.sh "$(T)" "$(ARCH)"
 
