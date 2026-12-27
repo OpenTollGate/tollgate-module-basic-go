@@ -13,7 +13,7 @@ func (s *CLIServer) handleConfigCommand(args []string, flags map[string]string) 
 	if len(args) == 0 {
 		return CLIResponse{
 			Success:   false,
-			Error:     "Config command requires a subcommand (get, set, apply, schema, save, save-identities)",
+			Error:     "Config command requires a subcommand (get, set, apply, schema, transport-status, save, save-identities)",
 			Timestamp: time.Now(),
 		}
 	}
@@ -35,6 +35,8 @@ func (s *CLIServer) handleConfigCommand(args []string, flags map[string]string) 
 		return s.handleConfigApply()
 	case "schema":
 		return s.handleConfigSchema()
+	case "transport-status":
+		return s.handleTransportStatus()
 	case "save":
 		if len(args) < 2 {
 			return CLIResponse{
@@ -56,7 +58,7 @@ func (s *CLIServer) handleConfigCommand(args []string, flags map[string]string) 
 	default:
 		return CLIResponse{
 			Success:   false,
-			Error:     fmt.Sprintf("Unknown config subcommand: %s (supported: get, set, apply, schema, save, save-identities)", subcommand),
+			Error:     fmt.Sprintf("Unknown config subcommand: %s (supported: get, set, apply, schema, transport-status, save, save-identities)", subcommand),
 			Timestamp: time.Now(),
 		}
 	}
@@ -95,6 +97,13 @@ func (s *CLIServer) handleConfigGet() CLIResponse {
 		},
 		Timestamp: time.Now(),
 	}
+}
+
+// TransportCapabilities reports the runtime evidence the transport status
+// calculator needs. It is intentionally an injectable seam: PR 1 adds no
+// probes or mutations, while later runtime PRs can supply real evidence.
+type TransportCapabilities interface {
+	TransportCapabilities() config_manager.TransportCapabilities
 }
 
 // handleConfigApply converges every declared operator setting onto this router
@@ -177,6 +186,20 @@ func (s *CLIServer) handleConfigSet(key, value string) CLIResponse {
 		Data:      data,
 		Timestamp: time.Now(),
 	}
+}
+
+func (s *CLIServer) handleTransportStatus() CLIResponse {
+	if s.configManager == nil || s.configManager.GetConfig() == nil {
+		return CLIResponse{Success: false, Error: "Config manager not available", Timestamp: time.Now()}
+	}
+	// Absent probe evidence is deliberately all-false: optional transport
+	// modes remain fail-closed rather than being inferred from config alone.
+	capabilities := config_manager.TransportCapabilities{}
+	if provider, ok := s.scanner.(TransportCapabilities); ok {
+		capabilities = provider.TransportCapabilities()
+	}
+	status := config_manager.ComputeTransportStatus(*s.configManager.GetConfig(), capabilities)
+	return CLIResponse{Success: true, Message: "Transport status", Data: status, Timestamp: time.Now()}
 }
 
 func (s *CLIServer) handleConfigSchema() CLIResponse {
@@ -304,6 +327,13 @@ func (s *CLIServer) handleConfigSave(jsonStr string) CLIResponse {
 		return CLIResponse{
 			Success:   false,
 			Error:     fmt.Sprintf("Invalid mining.listen_port: %d out of range 1..65535", cfg.Mining.ListenPort),
+			Timestamp: time.Now(),
+		}
+	}
+	if err := config_manager.ValidateNetworkIntent(cfg); err != nil {
+		return CLIResponse{
+			Success:   false,
+			Error:     fmt.Sprintf("Invalid network configuration: %v", err),
 			Timestamp: time.Now(),
 		}
 	}
