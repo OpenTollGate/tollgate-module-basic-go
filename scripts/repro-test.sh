@@ -152,11 +152,16 @@ run_in_root() {
                   -trimpath -buildvcs=false -ldflags="$CLI_LDFLAGS"
                 # The CVM daemon: third contract binary (no version ldflags —
                 # its identity travels in the CEP-6 announcement pubkey).
+                # Strip-only -s -w, like its siblings: the SDK used to strip
+                # it for us (rstrip → sstrip, 12.2 → 9.1 MB on mipsel) and
+                # an SDK that no longer rewrites binaries means the recipe
+                # must do its own stripping — an unstripped daemon would
+                # ship 3 MB larger than before.
                 # T=binaries compares the full shipped set; the contract
                 # fence (check-build-contract.py) keeps this list honest.
                 CGO_ENABLED=0 GOOS=linux GOARCH=$GOARCH GOARM=${GOARM:-} GOMIPS=${GOMIPS:-} \
                   go build -C src/cmd/tollgate-cvm -o "$ROOT/out/tollgate-cvm" \
-                  -trimpath -buildvcs=false
+                  -trimpath -buildvcs=false -ldflags="-s -w"
                 ;;
             portal)
                 PORTAL_DIR="$ROOT/portal-src" OUTPUT_DIR="$ROOT/out-portal" \
