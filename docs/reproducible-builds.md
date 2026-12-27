@@ -73,7 +73,7 @@ and how to verify a build yourself.
 | TollGate source commit | the git commit being built (`SOURCE_DATE_EPOCH` derives from it) |
 | Captive portal commit | `packaging/build-inputs.json` → `.portal.commit` (an immutable SHA; floating refs are rejected) |
 | `SOURCE_DATE_EPOCH` | default = TollGate HEAD commit timestamp (`git log -1 --format=%ct HEAD`); export to override (e.g. to reproduce a historical release) |
-| Go toolchain | `.go.version` (exact patch, e.g. `1.26.8`) + verified tarball sha256. Must equal the official golang of the pinned SDK release's packages feed — see "SDK Go alignment" below |
+| Go toolchain | `.go.version` (exact patch, e.g. `1.26.12`) + verified tarball sha256. Must equal the official golang of the pinned SDK release's packages feed — see "SDK Go alignment" below |
 | Node | `.node.version` (the portal's declared engine, e.g. `22.17.0`) + sha256 |
 | npm | `.npm.version` (bundled with the pinned Node; verified at build time) |
 | UPX (compressed builds) | `.upx.version` + tarball sha256, fetched by `scripts/fetch-upx.sh` |
@@ -336,9 +336,9 @@ feed the digest-pinned SDK image resolves against. `build-inputs.json`
 records that mapping:
 
 - `.openwrt_sdk.go_per_release` — official golang per release line
-  (23.05 → 1.21.13, 24.10 → 1.23.12, 25.12 → 1.26.8 at the time of
-  writing), maintained by `scripts/sdk-go-version.sh update` from the live
-  feed branches.
+  (23.05 → 1.21.13, 24.10 → 1.23.12, 25.12 → 1.26.12 at the time of
+  writing, 2026-12-27), maintained by `scripts/sdk-go-version.sh update`
+  from the live feed branches.
 - `.go.version` — the toolchain this repository builds with; it must equal
   the released feed's golang of the pinned `.openwrt_sdk.release`.
 
