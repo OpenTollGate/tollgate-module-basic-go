@@ -17,6 +17,7 @@ import (
 
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/config_manager"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/merchant"
+	"github.com/OpenTollGate/tollgate-module-basic-go/src/reputation"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/wireless_gateway_manager"
 	"github.com/sirupsen/logrus"
 )
@@ -43,6 +44,7 @@ type CLIServer struct {
 	scanner          wireless_gateway_manager.ScannerInterface
 	upstreamManager  *wireless_gateway_manager.UpstreamManager
 	peeringProvider  PeeringStatusProvider
+	reputation       *reputation.Store
 	startTime        time.Time
 	listener         net.Listener
 	// running is read by the accept loop (another goroutine) and written
@@ -88,6 +90,12 @@ func NewCLIServer(configManager *config_manager.ConfigManager, merchantProvider 
 // admin board. It is optional: a CLI-only build still answers with no peers.
 func (s *CLIServer) SetPeeringStatusProvider(p PeeringStatusProvider) {
 	s.peeringProvider = p
+}
+
+// SetReputationStore wires the local upstream history read by
+// `tollgate upstream reputation` and the peering state chip. nil disables it.
+func (s *CLIServer) SetReputationStore(store *reputation.Store) {
+	s.reputation = store
 }
 
 func (s *CLIServer) manualPauseDuration() time.Duration {
@@ -843,6 +851,12 @@ func (s *CLIServer) handleUpstreamCommand(args []string, flags map[string]string
 		}
 	}
 
+	// Reputation is local history, not a Wi-Fi operation: it must answer even
+	// when the connector is unavailable.
+	if args[0] == "reputation" {
+		return s.handleUpstreamReputation(flags)
+	}
+
 	if s.connector == nil {
 		return CLIResponse{
 			Success:   false,
@@ -873,7 +887,7 @@ func (s *CLIServer) handleUpstreamCommand(args []string, flags map[string]string
 	default:
 		return CLIResponse{
 			Success:   false,
-			Error:     fmt.Sprintf("Unknown upstream subcommand: %s (supported: scan, connect, list-upstream, remove-upstream, known)", subcommand),
+			Error:     fmt.Sprintf("Unknown upstream subcommand: %s (supported: scan, connect, list-upstream, remove-upstream, known, reputation)", subcommand),
 			Timestamp: time.Now(),
 		}
 	}

@@ -50,6 +50,10 @@ type UpstreamSession struct {
 	// Dependencies
 	configManager    *config_manager.ConfigManager
 	merchantProvider merchant_types.MerchantProvider
+	// pubkey is the upstream advertisement key; recorder observes this
+	// session for the local reputation history. Both may be empty/nil.
+	pubkey   string
+	recorder SessionRecorder
 
 	// Cold-start bootstrap (#239): armed when reseller mode is active, no
 	// upstream session is up and the wallet has no balance at the upstream's
@@ -72,6 +76,7 @@ func NewUpstreamSession(
 	adInfo *tollgate_protocol.AdvertisementInfo,
 	configManager *config_manager.ConfigManager,
 	merchantProvider merchant_types.MerchantProvider,
+	recorder SessionRecorder,
 ) (*UpstreamSession, error) {
 	// Get config for renewal offsets
 	config := configManager.GetConfig()
@@ -119,6 +124,10 @@ func NewUpstreamSession(
 		}).Info("♻️  Existing upstream session detected - resuming tracking without new payment")
 	}
 
+	pubkey := ""
+	if advertisement != nil {
+		pubkey = advertisement.PubKey
+	}
 	session := &UpstreamSession{
 		GatewayIP:         gatewayIP,
 		Advertisement:     advertisement,
@@ -134,6 +143,8 @@ func NewUpstreamSession(
 		UsageTracker:      nil,
 		configManager:     configManager,
 		merchantProvider:  merchantProvider,
+		pubkey:            pubkey,
+		recorder:          recorder,
 	}
 
 	if !hasExistingSession {
@@ -214,6 +225,13 @@ func (s *UpstreamSession) StartUsageTracker(interfaceName string) error {
 		s.RenewalOffset,
 		renewalCallback,
 	)
+	if s.recorder != nil {
+		pubkey := s.pubkey
+		recorder := s.recorder
+		tracker.SetObserver(func(usage, allotment uint64, pollErr error) {
+			recorder.UsageObserved(pubkey, usage, allotment, pollErr)
+		})
+	}
 
 	// Start the tracker
 	err := tracker.Start()
@@ -341,6 +359,12 @@ func (s *UpstreamSession) HandleRenewal(currentUsage uint64) error {
 	s.LastPaymentAt = time.Now()
 	s.PaymentCount++
 	s.TotalSpent += steps * s.SelectedPricing.PricePerStep
+
+	// The reputation history observes the purchase. It must never be able to
+	// fail the payment: the recorder is a passive sink.
+	if s.recorder != nil {
+		s.recorder.PaymentSucceeded(s.pubkey, steps*s.SelectedPricing.PricePerStep, allotment, time.Now().UTC())
+	}
 
 	// Notify tracker of new allotment
 	// TODO: Update tracker interface to accept UpstreamSession or just allotment value
@@ -544,7 +568,16 @@ func (s *UpstreamSession) recoverToken(token string, originalErr error) {
 // Stop stops the session (stops tracker and marks as expired)
 // This is the main cleanup method
 func (s *UpstreamSession) Stop() {
+	s.stop("stop")
+}
+
+// stop is Stop with a reason for the reputation history. The interface's
+// Stop() keeps its old name; the disconnect path uses the reason.
+func (s *UpstreamSession) stop(reason string) {
 	s.StopUsageTracker()
+	if s.recorder != nil && s.pubkey != "" {
+		s.recorder.SessionEnded(s.pubkey, reason)
+	}
 }
 
 // selectCompatiblePricingWithFunds finds a pricing option that matches our available mints

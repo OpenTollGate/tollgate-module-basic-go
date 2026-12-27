@@ -43,6 +43,7 @@ require (
 	github.com/ImVexed/fasturl v0.0.0-20230304231329-4e41488060f3 // indirect
 	github.com/OpenTollGate/gonuts-tollgate v0.17.0 // indirect
 	github.com/OpenTollGate/tollgate-module-basic-go/src/lightning v0.0.0-00010101000000-000000000000 // indirect
+	github.com/OpenTollGate/tollgate-module-basic-go/src/reputation v0.0.0
 	github.com/OpenTollGate/tollgate-module-basic-go/src/tollgate_protocol v0.0.0 // indirect
 	github.com/OpenTollGate/tollgate-module-basic-go/src/tollwallet v0.0.0 // indirect
 	github.com/aead/chacha20 v0.0.0-20180709150244-8b13a72661da // indirect
@@ -137,3 +138,5 @@ require (
 	golang.org/x/tools v0.49.0 // indirect
 	pgregory.net/rapid v1.2.0 // indirect
 )
+
+replace github.com/OpenTollGate/tollgate-module-basic-go/src/reputation => ./reputation

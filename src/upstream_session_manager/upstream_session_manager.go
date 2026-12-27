@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/config_manager"
 	merchant_types "github.com/OpenTollGate/tollgate-module-basic-go/src/merchant_types"
@@ -31,11 +32,13 @@ type UpstreamSessionManager struct {
 	merchantProvider merchant_types.MerchantProvider
 	gateways         map[string]*Gateway
 	tollGateProber   TollGateProber
+	recorder         SessionRecorder
 	mu               sync.RWMutex
 }
 
-// NewUpstreamSessionManager creates a new upstream_session_manager instance
-func NewUpstreamSessionManager(configManager *config_manager.ConfigManager, merchantProvider merchant_types.MerchantProvider) (UpstreamSessionManagerInterface, error) {
+// NewUpstreamSessionManager creates a new upstream_session_manager instance.
+// recorder may be nil; it only observes sessions and never gates payments.
+func NewUpstreamSessionManager(configManager *config_manager.ConfigManager, merchantProvider merchant_types.MerchantProvider, recorder SessionRecorder) (UpstreamSessionManagerInterface, error) {
 	if merchantProvider == nil {
 		return nil, fmt.Errorf("merchantProvider is nil")
 	}
@@ -52,6 +55,7 @@ func NewUpstreamSessionManager(configManager *config_manager.ConfigManager, merc
 		merchantProvider: merchantProvider,
 		gateways:         make(map[string]*Gateway),
 		tollGateProber:   tollGateProber,
+		recorder:         recorder,
 	}
 
 	logger.Info("UpstreamSessionManager initialized successfully")
@@ -132,6 +136,12 @@ func (c *UpstreamSessionManager) HandleGatewayConnected(interfaceName, macAddres
 		}()
 	}
 
+	// A validated advertisement is the point at which this upstream becomes
+	// known to the reputation history. The recorder is passive.
+	if c.recorder != nil {
+		c.recorder.UpstreamSeen(event.PubKey, gatewayIP, time.Now().UTC())
+	}
+
 	// Create session - it handles everything (pricing selection, payments, tracking)
 	session, err := NewUpstreamSession(
 		gatewayIP,
@@ -140,6 +150,7 @@ func (c *UpstreamSessionManager) HandleGatewayConnected(interfaceName, macAddres
 		adInfo,
 		c.configManager,
 		c.merchantProvider,
+		c.recorder,
 	)
 	if err != nil {
 		logger.WithFields(logrus.Fields{
@@ -172,7 +183,7 @@ func (c *UpstreamSessionManager) HandleDisconnect(interfaceName string) error {
 	// Find and stop sessions on this interface
 	for gatewayIP, gateway := range c.gateways {
 		if gateway.InterfaceName == interfaceName && gateway.Session != nil {
-			gateway.Session.Stop()
+			gateway.Session.stop("disconnect")
 			gateway.Session = nil
 			disconnectedCount++
 

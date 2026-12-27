@@ -22,6 +22,7 @@ require (
 	github.com/OpenTollGate/gonuts-tollgate v0.17.0 // indirect
 	github.com/OpenTollGate/tollgate-module-basic-go/src/identity v0.0.0
 	github.com/OpenTollGate/tollgate-module-basic-go/src/lightning v0.0.0-00010101000000-000000000000 // indirect
+	github.com/OpenTollGate/tollgate-module-basic-go/src/reputation v0.0.0
 	github.com/OpenTollGate/tollgate-module-basic-go/src/tollwallet v0.0.0 // indirect
 	github.com/OpenTollGate/tollgate-module-basic-go/src/utils v0.0.0 // indirect
 	github.com/OpenTollGate/tollgate-module-basic-go/src/valve v0.0.0 // indirect
@@ -116,3 +117,5 @@ replace (
 )
 
 replace github.com/OpenTollGate/tollgate-module-basic-go/src/identity => ../identity
+
+replace github.com/OpenTollGate/tollgate-module-basic-go/src/reputation => ../reputation

@@ -42,6 +42,7 @@ tollgate upstream remove <SSID>           Remove a disabled upstream STA
 tollgate upstream known                   Known TollGate peers from scan history
 tollgate upstream status                  Live peer session / SAT spend
 tollgate upstream disconnect              Stop peering; fall back to a known good non-TollGate upstream
+tollgate upstream reputation              This router's own history with upstreams (worked / avoid)
 
 tollgate config get                       Print current config + identities
 tollgate config set <key> <value>         Set one value by dot-path
@@ -952,6 +953,36 @@ tollgate identity provision-fips  # keep the merchant identity; write it as the 
 Publishing a FIPS advert is **not** implied by a matching key. A TollGate does
 not speak the fips-exit tunnel/payment protocol; a `d=fips-exit` advert would
 list it as an exit that then fails to serve.
+
+## Upstream reputation (local history)
+
+TollGate keeps the router's own experience with each upstream it used. This is
+the local half of the fips-exit reputation design: states, not a score, and no
+probing.
+
+```sh
+tollgate upstream reputation
+```
+
+For each upstream it shows:
+
+- `worked` — at least one recent session reached it, and no rule says avoid;
+- `avoid` — the newest three sessions did not reach it and they were on at
+  least two days, or the packages it did not serve weigh more (in sats) than
+  those it served;
+- `nothing` — not enough recent history to say either way.
+
+The history is the router's own sessions and purchases, keyed by the upstream
+advertisement pubkey. It holds at most 50 sessions and 50 packages per
+upstream, 200 upstreams, and 90 days for the verdict (sessions are retained for
+a year). It is stored at `/etc/tollgate/reputation.db` with mode 0600 and is
+not the wallet database. Writes happen at session end and hourly, not on every
+usage poll.
+
+Published reports and certificates are a separate, warn-only layer: they may
+be shown beside this state, but they never turn into `avoid` by themselves. The
+reader for that layer lands separately. No customer identifier is stored here;
+the history names upstreams, not the people behind them.
 
 ## Client identity, MAC addresses, and what changing one does
 
