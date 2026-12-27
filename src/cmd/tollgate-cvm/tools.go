@@ -42,6 +42,7 @@ func ToolSurface() []Tool {
 		{Name: "wallet_info", Description: "Wallet info: balance and addresses (no key material)", CLICommand: "wallet", CLIArgs: []string{"info"}},
 		{Name: "config_get", Description: "Current configuration (secrets redacted by the service)", CLICommand: "config", CLIArgs: []string{"get"}},
 		{Name: "config_schema", Description: "Configuration schema: every field, its type and editability", CLICommand: "config", CLIArgs: []string{"schema"}},
+		{Name: "transport_status", Description: "Desired/effective transport mode and capability-gated feasibility; no network state is changed", CLICommand: "config", CLIArgs: []string{"transport-status"}},
 		{Name: "private_status", Description: "Private network state: SSID, enabled", CLICommand: "network", CLIArgs: []string{"private", "status"}},
 		{Name: "upstream_list", Description: "Configured upstream STA interfaces", CLICommand: "upstream", CLIArgs: []string{"list-upstream"}},
 		{Name: "upstream_known", Description: "Known upstream networks from the last scan", CLICommand: "upstream", CLIArgs: []string{"known"}},

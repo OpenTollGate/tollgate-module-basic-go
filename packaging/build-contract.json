@@ -6,7 +6,7 @@
     "minimum": "1.26.0",
     "pin": "1.26.10"
   },
-  "portal_commit": "38206d78ca7e053e4f9ea3eabddf8e9f8810fd3a",
+  "portal_commit": "24e2b55e9b9ca00aeb746b348e6f871ef2160ea6",
   "binaries": [
     {
       "name": "tollgate",

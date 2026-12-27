@@ -187,7 +187,7 @@ func TestScanTargetsFromStatus(t *testing.T) {
 	}
 	want := []scanTarget{
 		{Radio: "radio0", Device: "phy0-ap0"},
-		{Radio: "radio1", Device: "phy1-ap0"},
+		{Radio: "radio1", Device: "phy1-sta0"},
 	}
 	if got := scanTargetsFromStatus(status); !reflect.DeepEqual(got, want) {
 		t.Errorf("scanTargetsFromStatus = %v, want %v", got, want)
