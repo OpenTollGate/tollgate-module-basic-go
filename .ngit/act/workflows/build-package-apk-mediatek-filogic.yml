@@ -328,6 +328,10 @@ jobs:
           cp src-checkout/LICENSE "$STAGE/LICENSE"
           install -m 0755 bin/tollgate-wrt "$STAGE/tollgate-wrt"
           install -m 0755 bin/tollgate     "$STAGE/tollgate"
+          # The SDK Makefile's Build/Prepare refuses to package without the
+          # third PREBUILT_* binary; staging two of three killed every apk
+          # shard at package/compile until 2026-12-27.
+          install -m 0755 bin/tollgate-cvm "$STAGE/tollgate-cvm"
           ls -la "$STAGE" | head
 
       # A `container:`/`services:` block is refused by this deployment with

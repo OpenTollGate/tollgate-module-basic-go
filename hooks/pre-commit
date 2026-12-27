@@ -114,7 +114,9 @@ fi
 # carrier (build-sdk-package.sh) missing the CVM daemon the authority
 # already declared. Runs when any authority or carrier moves; downstream
 # feeds consume the contract from the release tarball.
-if git diff --cached --name-only | grep -qE '^packaging/(Makefile|build-inputs\.json|build-contract\.json)$|^scripts/gen-build-contract\.sh|^src/.*/go\.mod$|^packaging/.*\.sh$|^scripts/.*\.sh$'; then
+# The same leg fences the release lanes (workflows and the shard generator):
+# a lane that stages one contract binary must stage them all.
+if git diff --cached --name-only | grep -qE '^packaging/(Makefile|build-inputs\.json|build-contract\.json)$|^scripts/gen-build-contract\.sh|^src/.*/go\.mod$|^packaging/.*\.sh$|^scripts/.*\.sh$|^(\.github|\.ngit/act)/workflows/.*\.yml$|^tests/contract/check-build-contract\.py$'; then
     echo "🔍 Checking the build contract (regeneration + carrier coverage)..."
     python3 tests/contract/check-build-contract.py
 fi

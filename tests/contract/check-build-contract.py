@@ -22,6 +22,9 @@ Checks (exit 1 on any failure):
      committed contract byte-for-byte (a hand edit, a stale contract after
      a PREBUILT_*/go.mod/VERSION change, or a manifest bump without a
      regen all fail here);
+  3. release lanes — every workflow or generator template that builds or
+     stages a contract binary must stage the whole set (the SDK Makefile
+     refuses less; until 2026-12-27 every release lane staged two of three);
   2. carrier coverage — every shell carrier that builds Go binaries must
      reference EVERY contract binary by name, or carry an explicit
      `# contract-exempt:` marker with a reason (discovery by content
@@ -153,6 +156,67 @@ def check_arch_authority() -> None:
     else:
         notes.append(f"arch authority matches ({len(contract_arches)} arches)")
 
+# Release lanes: the workflows and the shard generator. A lane that BUILDS or
+# STAGES one contract binary must build or stage all of them — the SDK Makefile
+# refuses to package without every PREBUILT_*, and an .ipk payload assembled by
+# hand ships exactly what it installs. Until 2026-12-27 every release lane
+# (GitHub compile-binaries / package-ipk / package-apk, ngit stage-1 and the
+# shard templates) compiled and staged two of three: the SDK lanes died at
+# package/compile ("prebuilt CVM daemon not found") and the .ipk lanes shipped
+# no daemon. Shell carriers are content-discovered above; these are listed
+# because no glob distinguishes a lane from a test that merely runs a binary.
+LANE_FILES = (
+    sorted(REPO.glob(".github/workflows/*.yml"))
+    + sorted(REPO.glob(".ngit/act/workflows/*.yml"))
+    + [REPO / "scripts" / "ngit-gen-shards.py"]
+)
+LANE_LINE = re.compile(r"\binstall\b.*\s-m\s+0?755\b|\bgo\s+build\b.*\s-o\s")
+LANE_BIN = re.compile(r"\btollgate-wrt\b|\btollgate-cvm\b|\btollgate(?![-\w])")
+
+
+def check_lanes(bins: list[str]) -> None:
+    # One step (`- name:` … in a workflow or a generator template) is one
+    # staging site: compile-binaries' loop, package-ipk's payload, package-apk's
+    # STAGE, a shard's build — judged per step, because a file whose other
+    # sites name all three must not cover for one that stages two.
+    step_start = re.compile(r"^\s*- name:\s*(.+?)\s*$")
+    for path in LANE_FILES:
+        text = path.read_text(errors="replace")
+        rel = path.relative_to(REPO).as_posix()
+        exempt = EXEMPT_MARKER.search(text)
+        step, staged = "(before the first step)", set()
+        sites: list[tuple[str, set[str]]] = []
+
+        def flush() -> None:
+            if staged:
+                sites.append((step, set(staged)))
+
+        for line in text.splitlines():
+            m = step_start.match(line)
+            if m:
+                flush()
+                step, staged = m.group(1).strip("\"'"), set()
+                continue
+            if LANE_LINE.search(line):
+                staged |= {b.group(0) for b in LANE_BIN.finditer(line)}
+        flush()
+        if not sites:
+            continue
+        if exempt:
+            notes.append(f"{rel}: contract-exempt ({exempt.group(1).strip()})")
+            continue
+        for step, staged in sites:
+            missing = [b for b in bins if b not in staged]
+            if missing:
+                fail(
+                    f"{rel}: step '{step}' stages {sorted(staged)} but never {missing} — "
+                    f"packaging/Makefile requires the whole contract set (its Build/Prepare "
+                    f"refuses without each PREBUILT_*), and "
+                    f"tests/packaging/assert-artifact-contents.sh expects them in the package"
+                )
+            else:
+                notes.append(f"{rel} [{step}]: stages the whole contract set ({len(bins)}/{len(bins)})")
+
 
 def main() -> int:
     if not CONTRACT.is_file():
@@ -168,6 +232,7 @@ def main() -> int:
     check_regeneration()
     check_makefile_authority(bins)
     check_carriers(bins)
+    check_lanes(bins)
     check_arch_authority()
 
     print(f"  contract binaries: {' '.join(bins)}")

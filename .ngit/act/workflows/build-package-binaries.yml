@@ -266,6 +266,16 @@ jobs:
               go build -C src/cmd/tollgate-cli -o "$PWD/bin/$key/tollgate" \
               -trimpath -ldflags="$CLI_LDFLAGS"
 
+            # The CVM daemon: third contract binary, carried in the same
+            # per-arch tarball the shards stage from. Strip-only -s -w like
+            # its siblings (no -X stamps: its identity is its CEP-6 pubkey).
+            # The SDK Makefile refuses to package without PREBUILT_CVM, so
+            # until this stanza existed (2026-12-27) every shard's package
+            # step died at package/compile; the contract fence counts it.
+            GOOS=linux GOARCH=$goarch GOARM=${goarm:-} GOMIPS=${gomips:-} \
+              go build -C src/cmd/tollgate-cvm -o "$PWD/bin/$key/tollgate-cvm" \
+              -trimpath -ldflags="-s -w"
+
             ls -lh "bin/$key/"
 
             # #941 fence: fence each target as it is built, so the fence's

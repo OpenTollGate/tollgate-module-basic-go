@@ -124,6 +124,8 @@ jobs:
             *) bash scripts/repro-test.sh "${{ github.event.inputs.target }}" "${{ github.event.inputs.arch }}" ;;
           esac
 
+  # contract-exempt: reproducibility harness — the path-parity job builds one
+  # binary per build path in order to compare them; nothing here is packaged.
   # ---------------------------------------------------------------------------
   # Path parity: the SDK path and the shortcut (cloud-lab Docker) path must
   # produce the SAME binary for the same commit. Toolchain + flags come from
