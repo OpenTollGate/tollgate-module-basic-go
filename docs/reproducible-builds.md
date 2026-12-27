@@ -410,10 +410,14 @@ feed's build matrix and the fast lane's cross-compile consume it instead of
 re-listing arches), the language minimum (max `go` directive across every
 `src/**/go.mod`, glob-discovered), the toolchain pin and the portal commit. `scripts/gen-build-contract.sh` is its single
 writer — the committed file is generated, never hand-edited — and
-`tests/contract/check-build-contract.py` fences it two ways: the
-generator must reproduce the committed bytes, and every carrier that
+`tests/contract/check-build-contract.py` fences it three ways: the
+generator must reproduce the committed bytes, every shell carrier that
 builds Go binaries must ship the whole set (content-discovered carriers,
-explicit `# contract-exempt:` markers with reasons for harnesses).
+explicit `# contract-exempt:` markers with reasons for harnesses), and
+every release lane — each workflow step and generator template, in the
+GitHub and ngit workflows alike — that stages one contract binary must
+stage all of them (until 2026-12-27 each staged two of three: the SDK
+lanes died at `package/compile`, the `.ipk` lanes shipped no daemon).
 
 Why a generated file at all: the binary set used to live in three carrier
 scripts plus two downstream feed repos, and the fifth copy is where

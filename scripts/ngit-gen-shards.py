@@ -434,6 +434,12 @@ IPK_BUILD = """\
           PAYLOAD=$(mktemp -d)
           install -D -m 0755 bin/tollgate-wrt "$PAYLOAD/usr/bin/tollgate-wrt"
           install -D -m 0755 bin/tollgate     "$PAYLOAD/usr/bin/tollgate"
+          # The CVM daemon and its init script: the third contract binary
+          # (packaging/Makefile PREBUILT_CVM; packaging/local-build-ipk.sh
+          # installs both). An .ipk assembled by hand ships exactly what it
+          # installs — until 2026-12-27 these shards shipped no daemon.
+          install -D -m 0755 bin/tollgate-cvm "$PAYLOAD/usr/bin/tollgate-cvm"
+          install -D -m 0755 packaging/files/etc/init.d/tollgate-cvm                          "$PAYLOAD/etc/init.d/tollgate-cvm"
 
           install -D -m 0755 packaging/files/etc/init.d/tollgate-wrt                          "$PAYLOAD/etc/init.d/tollgate-wrt"
           install -D -m 0755 packaging/files/etc/uci-defaults/90-tollgate-captive-portal-symlink "$PAYLOAD/etc/uci-defaults/90-tollgate-captive-portal-symlink"
@@ -539,6 +545,10 @@ APK_BUILD = """\
           cp src-checkout/LICENSE "$STAGE/LICENSE"
           install -m 0755 bin/tollgate-wrt "$STAGE/tollgate-wrt"
           install -m 0755 bin/tollgate     "$STAGE/tollgate"
+          # The SDK Makefile's Build/Prepare refuses to package without the
+          # third PREBUILT_* binary; staging two of three killed every apk
+          # shard at package/compile until 2026-12-27.
+          install -m 0755 bin/tollgate-cvm "$STAGE/tollgate-cvm"
           ls -la "$STAGE" | head
 
       # A `container:`/`services:` block is refused by this deployment with
