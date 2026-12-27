@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/OpenTollGate/tollgate-module-basic-go/mining"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/cli"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/config_manager"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/identity"
@@ -129,11 +130,14 @@ const (
 	// Stable refusal codes, additive to the status/error pair the shipped portal
 	// already reads, so an operator can tell "we are being flooded" from "the
 	// network is slow" without reading logs.
-	codeQuoteRateLimited = "quote-rate-limited"
-	codeQuoteTableFull   = "quote-table-full"
-	codeMintBusyLocal    = "mint-busy-local"
-	codeRequestTooLarge  = "request-too-large"
-	codeAmountTooLarge   = "amount-too-large"
+	codeQuoteRateLimited  = "quote-rate-limited"
+	codeQuoteTableFull    = "quote-table-full"
+	codeMintBusyLocal     = "mint-busy-local"
+	codeMintRateLimited   = "mint-rate-limited"
+	codeMintInvoiceFailed = "mint-invoice-failed"
+	codeMintClosing       = "mint-closing"
+	codeRequestTooLarge   = "request-too-large"
+	codeAmountTooLarge    = "amount-too-large"
 
 	// codeAccessGrantFailed is the refusal code for a purchase that was PAID and
 	// whose access could not be applied to the enforcement layer. It is
@@ -453,6 +457,11 @@ var (
 
 var cliServer *cli.CLIServer
 
+// miningBackend is the optional, opt-in proof-of-work tariff / ehash
+// settlement backend. It is nil when mining was never started; a disabled
+// config still installs a no-op backend so nil is only a boot failure guard.
+var miningBackend mining.Backend
+
 // The money path. See startup_gate.go for why it is bound before the
 // mint-dependent construction, and bootSequence for the order.
 var (
@@ -692,6 +701,7 @@ func bootSequence(addr string, construct merchantConstructor) error {
 	installMerchant(merchantInstance)
 
 	initUpstreamDetector()
+	initMining()
 
 	apiStartup.markReady()
 	return nil
@@ -801,6 +811,63 @@ func bondConfigJSON() []byte {
 	return blob
 }
 
+// miningCreditSink adapts the merchant's configured metric (bytes or
+// milliseconds) to the mining package's SessionCreditor seam. It resolves the
+// merchant per call so a degraded -> full upgrade becomes usable without
+// restarting the mining listener.
+type miningCreditSink struct{}
+
+func (miningCreditSink) CreditSession(macAddress string, bytes, millis uint64) error {
+	if merchantProvider == nil {
+		return errors.New("merchant provider not initialized")
+	}
+	m := merchantProvider.inner.GetMerchant()
+	if m == nil {
+		return errors.New("merchant not available")
+	}
+	creditor, ok := m.(interface {
+		GrantMiningCredit(macAddress string, bytes, millis uint64) error
+	})
+	if !ok {
+		return errors.New("merchant does not support mining credit")
+	}
+	return creditor.GrantMiningCredit(macAddress, bytes, millis)
+}
+
+// initMining starts the opt-in mining backend when config.mining.enabled is
+// true. A disabled config (the default) starts a no-op backend. An enabled
+// config that fails validation or cannot bind/connect is logged and leaves the
+// rest of TollGate fully running: mining is an optional tariff, never a
+// startup dependency.
+func initMining() {
+	if configManager == nil {
+		return
+	}
+	cfg := configManager.GetConfig()
+	if cfg == nil {
+		return
+	}
+	backend, err := mining.NewBackend(cfg.Mining, mining.Options{
+		Creditor: miningCreditSink{},
+		Resolver: mining.DefaultMACResolver,
+	})
+	if err != nil {
+		mainLogger.WithError(err).Error("Mining configuration invalid; mining backend not started")
+		return
+	}
+	if err := backend.Start(context.Background()); err != nil {
+		mainLogger.WithError(err).Error("Failed to start mining backend; continuing without mining")
+		return
+	}
+	miningBackend = backend
+	if cfg.Mining.Enabled {
+		mainLogger.WithFields(logrus.Fields{
+			"backend": cfg.Mining.Backend,
+			"port":    cfg.Mining.ListenPort,
+		}).Info("Mining backend started")
+	}
+}
+
 func initUpstreamDetector() {
 	upstreamDetectorInstance, err := upstream_detector.NewUpstreamDetector(configManager)
 	if err != nil {
@@ -858,6 +925,7 @@ func initUpstreamManager() {
 	resellerChecker := &resellerModeAdapter{cm: configManager}
 
 	upstreamManager = wireless_gateway_manager.NewUpstreamManager(sharedConnector, sharedScanner, resellerChecker, upstreamConfig)
+	upstreamManager.SetAPHealthMonitor(wireless_gateway_manager.NewAPHealthMonitor(wireless_gateway_manager.DefaultAPHealthConfig()))
 
 	go func() {
 		upstreamManager.Start(context.Background())
@@ -1857,12 +1925,30 @@ func handleLightningInvoicePost(w http.ResponseWriter, r *http.Request) {
 			// down", and the client is asked to come back rather than to retry
 			// immediately against a full table.
 			writeLightningRefusal(w, http.StatusTooManyRequests, codeQuoteTableFull,
-				"This TollGate is holding as many unpaid invoices as it can — please retry in a few minutes.", 60)
+				"Too many unpaid invoices are already waiting. Pay an existing invoice or retry in a few minutes.", 60)
 		case errors.Is(err, merchant.ErrMintBusyLocal):
 			// Our own outbound budget toward the mint is spent. Refusing here is
 			// what keeps our traffic from being the reason the mint answers 429.
 			writeLightningRefusal(w, http.StatusTooManyRequests, codeMintBusyLocal,
 				"The mint is receiving as many requests as it accepts right now — please retry in a few seconds.", 2)
+		case errors.Is(err, merchant.ErrMintRateLimited):
+			// The mint itself rate-limited our quote request. It is reachable
+			// but refusing this client, so the tracker has demoted it from the
+			// advertisement and the customer is told which condition happened.
+			writeLightningRefusal(w, http.StatusTooManyRequests, codeMintRateLimited,
+				"The mint is rate-limiting invoice requests right now — please choose another mint or retry in a few seconds.", 5)
+		case errors.Is(err, merchant.ErrMintClosing):
+			// The mint reported it is closing/sunsetting (NUT-04/NUT-05
+			// disabled or a closing refusal): sticky lifecycle state removes it
+			// from the advertisement; tell the customer clearly and keep the
+			// structured code distinct from transient invoice failures.
+			writeLightningRefusal(w, http.StatusBadGateway, codeMintClosing,
+				"The selected mint is closing and cannot create invoices — please choose another mint.", 0)
+		case errors.Is(err, merchant.ErrMintInvoiceFailed):
+			// The mint answered/failed while creating the invoice. Return a
+			// sanitized structured refusal; the full error stays in the log.
+			writeLightningRefusal(w, http.StatusBadGateway, codeMintInvoiceFailed,
+				"The mint could not create a Lightning invoice — please choose another mint or try again later.", 0)
 		default:
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusBadRequest)
@@ -2015,6 +2101,17 @@ func registerAPIHandlers(mux *http.ServeMux) {
 		CorsMiddleware(handleWANHealth)(w, r)
 	})
 
+	// Privacy-safe mining counters (fixed labels only; no client/worker data).
+	// Available read-only on the local API even when mining is disabled (zeros).
+	mux.HandleFunc("/mining-metrics", func(w http.ResponseWriter, r *http.Request) {
+		mining.MetricsHandler(func() mining.Stats {
+			if miningBackend == nil {
+				return mining.Stats{}
+			}
+			return miningBackend.Stats()
+		}).ServeHTTP(w, r)
+	})
+
 	registerIdentityRoutes(mux)
 }
 
@@ -2130,6 +2227,11 @@ func installShutdownHandler() {
 	go func() {
 		sig := <-signals
 		mainLogger.WithField("signal", sig.String()).Info("Stopping: draining the ndsctl invocations that are in flight, so a restart does not end a child that was about to answer")
+		if miningBackend != nil {
+			if err := miningBackend.Stop(); err != nil {
+				mainLogger.WithError(err).Warn("Stopping mining backend failed")
+			}
+		}
 		valve.Stop()
 		mainLogger.WithField("signal", sig.String()).Info("Stopped")
 		os.Exit(0)

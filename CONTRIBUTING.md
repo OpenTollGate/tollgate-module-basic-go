@@ -384,24 +384,31 @@ they are a recurring source of confusion.
 - **The whitelabel brand is a commercial re-brand of TollGate.** It is shipped
   as a separate build (distinct `brand` value — hostname, DNS, AP SSIDs and the
   admin webroot all derive from `brand`). Naming and branding decisions for that
-  build are made by that project, not by this repo, and **its name is not a
-  literal on any code, packaging, build or test surface in this tree**:
-  `tests/packaging/rebrand-literal-gutter_test.sh` fails if it reappears
-  there. Documented prose references (`docs/`, `CHANGELOG.md`, `README.md`)
-  are exempt — the discovery-signaling decision names the re-brand's SSID
-  prefix — while the `uhttpd.<re-brand>` section shape stays banned
-  tree-wide. Do not treat the re-brand's name and `tollgate` as
+  build are made by that project, not by this repo, and **it must not ship as
+  a literal anywhere in this tree**: `tests/packaging/rebrand-literal-gutter_test.sh`
+  fails if it reappears outside the discussion paths that legitimately name
+  it. Those paths are declared once, in that test's `DISCUSSION_ALLOWLIST`
+  array — do not restate the list here, because a second copy is exactly how a
+  silently wider (or narrower) exemption starts. In practice the array is the
+  prose surfaces plus CONTRIBUTING.md and the two SSID-contract files, whose
+  acceptance table IS the whitelabel spelling's home (so one of the exempt
+  files is a test surface: the exemption is about where the name is DATA, not
+  about which kind of file holds it). The `uhttpd.<re-brand>` section shape has
+  no such exemption: a section is a config writer rather than a discussion, so
+  it is checked over the whole tree, **prose included**. Do not treat the
+  re-brand's name and `tollgate` as
   interchangeable; they are `$BRAND` variants, and the module reads the brand
   from `/etc/tollgate/brand` generically (any single alphanumeric token).
 - **`c08r4d0r` is a shared pseudonym for "a TollGate operator", not a personal
-  identifier.** Everyone who runs a TollGate may go by the nym `c08r4d0r`. It
-  deliberately names no real person. The codebase uses it as the representative
-  operator identity (e.g. the 0.07 profit-share example identity in
-  `README.md` and `docs/merchant.md`), and it appears as the default private
-  SSID prefix (`c08r4d0r-<suffix>`). Because it is a shared, anonymous nym, an
-  SSID like `c08r4d0r-AB12` leaks no operator identity — it only indicates a
-  private (operator-owned) AP. Do not report it or a guard test on it as an
-  "identity leak".
+  identifier.** Every TollGate operator is **a c08r4d0r**. It is leetspeak for
+  *cobrador*, Spanish and Portuguese for "fee collector", and it deliberately
+  names no real person. The codebase uses it as the representative operator
+  identity (e.g. the 0.07 profit-share example identity in `README.md` and
+  `docs/merchant.md`), and it appears as the default private SSID prefix
+  (`c08r4d0r-<suffix>`). Because it is a shared, anonymous nym, an SSID like
+  `c08r4d0r-AB12` leaks no operator identity — it only indicates a private
+  (operator-owned) AP. Do not report it or a guard test on it as an "identity
+  leak".
 
 When you see `c08r4d0r`, `tollgate`, or a whitelabel brand in a diff and suspect
 a naming bug, confirm the intent against the `brand` value and this section
