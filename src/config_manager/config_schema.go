@@ -208,6 +208,30 @@ func GetConfigSchema() []FieldSchema {
 			Enum: []string{"board", "luci"},
 		},
 		{
+			Name: "TransportMode", JSONKey: "transport_mode", Type: "string",
+			Description: "Desired transport composition. failover is the safe default; effective mode is computed from capability probes and is never silently persisted.",
+			Default:     TransportModeFailover, Required: true, Editable: true,
+			Enum: []string{TransportModeFailover, TransportModeMPTCP, TransportModeFIPS, TransportModeMPTCPFIPS},
+		},
+		{
+			Name: "FIPSUnderlay", JSONKey: "fips_underlay", Type: "string",
+			Description: "FIPS UDP underlay. direct keeps the direct-IP fallback; udp_over_bond is valid only with mptcp_fips and remains capability-gated.",
+			Default:     FIPSUnderlayDirect, Required: true, Editable: true,
+			Enum: []string{FIPSUnderlayDirect, FIPSUnderlayUDPOverBond},
+		},
+		{
+			Name: "FIPSScope", JSONKey: "fips_scope", Type: "string",
+			Description: "Whether FIPS overlay intent is disabled or enabled. FIPS owns overlay identity, encryption, peer selection, and routing; it does not turn MPTCP into mesh routing.",
+			Default:     FIPSScopeDisabled, Required: true, Editable: true,
+			Enum: []string{FIPSScopeDisabled, FIPSScopeOverlay},
+		},
+		{
+			Name: "MeshUnderlay", JSONKey: "mesh_underlay", Type: "string",
+			Description: "Optional lab-only physical underlay for FIPS modes. It never carries the captive portal at L2 and is not a substitute for FIPS overlay routing.",
+			Default:     MeshUnderlayNone, Required: true, Editable: true,
+			Enum: []string{MeshUnderlayNone, MeshUnderlay80211s},
+		},
+		{
 			Name: "MultiWAN", JSONKey: "multi_wan", Type: "object", Description: "Optional multi-uplink policy intent; omission leaves existing behavior unchanged. Validation and derivation do not apply router configuration.", Editable: true,
 			Children: []FieldSchema{
 				{Name: "Enabled", JSONKey: "enabled", Type: "bool", Description: "Enable multi-WAN policy intent.", Editable: true},

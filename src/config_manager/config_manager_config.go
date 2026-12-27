@@ -14,6 +14,13 @@ const profitShareSumTolerance = 1e-6
 
 // Config represents the main configuration for the Tollgate service.
 type Config struct {
+	// TransportMode is desired operator intent. It is intentionally separate
+	// from the computed TransportStatus: capability probe results must never be
+	// persisted as an operator choice. The default retains ordinary failover.
+	TransportMode string `json:"transport_mode"`
+	FIPSUnderlay  string `json:"fips_underlay"`
+	FIPSScope     string `json:"fips_scope"`
+	MeshUnderlay  string `json:"mesh_underlay"`
 	// MultiWAN is optional declared intent; validation and policy derivation live in multi_wan.
 	MultiWAN         *MultiWANConfig     `json:"multi_wan,omitempty"`
 	ConfigVersion    string              `json:"config_version"`
@@ -587,6 +594,10 @@ func NewDefaultConfig() *Config {
 
 	return &Config{
 		ConfigVersion: "v0.0.11",
+		TransportMode: TransportModeFailover,
+		FIPSUnderlay:  FIPSUnderlayDirect,
+		FIPSScope:     FIPSScopeDisabled,
+		MeshUnderlay:  MeshUnderlayNone,
 		LogLevel:      "info",
 		AcceptedMints: mints,
 		ProfitShare: []ProfitShareConfig{
@@ -814,6 +825,9 @@ func EnsureDefaultConfig(filePath string) (*Config, error) {
 	if profitShareErr != nil {
 		return &config, SaveConfig(filePath, &config)
 	}
+	if err := ValidateTransportIntent(config); err != nil {
+		return nil, fmt.Errorf("invalid transport configuration: %w", err)
+	}
 
 	return &config, nil
 }
@@ -869,6 +883,21 @@ func migrateConfig(config *Config, defaults *Config) {
 	if config.EntryUI == "" {
 		config.EntryUI = defaults.EntryUI
 		log.Printf("INFO: Populated entry_ui default (%s) on upgrade", defaults.EntryUI)
+	}
+	// The transport fields are defaults-only intent. Legacy configurations did
+	// not choose an overlay or carrier, so migration records failover/direct/
+	// disabled/none explicitly and never activates a network layer.
+	if config.TransportMode == "" {
+		config.TransportMode = defaults.TransportMode
+	}
+	if config.FIPSUnderlay == "" {
+		config.FIPSUnderlay = defaults.FIPSUnderlay
+	}
+	if config.FIPSScope == "" {
+		config.FIPSScope = defaults.FIPSScope
+	}
+	if config.MeshUnderlay == "" {
+		config.MeshUnderlay = defaults.MeshUnderlay
 	}
 	config.ConfigVersion = defaults.ConfigVersion
 	for i := range config.AcceptedMints {
