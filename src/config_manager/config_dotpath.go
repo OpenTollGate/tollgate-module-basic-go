@@ -61,8 +61,8 @@ func SetDotPath(cm *ConfigManager, key, value string) error {
 		if err := setFieldReflect(reflect.ValueOf(candidate).Elem(), parts, value); err != nil {
 			return err
 		}
-		if err := ValidateTransportIntent(*candidate); err != nil {
-			return fmt.Errorf("invalid transport configuration: %w", err)
+		if err := ValidateNetworkIntent(*candidate); err != nil {
+			return fmt.Errorf("invalid network configuration: %w", err)
 		}
 		*cfg = *candidate
 		return SaveConfig(cm.ConfigFilePath, cfg)

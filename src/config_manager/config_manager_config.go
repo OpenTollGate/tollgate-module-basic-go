@@ -150,18 +150,21 @@ type UpstreamWifiConfig struct {
 //
 // Password is a SECRET and must be redacted on read paths.
 type MPTCPBondingConfig struct {
-	Enabled      bool                `json:"enabled"`
-	Policy       string              `json:"policy,omitempty"`
-	Server       string              `json:"server,omitempty"`
-	Method       string              `json:"method,omitempty"`
-	Password     string              `json:"password,omitempty"`
-	Uplinks      []MPTCPUplinkConfig `json:"uplinks,omitempty"`
-	Subflows     int                 `json:"subflows,omitempty"`
-	SteeringCIDR string              `json:"steering_cidr,omitempty"`
-	SocksPort    int                 `json:"socks_port,omitempty"`
-	TproxyPort   int                 `json:"tproxy_port,omitempty"`
-	FwMark       string              `json:"fwmark,omitempty"`
-	FwMarkTable  int                 `json:"fwmark_table,omitempty"`
+	Enabled  bool                `json:"enabled"`
+	Policy   string              `json:"policy,omitempty"`
+	Server   string              `json:"server,omitempty"`
+	Method   string              `json:"method,omitempty"`
+	Password string              `json:"password,omitempty"`
+	Uplinks  []MPTCPUplinkConfig `json:"uplinks,omitempty"`
+	// Transport controls the MPTCP far-end shape. Empty retains the legacy
+	// advertised-address form; proxy-terminated is the explicit NAT-safe form.
+	Transport    string `json:"transport,omitempty"`
+	Subflows     int    `json:"subflows,omitempty"`
+	SteeringCIDR string `json:"steering_cidr,omitempty"`
+	SocksPort    int    `json:"socks_port,omitempty"`
+	TproxyPort   int    `json:"tproxy_port,omitempty"`
+	FwMark       string `json:"fwmark,omitempty"`
+	FwMarkTable  int    `json:"fwmark_table,omitempty"`
 }
 
 // MPTCPUplinkConfig is one member of the bond. Address may be empty, in which
@@ -688,6 +691,7 @@ func NewDefaultConfig() *Config {
 			Enabled:     false,
 			Policy:      "guest_only",
 			Method:      "chacha20-ietf-poly1305",
+			Transport:   "advertised-address",
 			Subflows:    8,
 			SocksPort:   1081,
 			TproxyPort:  1082,
@@ -825,8 +829,8 @@ func EnsureDefaultConfig(filePath string) (*Config, error) {
 	if profitShareErr != nil {
 		return &config, SaveConfig(filePath, &config)
 	}
-	if err := ValidateTransportIntent(config); err != nil {
-		return nil, fmt.Errorf("invalid transport configuration: %w", err)
+	if err := ValidateNetworkIntent(config); err != nil {
+		return nil, fmt.Errorf("invalid network configuration: %w", err)
 	}
 
 	return &config, nil

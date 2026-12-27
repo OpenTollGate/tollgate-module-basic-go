@@ -330,10 +330,10 @@ func (s *CLIServer) handleConfigSave(jsonStr string) CLIResponse {
 			Timestamp: time.Now(),
 		}
 	}
-	if err := config_manager.ValidateTransportIntent(cfg); err != nil {
+	if err := config_manager.ValidateNetworkIntent(cfg); err != nil {
 		return CLIResponse{
 			Success:   false,
-			Error:     fmt.Sprintf("Invalid transport configuration: %v", err),
+			Error:     fmt.Sprintf("Invalid network configuration: %v", err),
 			Timestamp: time.Now(),
 		}
 	}
