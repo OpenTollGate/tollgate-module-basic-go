@@ -4,7 +4,7 @@
   "version": "v0.6.0-rc4",
   "go": {
     "minimum": "1.26.0",
-    "pin": "1.26.10"
+    "pin": "1.26.12"
   },
   "portal_commit": "405d46bfd6227f723f6a020ac2b851bf2bf0c0c5",
   "binaries": [
