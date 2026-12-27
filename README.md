@@ -424,6 +424,11 @@ tollgate ssl apply [<cert-file> [key-file]]           Install a real certificate
 tollgate ssl remove                                   Revert an apply and record the opt-out
 tollgate ssl covers [<cert-file>]                     Does a certificate cover this router? (exit 0 = yes)
 
+# Router identity and FIPS
+tollgate identity status                              Merchant npub, FIPS npub and fd… address, and whether they match
+tollgate identity adopt-fips                          Keep the FIPS identity; import its key as the merchant key
+tollgate identity provision-fips                      Keep the merchant identity; write it as the FIPS node key
+
 # Shell completion
 tollgate completion bash|zsh|fish|powershell          Print a completion script for that shell
 ```
