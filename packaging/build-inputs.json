@@ -16,7 +16,7 @@
   },
   "cdk_go": {
     "repo": "https://github.com/cashubtc/cdk-go",
-    "version": "v0.18.3",
+    "version": "v0.18.8",
     "comment": "The upstream Cashu CDK Go module every carrier pins IDENTICALLY (the post-#1190 state; main's v0.17.3/v0.18.1 split across carriers is exactly the drift this key exists to end). tests/contract/check-cdkgo-pin.py enumerates carriers by glob (never a hand list), REFUSES any replace of the module path (a fork replace voids the pin \u2014 #1149), and fails on any disagreement with this value; scripts/bump-cdkgo.sh rewrites manifest and every carrier together. Before a release is cut, release-check verifies this is upstream's latest stable tag."
   },
   "node": {

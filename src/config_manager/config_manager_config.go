@@ -14,6 +14,13 @@ const profitShareSumTolerance = 1e-6
 
 // Config represents the main configuration for the Tollgate service.
 type Config struct {
+	// TransportMode is desired operator intent. It is intentionally separate
+	// from the computed TransportStatus: capability probe results must never be
+	// persisted as an operator choice. The default retains ordinary failover.
+	TransportMode string `json:"transport_mode"`
+	FIPSUnderlay  string `json:"fips_underlay"`
+	FIPSScope     string `json:"fips_scope"`
+	MeshUnderlay  string `json:"mesh_underlay"`
 	// MultiWAN is optional declared intent; validation and policy derivation live in multi_wan.
 	MultiWAN         *MultiWANConfig     `json:"multi_wan,omitempty"`
 	ConfigVersion    string              `json:"config_version"`
@@ -60,6 +67,14 @@ type Config struct {
 	// The Password field is a SECRET and must be redacted on every read path,
 	// like PrivateKey above.
 	MPTCPBonding MPTCPBondingConfig `json:"mptcp_bonding,omitempty"`
+	// Mining is an OPTIONAL, opt-in proof-of-work tariff / ehash settlement
+	// layer. Disabled by default: with mining.enabled=false the router behaves
+	// exactly like a plain TollGate. The mining package reads this section;
+	// this package only declares the schema-backed contract so operators can
+	// set it through the normal `tollgate config` / admin UI path.
+	//
+	// PoolPassword is a SECRET and must be redacted on every read path.
+	Mining MiningConfig `json:"mining,omitempty"`
 	// Operator-settable network settings. Declared intent: nothing reads these
 	// fields directly. The applier in src/cli/operator_settings.go converges
 	// them onto the router (UCI wireless + the admin-access nft fragment) on
@@ -135,18 +150,21 @@ type UpstreamWifiConfig struct {
 //
 // Password is a SECRET and must be redacted on read paths.
 type MPTCPBondingConfig struct {
-	Enabled      bool                `json:"enabled"`
-	Policy       string              `json:"policy,omitempty"`
-	Server       string              `json:"server,omitempty"`
-	Method       string              `json:"method,omitempty"`
-	Password     string              `json:"password,omitempty"`
-	Uplinks      []MPTCPUplinkConfig `json:"uplinks,omitempty"`
-	Subflows     int                 `json:"subflows,omitempty"`
-	SteeringCIDR string              `json:"steering_cidr,omitempty"`
-	SocksPort    int                 `json:"socks_port,omitempty"`
-	TproxyPort   int                 `json:"tproxy_port,omitempty"`
-	FwMark       string              `json:"fwmark,omitempty"`
-	FwMarkTable  int                 `json:"fwmark_table,omitempty"`
+	Enabled  bool                `json:"enabled"`
+	Policy   string              `json:"policy,omitempty"`
+	Server   string              `json:"server,omitempty"`
+	Method   string              `json:"method,omitempty"`
+	Password string              `json:"password,omitempty"`
+	Uplinks  []MPTCPUplinkConfig `json:"uplinks,omitempty"`
+	// Transport controls the MPTCP far-end shape. Empty retains the legacy
+	// advertised-address form; proxy-terminated is the explicit NAT-safe form.
+	Transport    string `json:"transport,omitempty"`
+	Subflows     int    `json:"subflows,omitempty"`
+	SteeringCIDR string `json:"steering_cidr,omitempty"`
+	SocksPort    int    `json:"socks_port,omitempty"`
+	TproxyPort   int    `json:"tproxy_port,omitempty"`
+	FwMark       string `json:"fwmark,omitempty"`
+	FwMarkTable  int    `json:"fwmark_table,omitempty"`
 }
 
 // MPTCPUplinkConfig is one member of the bond. Address may be empty, in which
@@ -154,6 +172,141 @@ type MPTCPBondingConfig struct {
 type MPTCPUplinkConfig struct {
 	Interface string `json:"interface"`
 	Address   string `json:"address,omitempty"`
+}
+
+// MiningConfig is the opt-in mining / proof-of-work tariff and ehash
+// settlement block. It is disabled by default and independent of the rest of
+// the configuration: an absent section (or enabled=false) changes nothing.
+//
+// Backend selection mirrors wallet.backend: "stratum_v1" is the pure-Go
+// transparent Stratum V1 proxy with local share accounting (no mint, no
+// bearer token); "stratum_v2" delegates to an external SV2/ehash translator +
+// CDK wallet sidecar (the Go binary never links Rust or Noise).
+type MiningConfig struct {
+	Enabled bool   `json:"enabled"`
+	Backend string `json:"backend"`
+	// PoolMode labels the upstream payout model selected by the operator. It
+	// never selects a provider, endpoint, payout address, or credential: those
+	// remain explicit site-local settings. Valid modes are custom, shared,
+	// pplns, and solo.
+	PoolMode     string                `json:"pool_mode"`
+	ListenPort   int                   `json:"listen_port"`
+	UpstreamPool string                `json:"upstream_pool"`
+	PoolWorker   string                `json:"pool_worker"`
+	PoolPassword string                `json:"pool_password"`
+	StratumV1    MiningStratumV1Config `json:"stratum_v1"`
+	StratumV2    MiningStratumV2Config `json:"stratum_v2"`
+}
+
+// MiningStratumV1Config configures the pure-Go Stratum V1 proxy and its
+// local-session credit tariff.
+type MiningStratumV1Config struct {
+	// CreditBytesPerDifficulty is the number of bytes granted per unit of
+	// accepted share difficulty (0 disables byte credit).
+	CreditBytesPerDifficulty uint64 `json:"credit_bytes_per_difficulty"`
+	// CreditMillisPerDifficulty is the number of milliseconds granted per
+	// unit of accepted share difficulty (0 disables time credit).
+	CreditMillisPerDifficulty uint64 `json:"credit_millis_per_difficulty"`
+	// MinShareDifficulty is the minimum pool difficulty a share must carry
+	// before it earns any credit (default 1.0).
+	MinShareDifficulty float64 `json:"min_share_difficulty"`
+	// MaxSessionCreditBytes / MaxSessionCreditMillis cap total credit per
+	// client MAC (0 means no local cap; operators should set one).
+	MaxSessionCreditBytes  uint64 `json:"max_session_credit_bytes"`
+	MaxSessionCreditMillis uint64 `json:"max_session_credit_millis"`
+	// AllowPreauthStratum adds the narrow NDS pre-auth allow-list entry for
+	// the proxy listener port so unpaid clients can submit shares to earn a
+	// throttled session. No other pre-auth traffic is opened.
+	AllowPreauthStratum bool `json:"allow_preauth_stratum"`
+	// ValidateShares enables local header-hash validation against the tracked
+	// job/difficulty before a pool-accepted submit is credited (default true).
+	ValidateShares bool `json:"validate_shares"`
+}
+
+// MiningStratumV2Config configures the external SV2 / ehash / CDK sidecar
+// bridge. No private keys or mint secrets belong here; they stay in the
+// trust root / OpenBao and are injected into the sidecar at deploy time.
+type MiningStratumV2Config struct {
+	EhashMintURL    string `json:"ehash_mint_url"`
+	MintKeysetID    string `json:"mint_keyset_id"`
+	Unit            string `json:"unit"`
+	PoolNoisePubkey string `json:"pool_noise_pubkey"`
+	CDKSocket       string `json:"cdk_socket"`
+	SidecarSocket   string `json:"sidecar_socket"`
+	// Settlement limits are mandatory when the SV2/eHash backend is enabled.
+	// The external sidecar must enforce them before creating an outgoing
+	// settlement; the Go process includes them in the authenticated local
+	// contract but never handles wallet credentials.
+	MaxSettlementSats      uint64 `json:"max_settlement_sats"`
+	MaxDailySettlementSats uint64 `json:"max_daily_settlement_sats"`
+	MaxFeeSats             uint64 `json:"max_fee_sats"`
+	StopOnUnknown          bool   `json:"stop_on_unknown"`
+}
+
+// DefaultMiningConfig returns the opt-in mining defaults (disabled). It is
+// shared by NewDefaultConfig and by the mining runtime so configs created
+// before this section existed get the same safe defaults.
+func DefaultMiningConfig() MiningConfig {
+	return MiningConfig{
+		Enabled:      false,
+		Backend:      "stratum_v1",
+		PoolMode:     "custom",
+		ListenPort:   3333,
+		UpstreamPool: "",
+		PoolWorker:   "",
+		PoolPassword: "",
+		StratumV1: MiningStratumV1Config{
+			CreditBytesPerDifficulty:  0,
+			CreditMillisPerDifficulty: 0,
+			MinShareDifficulty:        1.0,
+			MaxSessionCreditBytes:     0,
+			MaxSessionCreditMillis:    0,
+			AllowPreauthStratum:       false,
+			ValidateShares:            true,
+		},
+		StratumV2: MiningStratumV2Config{
+			EhashMintURL:    "",
+			MintKeysetID:    "",
+			Unit:            "ehash",
+			PoolNoisePubkey: "",
+			CDKSocket:       "/var/run/cdk-walletd.sock",
+			SidecarSocket:   "/var/run/tollgate-sv2-sidecar.sock",
+		},
+	}
+}
+
+// ApplyDefaults fills zero-valued mining fields with their declared defaults
+// without turning mining on. Safe to call on legacy configs that predate the
+// section.
+func (m *MiningConfig) ApplyDefaults() {
+	d := DefaultMiningConfig()
+	// A legacy config with no mining section (or one where only enabled was
+	// set via `tollgate config set mining.enabled true`) has Backend==""; in
+	// that case adopt the full safe defaults, including ValidateShares=true.
+	// Once Backend is present (saved through the schema/UI), an explicit
+	// validate_shares=false is preserved.
+	if m.Backend == "" {
+		m.Backend = d.Backend
+		m.StratumV1.ValidateShares = d.StratumV1.ValidateShares
+	}
+	if m.PoolMode == "" {
+		m.PoolMode = d.PoolMode
+	}
+	if m.ListenPort == 0 {
+		m.ListenPort = d.ListenPort
+	}
+	if m.StratumV1.MinShareDifficulty == 0 {
+		m.StratumV1.MinShareDifficulty = d.StratumV1.MinShareDifficulty
+	}
+	if m.StratumV2.Unit == "" {
+		m.StratumV2.Unit = d.StratumV2.Unit
+	}
+	if m.StratumV2.CDKSocket == "" {
+		m.StratumV2.CDKSocket = d.StratumV2.CDKSocket
+	}
+	if m.StratumV2.SidecarSocket == "" {
+		m.StratumV2.SidecarSocket = d.StratumV2.SidecarSocket
+	}
 }
 
 // MintConfig holds configuration for a specific mint.
@@ -444,6 +597,10 @@ func NewDefaultConfig() *Config {
 
 	return &Config{
 		ConfigVersion: "v0.0.11",
+		TransportMode: TransportModeFailover,
+		FIPSUnderlay:  FIPSUnderlayDirect,
+		FIPSScope:     FIPSScopeDisabled,
+		MeshUnderlay:  MeshUnderlayNone,
 		LogLevel:      "info",
 		AcceptedMints: mints,
 		ProfitShare: []ProfitShareConfig{
@@ -514,7 +671,7 @@ func NewDefaultConfig() *Config {
 			PostSwitchWaitSeconds:  5,
 			DHCPTimeoutSeconds:     180,
 			ManualPauseSeconds:     120,
-			VendorIEDiscovery:      true,
+			VendorIEDiscovery:      false,
 		},
 		// Empty means "keep what the router already has" — see the field
 		// comments on Config. These two are the literals the schema declares,
@@ -534,12 +691,16 @@ func NewDefaultConfig() *Config {
 			Enabled:     false,
 			Policy:      "guest_only",
 			Method:      "chacha20-ietf-poly1305",
+			Transport:   "advertised-address",
 			Subflows:    8,
 			SocksPort:   1081,
 			TproxyPort:  1082,
 			FwMark:      "0x1",
 			FwMarkTable: 100,
 		},
+		// Mining is OPT-IN: disabled by default, with the schema-declared
+		// defaults populated so defaults_parity_test.go stays in lockstep.
+		Mining: DefaultMiningConfig(),
 	}
 }
 
@@ -668,6 +829,9 @@ func EnsureDefaultConfig(filePath string) (*Config, error) {
 	if profitShareErr != nil {
 		return &config, SaveConfig(filePath, &config)
 	}
+	if err := ValidateNetworkIntent(config); err != nil {
+		return nil, fmt.Errorf("invalid network configuration: %w", err)
+	}
 
 	return &config, nil
 }
@@ -723,6 +887,21 @@ func migrateConfig(config *Config, defaults *Config) {
 	if config.EntryUI == "" {
 		config.EntryUI = defaults.EntryUI
 		log.Printf("INFO: Populated entry_ui default (%s) on upgrade", defaults.EntryUI)
+	}
+	// The transport fields are defaults-only intent. Legacy configurations did
+	// not choose an overlay or carrier, so migration records failover/direct/
+	// disabled/none explicitly and never activates a network layer.
+	if config.TransportMode == "" {
+		config.TransportMode = defaults.TransportMode
+	}
+	if config.FIPSUnderlay == "" {
+		config.FIPSUnderlay = defaults.FIPSUnderlay
+	}
+	if config.FIPSScope == "" {
+		config.FIPSScope = defaults.FIPSScope
+	}
+	if config.MeshUnderlay == "" {
+		config.MeshUnderlay = defaults.MeshUnderlay
 	}
 	config.ConfigVersion = defaults.ConfigVersion
 	for i := range config.AcceptedMints {

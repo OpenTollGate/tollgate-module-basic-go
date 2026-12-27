@@ -294,7 +294,171 @@ func ApplyOperatorSettings(cfg *config_manager.Config) []SettingResult {
 	results := []SettingResult{applyAdminAccess(cfg.AdminAccess)}
 	results = append(results, applyPrivateNetworkCredentials(cfg)...)
 	results = append(results, applySSIDNames(cfg)...)
+	results = append(results, applyMiningPreauth(cfg)...)
 	return results
+}
+
+// nodogsplashReload is the seam used after changing the NDS pre-auth allow
+// list. Production reloads the service (falling back to restart for
+// nodogsplash 5.0.2, whose rc.common reload does not exist); tests replace it
+// so the suite never touches a real router.
+var nodogsplashReload = func() error {
+	cmd := exec.Command("/etc/init.d/nodogsplash", "reload")
+	if err := cmd.Run(); err != nil {
+		fallback := exec.Command("/etc/init.d/nodogsplash", "restart")
+		if err2 := fallback.Run(); err2 != nil {
+			return fmt.Errorf("nodogsplash reload failed (%v), restart failed (%v)", err, err2)
+		}
+	}
+	return nil
+}
+
+// miningPreauthEntry returns the single narrow NDS pre-auth allow-list entry
+// for the Stratum listener, or "" when mining is disabled / not a Stratum V1
+// pre-auth configuration. It deliberately never opens a destination range:
+// only the local proxy port as a hostless `allow tcp port <port>` entry, which
+// lets an unpaid client reach the router listener (the listener itself forwards
+// only mining protocol to the upstream pool).
+func miningPreauthEntry(cfg *config_manager.Config) string {
+	if cfg == nil || !cfg.Mining.Enabled || cfg.Mining.Backend != "stratum_v1" {
+		return ""
+	}
+	if !cfg.Mining.StratumV1.AllowPreauthStratum {
+		return ""
+	}
+	if cfg.Mining.ListenPort <= 0 || cfg.Mining.ListenPort > 65535 {
+		return ""
+	}
+	return fmt.Sprintf("allow tcp port %d", cfg.Mining.ListenPort)
+}
+
+// miningPreauthPort returns the configured port even when the allow-list entry
+// is not desired, so disabling the flag can remove a previously added entry.
+func miningPreauthPort(cfg *config_manager.Config) int {
+	if cfg == nil || cfg.Mining.ListenPort <= 0 || cfg.Mining.ListenPort > 65535 {
+		return 0
+	}
+	return cfg.Mining.ListenPort
+}
+
+// parseUCIQuotedList splits BusyBox `uci get` list output into entries. The
+// tool emits single-quoted space-joined tokens for values containing spaces
+// (e.g. 'allow tcp port 2121' 'allow udp port 53'), and bare newline-separated
+// values on older builds. Both shapes are accepted.
+func parseUCIQuotedList(raw string) []string {
+	if !strings.Contains(raw, "'") {
+		var out []string
+		for _, line := range strings.Split(raw, "\n") {
+			line = strings.TrimSpace(line)
+			if line != "" {
+				out = append(out, line)
+			}
+		}
+		return out
+	}
+	var out []string
+	var b strings.Builder
+	inQuote := false
+	hasToken := false
+	flush := func() {
+		if hasToken {
+			out = append(out, b.String())
+			b.Reset()
+			hasToken = false
+		}
+	}
+	for _, r := range raw {
+		switch {
+		case r == '\'':
+			inQuote = !inQuote
+			hasToken = true
+		case !inQuote && (r == ' ' || r == '\t' || r == '\n' || r == '\r'):
+			flush()
+		default:
+			b.WriteRune(r)
+			hasToken = true
+		}
+	}
+	flush()
+	return out
+}
+
+func uciListContains(entries []string, want string) bool {
+	for _, e := range entries {
+		if e == want {
+			return true
+		}
+	}
+	return false
+}
+
+// applyMiningPreauth converges the single NDS pre-auth allow-list entry for
+// mining.stratum_v1.allow_preauth_stratum onto the router. It is idempotent:
+// an unchanged list writes no UCI and reloads nothing. Disabling mining or the
+// flag removes exactly the entry for the configured port and leaves every
+// other allow-list entry untouched.
+func applyMiningPreauth(cfg *config_manager.Config) []SettingResult {
+	const setting = "mining.pre_auth_stratum"
+	if cfg == nil {
+		return []SettingResult{{Setting: setting, Status: statusSkipped, Detail: "no configuration available"}}
+	}
+	if _, err := exec.LookPath("uci"); err != nil {
+		return []SettingResult{{Setting: setting, Status: statusSkipped, Detail: "uci is not available on this host (not an OpenWrt router); the mining pre-auth allow-list stays unchanged"}}
+	}
+	if _, err := getUCIValue("nodogsplash.@nodogsplash[0]"); err != nil {
+		return []SettingResult{{Setting: setting, Status: statusSkipped, Detail: "no nodogsplash section on this router; the mining pre-auth allow-list stays unchanged"}}
+	}
+
+	want := miningPreauthEntry(cfg)
+	port := miningPreauthPort(cfg)
+	if want == "" && port == 0 {
+		return []SettingResult{{Setting: setting, Status: statusUnchanged, Detail: "mining pre-auth allow-list entry not configured"}}
+	}
+
+	const key = "nodogsplash.@nodogsplash[0].users_to_router"
+	raw, _ := getUCIValue(key)
+	entries := parseUCIQuotedList(raw)
+	hasWant := want != "" && uciListContains(entries, want)
+	hasConfigured := false
+	configuredEntry := ""
+	if port > 0 {
+		configuredEntry = fmt.Sprintf("allow tcp port %d", port)
+		hasConfigured = uciListContains(entries, configuredEntry)
+	}
+
+	if want != "" && hasWant {
+		return []SettingResult{{Setting: setting, Status: statusUnchanged, Detail: "NDS pre-auth allow-list already contains " + want}}
+	}
+	if want == "" && !hasConfigured {
+		return []SettingResult{{Setting: setting, Status: statusUnchanged, Detail: "NDS pre-auth allow-list has no mining entry to remove"}}
+	}
+
+	var err error
+	if want != "" {
+		err = exec.Command("uci", "add_list", key+"="+want).Run()
+	} else {
+		err = exec.Command("uci", "del_list", key+"="+configuredEntry).Run()
+	}
+	if err != nil {
+		return []SettingResult{{Setting: setting, Status: statusFailed, Detail: fmt.Sprintf("cannot update %s: %v", key, err)}}
+	}
+	if err := commitUCI("nodogsplash"); err != nil {
+		return []SettingResult{{Setting: setting, Status: statusFailed, Detail: fmt.Sprintf("UCI written but not committed: %v", err)}}
+	}
+	result := SettingResult{
+		Setting: setting,
+		Status:  statusApplied,
+		Detail:  "NDS pre-auth allow-list updated",
+	}
+	if want != "" {
+		result.Detail = "added " + want
+	} else {
+		result.Detail = "removed " + configuredEntry
+	}
+	if err := nodogsplashReload(); err != nil {
+		result.Warning = fmt.Sprintf("UCI committed but nodogsplash did not reload (%v): the change takes effect at the next nodogsplash restart or reboot", err)
+	}
+	return []SettingResult{result}
 }
 
 // applyAdminAccess converges the admin_access scope.
@@ -859,6 +1023,10 @@ func redactSecretFields(cfg *config_manager.Config) *config_manager.Config {
 	// payload even though the schema marks it Secret.
 	redacted.MPTCPBonding = cfg.MPTCPBonding
 	redacted.MPTCPBonding.Password = ""
+	// mining.pool_password is the third schema secret (nested under mining).
+	// Blank it on every read path just like the bond and WPA passphrases.
+	redacted.Mining = cfg.Mining
+	redacted.Mining.PoolPassword = ""
 	return &redacted
 }
 
@@ -873,8 +1041,9 @@ func secretFieldValues(cfg *config_manager.Config) map[string]string {
 		return map[string]string{}
 	}
 	return map[string]string{
-		"private_key": cfg.PrivateKey,
-		"password":    cfg.MPTCPBonding.Password,
+		"private_key":   cfg.PrivateKey,
+		"password":      cfg.MPTCPBonding.Password,
+		"pool_password": cfg.Mining.PoolPassword,
 	}
 }
 

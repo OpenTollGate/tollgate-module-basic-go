@@ -2973,6 +2973,31 @@ func (m *Merchant) awaitClientRegistration(macAddress string) {
 // (bytes against a millisecond allotment), which is a watermark that can never be
 // reached. The record is retired and the purchase starts a fresh clock on the
 // metric the router is configured for.
+// GrantMiningCredit is the merchant-side half of the opt-in mining tariff. It
+// turns a validated, pool-accepted share (already converted to bytes and
+// milliseconds by the mining ledger) into the same session allotment and NDS
+// gate opening a Cashu purchase gets. The configured metric selects which
+// amount is applied; a zero amount is a no-op.
+func (m *Merchant) GrantMiningCredit(macAddress string, bytes, millis uint64) error {
+	if m == nil || m.config == nil {
+		return fmt.Errorf("merchant not initialized")
+	}
+	var amount uint64
+	switch m.config.Metric {
+	case "milliseconds":
+		amount = millis
+	case "bytes":
+		amount = bytes
+	default:
+		return fmt.Errorf("unsupported metric for mining credit: %s", m.config.Metric)
+	}
+	if amount == 0 {
+		return nil
+	}
+	_, err := m.grantSessionAccess(macAddress, amount)
+	return err
+}
+
 func (m *Merchant) AddAllotment(macAddress, metric string, amount uint64) (*CustomerSession, error) {
 	macAddress = NormalizeMACAddress(macAddress)
 

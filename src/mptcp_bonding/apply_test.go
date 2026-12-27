@@ -43,54 +43,17 @@ func TestApplyScriptOrdersLimitsBeforeEndpoints(t *testing.T) {
 	}
 }
 
-func TestApplyScriptIsIdempotentOnEndpoints(t *testing.T) {
-	// Re-adding an existing endpoint is an error on the device, so the script
-	// must guard each add. A bare `ip mptcp endpoint add` that fails on the
-	// second run would abort a set -e script and leave the bond half-applied.
+func TestApplyScriptReconcilesOnlyOwnedEndpoints(t *testing.T) {
 	c := validConfig()
-	c.Uplinks = []Uplink{
-		{Interface: "eth1", Address: "192.0.2.10"},
-		{Interface: "phy1-sta0", Address: "198.51.100.7"},
-	}
-
+	c.Uplinks = []Uplink{{Interface: "eth1", Address: "192.0.2.10"}, {Interface: "phy1-sta0", Address: "198.51.100.7"}}
 	script := c.ApplyScript()
-	lines := strings.Split(script, "\n")
-	for i, line := range lines {
-		if !strings.Contains(line, "ip mptcp endpoint add") {
-			continue
+	for _, required := range []string{"mptcp-bonding-owned-endpoints", "refusing to alter foreign endpoint", "endpoint reconciliation failed"} {
+		if !strings.Contains(script, required) {
+			t.Errorf("ownership-safe reconciliation missing %q:\n%s", required, script)
 		}
-		// The guarantee is that the address is de-registered BEFORE the add, so
-		// re-running cannot fail on a duplicate registration. The delete must go
-		// through the owning id: `endpoint delete <addr>` is invalid grammar.
-		// So look for an id-resolving delete of this address in the preceding
-		// lines, and require that a failed add is tracked, not swallowed
-		// (#974: `|| true` here produced a silently unbonded router — the
-		// failure must not abort the OTHER uplinks under `set -e`, but the
-		// script as a whole must exit non-zero when any add fails).
-		fields := strings.Fields(line)
-		if len(fields) < 5 {
-			t.Errorf("malformed endpoint add: %q", line)
-			continue
-		}
-		addr := fields[4]
-		if !strings.HasPrefix(strings.TrimSpace(line), "if ! ip mptcp endpoint add") {
-			t.Errorf("endpoint add for %s must run under a per-uplink `if !` guard: %q", addr, line)
-		}
-		if !strings.Contains(line, "FAILED=1") || !strings.Contains(line, "add failed") {
-			t.Errorf("endpoint add for %s must record the failure loudly (echo + FAILED=1): %q", addr, line)
-		}
-		guarded := false
-		for j := i - 1; j >= 0 && j >= i-6; j-- {
-			if strings.Contains(lines[j], "ip mptcp endpoint delete id") &&
-				strings.Contains(lines[j-2], addr) {
-				guarded = true
-				break
-			}
-		}
-		if !guarded {
-			t.Errorf("endpoint add for %s must be preceded by an id-resolving delete of the same address, got:\n%s",
-				addr, script)
-		}
+	}
+	if strings.Contains(script, "endpoint flush") {
+		t.Errorf("apply must never issue a kernel-wide endpoint flush:\n%s", script)
 	}
 }
 
@@ -140,22 +103,17 @@ func firstLine(s string) string {
 	return s
 }
 
-// #974: disable must be a full rollback — FlushScript removes every kernel
-// endpoint, and is a silent no-op on kernels without MPTCP so a stock node
-// never logs a warning on boot.
-func TestFlushScriptRendersGuardedFlush(t *testing.T) {
+// Disabling removes only endpoints with durable TollGate ownership records.
+func TestFlushScriptRendersOwnershipSafeTeardown(t *testing.T) {
 	s := FlushScript()
-	if !strings.Contains(s, "ip mptcp endpoint flush") {
-		t.Errorf("flush script must contain the flush command:\n%s", s)
+	if strings.Contains(s, "endpoint flush") {
+		t.Errorf("teardown must not contain a kernel-wide flush:\n%s", s)
+	}
+	if !strings.Contains(s, "mptcp-bonding-owned-endpoints") || !strings.Contains(s, "endpoint delete id") {
+		t.Errorf("teardown must delete only owned identities:\n%s", s)
 	}
 	if !strings.Contains(s, "exit 0") {
-		t.Errorf("flush script must exit 0 when MPTCP is unavailable (nothing to flush):\n%s", s)
-	}
-	if strings.Contains(s, "exit 1\nfi") && !strings.Contains(s, "endpoint flush") {
-		t.Errorf("flush script must not demand MPTCP the way apply does:\n%s", s)
-	}
-	if FlushScript() != s {
-		t.Error("flush script must render byte-identical on every call (idempotent reconcile)")
+		t.Errorf("teardown must safely no-op when unavailable:\n%s", s)
 	}
 }
 

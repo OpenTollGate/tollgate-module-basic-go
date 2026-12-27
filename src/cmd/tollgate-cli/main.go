@@ -584,6 +584,15 @@ var configSchemaCmd = &cobra.Command{
 	},
 }
 
+var configTransportStatusCmd = &cobra.Command{
+	Use:   "transport-status",
+	Short: "Show desired and effective transport mode",
+	Long:  "Report whether the configured optional transport composition is feasible. This command never activates a network layer; unavailable capabilities safely fall back to failover.",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return sendCommandAndDisplay("config", []string{"transport-status"}, nil)
+	},
+}
+
 var configApplyCmd = &cobra.Command{
 	Use:   "apply",
 	Short: "Converge the router onto the settings config.json declares",
@@ -706,7 +715,7 @@ func init() {
 	privateCmd.AddCommand(privateStatusCmd, privateEnableCmd, privateDisableCmd, privateRenameCmd, privateSetPasswordCmd, privateSetEncryptionCmd, privateSetAddressCmd)
 	networkCmd.AddCommand(privateCmd, networkAddressPlanCmd)
 	upstreamCmd.AddCommand(upstreamScanCmd, upstreamConnectCmd, upstreamListCmd, upstreamRemoveCmd, upstreamKnownCmd, upstreamStatusCmd, upstreamDisconnectCmd)
-	configCmd.AddCommand(configGetCmd, configSetCmd, configApplyCmd, configSchemaCmd, configSaveCmd, configSaveIdentitiesCmd)
+	configCmd.AddCommand(configGetCmd, configSetCmd, configApplyCmd, configSchemaCmd, configTransportStatusCmd, configSaveCmd, configSaveIdentitiesCmd)
 	rootCmd.AddCommand(walletCmd, networkCmd, upstreamCmd, statusCmd, versionCmd, startCmd, stopCmd, restartCmd, logsCmd, configCmd, healthCmd)
 	rootCmd.AddCommand(genManCmd)
 }
