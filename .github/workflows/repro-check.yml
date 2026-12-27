@@ -124,8 +124,6 @@ jobs:
             *) bash scripts/repro-test.sh "${{ github.event.inputs.target }}" "${{ github.event.inputs.arch }}" ;;
           esac
 
-  # contract-exempt: reproducibility harness — the path-parity job builds one
-  # binary per build path in order to compare them; nothing here is packaged.
   # ---------------------------------------------------------------------------
   # Path parity: the SDK path's host prebuild and the shortcut (cloud-lab
   # Docker) path must produce the SAME bytes for the same commit — with the
@@ -181,6 +179,10 @@ jobs:
           sha256sum /tmp/cleanroot-tollgate
 
       - name: Shortcut-path build (cloud-lab Docker image, the SAME canonical flags)
+        # contract-exempt: reproducibility harness — this step copies ONE binary
+        # out of the image in order to compare it with the clean-root build;
+        # nothing here is packaged. (Scoped to this step: the contract fence
+        # judges each step on its own.)
         run: |
           set -euo pipefail
           docker build -f tests/cloud-lab/Dockerfile.tollgate --target builder \

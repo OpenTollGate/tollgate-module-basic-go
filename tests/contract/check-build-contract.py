@@ -22,19 +22,29 @@ Checks (exit 1 on any failure):
      committed contract byte-for-byte (a hand edit, a stale contract after
      a PREBUILT_*/go.mod/VERSION change, or a manifest bump without a
      regen all fail here);
-  3. release lanes — every workflow or generator template that builds or
-     stages a contract binary must stage the whole set (the SDK Makefile
-     refuses less; until 2026-12-27 every release lane staged two of three);
   2. carrier coverage — every shell carrier that builds Go binaries must
      reference EVERY contract binary by name, or carry an explicit
      `# contract-exempt:` marker with a reason (discovery by content
-     scan, not a hand list — a new builder is fenced the day it lands).
+     scan, not a hand list — a new builder is fenced the day it lands);
+  3. release lanes — every workflow or generator template step that builds
+     or stages a contract binary must stage the whole set (the SDK Makefile
+     refuses less; until 2026-12-27 every release lane staged two of three).
+     A `# contract-exempt:` marker exempts the step it sits in, and no other.
 
-Mutation verdicts (both were real):
+Mutation verdicts (all were real):
   * revert #1020's staging stanza -> build-sdk-package.sh loses
     tollgate-cvm -> carrier coverage fails;
   * bump a go.mod `go` directive without regenerating -> regeneration
-    diff fails.
+    diff fails;
+  * drop the `bin/tollgate-cvm` install from package-ipk, leaving the
+    daemon's init-script line -> 'Build .ipk' stages two of three;
+  * drop the cvm staging from the apk shard template -> every apk shard
+    and the template fail naming 'Stage the SDK package tree';
+  * shrink stage-1's upload to `tar … tollgate-wrt tollgate` -> the
+    upload step stages two of three;
+  * a `# contract-exempt:` line at the top of build-package.yml with
+    package-ipk staging two -> 'Build .ipk' still fails (the marker
+    covers its own step only).
 """
 
 from __future__ import annotations
@@ -170,42 +180,69 @@ LANE_FILES = (
     + sorted(REPO.glob(".ngit/act/workflows/*.yml"))
     + [REPO / "scripts" / "ngit-gen-shards.py"]
 )
-LANE_LINE = re.compile(r"\binstall\b.*\s-m\s+0?755\b|\bgo\s+build\b.*\s-o\s")
-LANE_BIN = re.compile(r"\btollgate-wrt\b|\btollgate-cvm\b|\btollgate(?![-\w])")
+
+# What counts as STAGING a contract binary, per line (comment lines are prose
+# and never count):
+#   - its path under bin/ or usr/bin/ — the built, staged or installed file
+#     (`bin/$key/tollgate-cvm`, `"$PAYLOAD/usr/bin/tollgate"`, `-o …/bin/…`);
+#   - its bare name on a line that runs a staging verb — an enumerated list
+#     handed to tar/cp (`tar … -C "bin/$key" tollgate-wrt tollgate` ships two).
+# Naming the binary is not staging it: the init script (etc/init.d/
+# tollgate-cvm), the module dir (src/cmd/tollgate-cvm), the package name, an
+# email address, an .apk download path. Counting those let a step that ships
+# the daemon's init script but not the daemon read as complete (review,
+# 2026-12-27) — and an `install` of ANY -m 0755 file let the same step hide
+# behind it.
+BIN_PATH = re.compile(r"(?<![\w-])(?:usr/)?bin/(?:[\w$.{}!+-]+/)?(tollgate-wrt|tollgate-cvm|tollgate)(?![\w-])")
+BIN_BARE = re.compile(r"(?<![\w./-])(tollgate-wrt|tollgate-cvm|tollgate)(?![\w-])")
+STAGING_VERB = re.compile(r"(?<![\w-])(?:install|cp|mv|ln|tar|upx|rsync|dd)(?![\w-])")
+COMMENT = re.compile(r"^\s*#")
+
+
+def staged_in(line: str) -> set[str]:
+    found = {m.group(1) for m in BIN_PATH.finditer(line)}
+    if STAGING_VERB.search(line):
+        found |= {m.group(1) for m in BIN_BARE.finditer(line)}
+    return found
 
 
 def check_lanes(bins: list[str]) -> None:
     # One step (`- name:` … in a workflow or a generator template) is one
     # staging site: compile-binaries' loop, package-ipk's payload, package-apk's
     # STAGE, a shard's build — judged per step, because a file whose other
-    # sites name all three must not cover for one that stages two.
+    # sites name all three must not cover for one that stages two. A
+    # `# contract-exempt:` marker is scoped the same way: it exempts the step
+    # it sits in and no other. A whole-file exemption let one harness step's
+    # reason switch the lane check off for compile-binaries, package-ipk and
+    # package-apk alike (review, 2026-12-27).
     step_start = re.compile(r"^\s*- name:\s*(.+?)\s*$")
     for path in LANE_FILES:
         text = path.read_text(errors="replace")
         rel = path.relative_to(REPO).as_posix()
-        exempt = EXEMPT_MARKER.search(text)
-        step, staged = "(before the first step)", set()
-        sites: list[tuple[str, set[str]]] = []
+        step, staged, why = "(before the first step)", set(), ""
+        sites: list[tuple[str, set[str], str]] = []
 
         def flush() -> None:
             if staged:
-                sites.append((step, set(staged)))
+                sites.append((step, set(staged), why))
 
         for line in text.splitlines():
             m = step_start.match(line)
             if m:
                 flush()
-                step, staged = m.group(1).strip("\"'"), set()
+                step, staged, why = m.group(1).strip("\"'"), set(), ""
                 continue
-            if LANE_LINE.search(line):
-                staged |= {b.group(0) for b in LANE_BIN.finditer(line)}
+            m = EXEMPT_MARKER.search(line)
+            if m:
+                why = m.group(1).strip()
+                continue
+            if not COMMENT.search(line):
+                staged |= staged_in(line)
         flush()
-        if not sites:
-            continue
-        if exempt:
-            notes.append(f"{rel}: contract-exempt ({exempt.group(1).strip()})")
-            continue
-        for step, staged in sites:
+        for step, staged, why in sites:
+            if why:
+                notes.append(f"{rel} [{step}]: contract-exempt ({why})")
+                continue
             missing = [b for b in bins if b not in staged]
             if missing:
                 fail(
