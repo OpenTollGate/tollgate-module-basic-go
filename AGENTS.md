@@ -381,9 +381,11 @@ Distinguish eras by package manager, never by release strings:
 era (≤24.10). Parsing `/etc/openwrt_release` where the probe answers is
 a bug. Build truth is `build-inputs.json`'s `openwrt_sdk.releases.{apk,
 ipk}` (both eras' SDK digests pinned); the pinned `.go.version` tracks
-the apk era; `scripts/sdk-go-version.sh` audits `go_per_release`
-against the live feeds; the ipk-era SDK stages prebuilt binaries, so
-its older feed Go never compiles the tree.
+the apk era; `scripts/sdk-go-version.sh` (`make audit-feeds`) audits
+`go_per_release`, the pinned `.go.version` and the pinned tarball digest
+against the live feed branches, the released feed and go.dev/dl; the
+ipk-era SDK stages prebuilt binaries, so its older feed Go never compiles
+the tree.
 
 Support policy (#796): **25.12/apk is the only feature target.**
 24.10.8/ipk is a frozen compatibility lane for the installed base —
@@ -427,8 +429,9 @@ looks easier.
   root, byte-identical). The OpenWrt-SDK way is the **compatibility
   canary**: it exists to notice drift from OpenWrt's own toolchain, not
   to produce artifacts. A red canary is cured by re-tracking the pin
-  intentionally (sdk-go-version.sh update + the .go.version bump), NEVER
-  by unpinning the fast lane to follow the feed.
+  intentionally (sdk-go-version.sh update + the .go.version bump with its
+  go.dev/dl digest + the lockstep literals check-toolchain-parity.py
+  names), NEVER by unpinning the fast lane to follow the feed.
 - **The build contract is generated, and it owns the shipped set.** To
   ship a new binary: add the `PREBUILT_*` line in `packaging/Makefile`,
   run `scripts/gen-build-contract.sh`, and let
