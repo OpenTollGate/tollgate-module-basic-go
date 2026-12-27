@@ -28,7 +28,36 @@ in independent clean roots (identical SHA-256s required); the
 `path-parity` job (workflow_dispatch / scheduled) builds the same commit
 through BOTH paths and requires **byte-identical** binaries. If the
 shortcut path diverges, it fails loudly instead of shipping a different
-artifact than the one the SDK publishes.
+artifact than the one the SDK publishes. The SDK lane's own bytes are
+covered by `scripts/repro-test.sh sdk-parity` (below): the package must
+contain exactly the binaries the normal build produced.
+
+## The SDK ships the staged bytes (and why `RSTRIP` is off)
+
+Both SDK lanes cross-compile on the host and stage the binaries as
+`PREBUILT_*`; `packaging/Makefile` only copies them. OpenWrt, however,
+runs `$(RSTRIP)` over every package's install tree after
+`Package/install`, and `scripts/rstrip.sh` hands **every** ELF executable
+to `sstrip -z` (the `CONFIG_USE_SSTRIP` default in both pinned eras) —
+it does not exempt already-stripped files, and the only switch is the
+global `CONFIG_NO_STRIP`. Measured 2026-12-27 on `abef73c`: the staged
+binaries were byte-identical to the normal build and all nine packaged
+ones differed (e.g. `tollgate-wrt` −29,191 B and `tollgate-cvm`
+−3,174,311 B on `aarch64_cortex-a53`), and `go version -m` could not read
+a packaged binary any more (the section table is truncated away). So the
+recipe replaces `RSTRIP` with `:` for this package alone
+(`packaging/Makefile`, right after `rules.mk`): every lane that copies
+`packaging/` inherits it — `scripts/build-sdk-package.sh`, the GitHub
+and ngit jobs, downstream feeds — and dependency kmods keep their strip.
+`scripts/repro-test.sh sdk-parity` is the fence: it builds the SDK
+package in one clean root and the binaries in another and requires the
+package payload to equal them byte for byte.
+
+The SDK also assigns its **own** `SOURCE_DATE_EPOCH` (`include/version.mk`,
+the OpenWrt release's epoch), which outranks the value propagated into the
+container. Package mtimes therefore come from the pinned image — fixed per
+image, so still deterministic — but exporting a different epoch does not
+move them; only the staged-binary stamps (`BuildTime`) follow the export.
 
 # Reproducible builds
 
