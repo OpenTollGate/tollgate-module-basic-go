@@ -194,7 +194,7 @@ func (s *CLIServer) handleTransportStatus() CLIResponse {
 	}
 	// Absent probe evidence is deliberately all-false: optional transport
 	// modes remain fail-closed rather than being inferred from config alone.
-	capabilities := config_manager.TransportCapabilities{}
+	capabilities := config_manager.DirectFIPSCapabilities()
 	if provider, ok := s.scanner.(TransportCapabilities); ok {
 		capabilities = provider.TransportCapabilities()
 	}
