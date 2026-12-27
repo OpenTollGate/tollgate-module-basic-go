@@ -73,7 +73,13 @@ func applyBondConfig(
 		if err := applier("/bin/sh", "-c", cfg.PreflightScript()); err != nil {
 			return fmt.Errorf("MPTCP bond preflight failed; retaining direct failover: %w", err)
 		}
-		return applier("/bin/sh", "-c", script)
+		if err := applier("/bin/sh", "-c", script); err != nil {
+			return err
+		}
+		if err := applier("/bin/sh", "-c", cfg.PostReconcileHealthScript()); err != nil {
+			return fmt.Errorf("MPTCP bond health verification failed; retaining direct failover: %w", err)
+		}
+		return nil
 	}
 	reconciler := mptcp_bonding.NewReconciler(cfg, run)
 	register(reconciler)
