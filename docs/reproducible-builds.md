@@ -87,6 +87,16 @@ and how to verify a build yourself.
 `packaging/build-inputs.json` is the manifest a third party needs (plus the
 two source repos at the recorded commits) to rebuild a release later.
 
+The commit stamp (`cli.GitCommit`) is the **first 8 characters of HEAD, at
+a fixed width** (`tg_git_commit` in `packaging/build-env.sh`). The ngit
+build of record has no git metadata and stamps `${GITHUB_SHA:0:8}`;
+`git rev-parse --short` returns 7 today and more wherever the object
+database grows a collision, so a width chosen per lane would let two builds
+of one commit differ for a reason nobody chose. Every lane takes its ldflags
+from `go_ldflags` / `cli_ldflags`; until 2026-12-27 the ngit stage-1 lane
+hand-rolled its own (an 8-char commit, no `GitBranch`), so the build of
+record could never equal the harness build of the same commit.
+
 ## How `SOURCE_DATE_EPOCH` is chosen
 
 Default: the **TollGate HEAD commit timestamp**. Every timestamp that ends

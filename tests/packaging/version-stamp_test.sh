@@ -135,8 +135,25 @@ grep -q 'TG_REQUIRE_VERSION_CONSISTENCY: "1"' "$NGIT" \
     || fail "the ngit stage-1 compile lane (build of record) does not run the fence in failing mode"
 grep -q 'tg_assert_version_consistency' "$NGIT" \
     || fail "the ngit stage-1 compile lane lost the post-build version-consistency fence"
-grep -q "main.version=\$PACKAGE_VERSION" "$NGIT" \
-    || fail "the ngit stage-1 compile lane no longer stamps the CLI (main.version)"
+# The lane takes its ldflags from the ONE recipe (packaging/build-env.sh),
+# not from a hand-rolled copy: the copy stamped an 8-char commit and no
+# GitBranch, so the build of record could never equal the harness build of
+# the same commit (measured 2026-12-27 on abef73c). cli_ldflags carries
+# main.version for the separate CLI module — an unstamped CLI embeds no
+# version, so the fence would rightly refuse it.
+grep -q 'LDFLAGS="$(go_ldflags "$PACKAGE_VERSION")"' "$NGIT" \
+    || fail "the ngit stage-1 compile lane no longer takes its service ldflags from go_ldflags"
+grep -q 'CLI_LDFLAGS="$(cli_ldflags "$PACKAGE_VERSION")"' "$NGIT" \
+    || fail "the ngit stage-1 compile lane no longer stamps the CLI through cli_ldflags (main.version)"
+if grep -qE 'cli\.(Version|GitCommit|BuildTime)=' "$NGIT"; then
+    fail "the ngit stage-1 compile lane hand-rolls its ldflags — use go_ldflags/cli_ldflags from packaging/build-env.sh"
+fi
+# One commit stamp, one width: the git-less lane exports GITHUB_SHA at the
+# same width tg_git_commit cuts HEAD to, or the two lanes' bytes diverge.
+grep -q 'TG_GIT_COMMIT="${GITHUB_SHA:0:8}"' "$NGIT" \
+    || fail "the ngit stage-1 compile lane does not export TG_GIT_COMMIT from GITHUB_SHA at the fixed width"
+grep -q 'printf .%s. "\${_commit:0:8}"' "$REPO_ROOT/packaging/build-env.sh" \
+    || fail "tg_git_commit no longer cuts HEAD to the fixed 8-char width the git-less lane stamps"
 
 # Both compile lanes must derive the fence's subjects from TARGETS, never
 # an enumerated copy of the key list: an enumerated fence silently skips a

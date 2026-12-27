@@ -160,7 +160,13 @@ printf 'Using ARTIFACT_DIR=%s\n' "$ARTIFACT_DIR"
 printf 'Artifact subdirectory=%s\n' "$ARTIFACT_SUBDIR"
 printf 'Build log path=%s\n' "$HOST_LOG_PATH"
 
-TG_GIT_COMMIT="$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || printf 'unknown\n')"
+# The commit stamp comes from the one derivation (tg_git_commit) and an
+# exported TG_GIT_COMMIT wins — the same precedence scripts/repro-test.sh
+# and packaging/local-build-ipk.sh give it. This line used to re-run git
+# itself, which in a clean-root copy (repro-test.sh's apk and sdk-parity
+# roots) yields "unknown" and makes the SDK package's binaries differ from
+# the normal build's for a reason that is not the SDK.
+TG_GIT_COMMIT="${TG_GIT_COMMIT:-$(tg_git_commit)}"
 export TG_GIT_COMMIT
 LDFLAGS="$(go_ldflags "$PACKAGE_VERSION")"
 CLI_LDFLAGS="$(cli_ldflags "$PACKAGE_VERSION")"

@@ -73,7 +73,7 @@ if [ "$ACTIVE_GO" != "go$GO_VERSION" ]; then
   fi
 fi
 
-TG_GIT_COMMIT="${TG_GIT_COMMIT:-$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || printf 'unknown\n')}"
+TG_GIT_COMMIT="${TG_GIT_COMMIT:-$(tg_git_commit)}"
 export TG_GIT_COMMIT
 
 echo "=== Building Go binaries (GOOS=linux GOARCH=$GOARCH, SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH) ==="

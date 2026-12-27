@@ -19,9 +19,9 @@
 # Env:
 #   SOURCE_DATE_EPOCH  optional override; default = HEAD commit timestamp
 #   PKG_VERSION        default = tg_version (TG_VERSION > VERSION file)
-#   TG_GIT_COMMIT      optional override; default = `git rev-parse --short
-#                      HEAD` of this repository (never a placeholder, so the
-#                      stamped GitCommit matches the release lane's)
+#   TG_GIT_COMMIT      optional override; default = the first 8 chars of HEAD
+#                      (tg_git_commit; never a placeholder, so the stamped
+#                      GitCommit matches the release lane's)
 #   TG_TOOLS           dir with pinned go/node (subdirs go/ node/);
 #                      default ~/.cache/tollgate-tools
 #   TG_PACKAGE_FORMAT  sdk-parity only: apk (default) | ipk — the SDK era
@@ -76,8 +76,8 @@ export TG_ROOT
 PKG_VERSION="${PKG_VERSION:-$(tg_version)}"
 
 # GitCommit is stamped from the enclosing repository, not a placeholder: the
-# release lane stamps the same `git rev-parse --short HEAD` through the same
-# helper, so a harness build and a release build of one commit embed the same
+# release lane stamps the same first-8-char commit through the same helper
+# (tg_git_commit), so a harness build and a release build of one commit embed the same
 # commit and can produce identical bytes. TG_GIT_COMMIT still wins if set.
 # Resolved here, once, before either clean root is built, so both roots get
 # the identical value even though neither copy carries git metadata.
