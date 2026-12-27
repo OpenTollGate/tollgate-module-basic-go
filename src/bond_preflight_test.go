@@ -17,14 +17,17 @@ func TestEnabledBondRunsPreflightBeforeReconcile(t *testing.T) {
 	if !registered {
 		t.Fatal("successful preflight must permit reconciler registration")
 	}
-	if len(app.scripts) != 2 {
-		t.Fatalf("got %d scripts, want preflight then reconcile", len(app.scripts))
+	if len(app.scripts) != 3 {
+		t.Fatalf("got %d scripts, want preflight then reconcile then health", len(app.scripts))
 	}
 	if !strings.Contains(app.scripts[0], "read-only preflight") {
 		t.Fatalf("first script is not preflight:\n%s", app.scripts[0])
 	}
 	if !strings.Contains(app.scripts[1], "mptcp-bonding-owned-endpoints") {
 		t.Fatalf("second script is not owned endpoint reconciliation:\n%s", app.scripts[1])
+	}
+	if !strings.Contains(app.scripts[2], "post-reconcile health verification") {
+		t.Fatalf("third script is not health verification:\n%s", app.scripts[2])
 	}
 }
 
@@ -84,8 +87,8 @@ func TestLaterUplinkEventRetriesPreflightAndRecovers(t *testing.T) {
 	if preflightCalls != 2 {
 		t.Fatalf("got %d preflight calls, want initial failure plus retry", preflightCalls)
 	}
-	if len(app.scripts) != 3 || !strings.Contains(app.scripts[2], "mptcp-bonding-owned-endpoints") {
-		t.Fatalf("recovery did not gate then apply owned state: %#v", app.scripts)
+	if len(app.scripts) != 4 || !strings.Contains(app.scripts[2], "mptcp-bonding-owned-endpoints") || !strings.Contains(app.scripts[3], "post-reconcile health verification") {
+		t.Fatalf("recovery did not gate, apply, and verify owned state: %#v", app.scripts)
 	}
 }
 
