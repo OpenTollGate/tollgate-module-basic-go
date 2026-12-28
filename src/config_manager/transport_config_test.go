@@ -113,3 +113,29 @@ func TestEnsureDefaultConfigRefusesInvalidTransportWithoutRewrite(t *testing.T) 
 		t.Fatal("invalid transport config was rewritten instead of refused")
 	}
 }
+
+func TestEnsureDefaultConfigPopulatesMissingTransportAtCurrentVersion(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	legacy := `{"config_version":"v0.0.11","log_level":"info","metric":"bytes","step_size":22020096,"accepted_mints":[],"profit_share":[{"factor":1,"identity":"owner"}],"wallet":{"backend":"cdk","socket":"/var/run/cdk-walletd.sock"}}`
+	if err := os.WriteFile(path, []byte(legacy), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := EnsureDefaultConfig(path)
+	if err != nil {
+		t.Fatalf("current-version config missing transport fields failed: %v", err)
+	}
+	if cfg.Wallet.Backend != "cdk" || cfg.TransportMode != TransportModeFailover || cfg.FIPSUnderlay != FIPSUnderlayDirect || cfg.FIPSScope != FIPSScopeDisabled || cfg.MeshUnderlay != MeshUnderlayNone {
+		t.Fatalf("unexpected migrated config: %#v", cfg)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved map[string]any
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved["transport_mode"] != "failover" || saved["fips_underlay"] != "direct" || saved["fips_scope"] != "disabled" || saved["mesh_underlay"] != "none" {
+		t.Fatalf("migration did not persist safe transport defaults: %s", raw)
+	}
+}
