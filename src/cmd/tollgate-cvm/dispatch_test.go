@@ -167,3 +167,32 @@ func TestDispatchCallNoName(t *testing.T) {
 }
 
 var _ = mustJSON
+
+func TestDispatchConfigApplyMapsToCLIAndIsMaintainerOnly(t *testing.T) {
+	const maintainer = "npub1nng5mxkdh2mu593twukfr7j3fk5wxfy0v8ujf0e5g8nwwtzlphhqksqpew"
+	const stranger = "npub1hw6amg8p24ne08c9gdq8hhpqx0t0pwanpae9z25crn7m9uy7yarse465gr"
+	maintainerHex, err := maintainerHexFromNpub(maintainer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var called CLIMessage
+	bridge := &FakeBridge{fn: func(msg CLIMessage) (CLIResponse, error) {
+		called = msg
+		return CLIResponse{Success: true}, nil
+	}}
+	d := NewDispatcher(NewAuthorizer(maintainer), bridge)
+	params, _ := json.Marshal(map[string]interface{}{"name": "config_apply", "arguments": map[string]interface{}{}})
+	req := JSONRPCRequest{JSONRPC: "2.0", ID: 1, Method: "tools/call", Params: params}
+	if resp := d.Dispatch(stranger, req); resp.Error == nil {
+		t.Fatal("stranger allowed config_apply")
+	}
+	if called.Command != "" {
+		t.Fatalf("refused config_apply reached bridge: %#v", called)
+	}
+	if resp := d.Dispatch(maintainerHex, req); resp.Error != nil {
+		t.Fatalf("maintainer refused config_apply: %+v", resp.Error)
+	}
+	if called.Command != "config" || len(called.Args) != 1 || called.Args[0] != "apply" {
+		t.Fatalf("config_apply mapped to %#v, want config apply", called)
+	}
+}

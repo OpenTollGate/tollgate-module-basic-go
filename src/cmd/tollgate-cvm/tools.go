@@ -64,6 +64,7 @@ func ToolSurface() []Tool {
 
 		// — write: maintainer npub only —
 		{Name: "config_set", ReadPolicy: ReadPolicyOwnerOnly, Description: "Set one config key (e.g. maintainer_npub); validated by the same rules as `tollgate config set`", CLICommand: "config", CLIArgs: []string{"set"}, Write: true},
+		{Name: "config_apply", ReadPolicy: ReadPolicyOwnerOnly, Description: "Converge declared operator settings onto the router now (same as `tollgate config apply`)", CLICommand: "config", CLIArgs: []string{"apply"}, Write: true},
 		{Name: "private_enable", ReadPolicy: ReadPolicyOwnerOnly, Description: "Enable the private network", CLICommand: "network", CLIArgs: []string{"private", "enable"}, Write: true},
 		{Name: "private_disable", ReadPolicy: ReadPolicyOwnerOnly, Description: "Disable the private network", CLICommand: "network", CLIArgs: []string{"private", "disable"}, Write: true},
 		{Name: "private_rename", ReadPolicy: ReadPolicyOwnerOnly, Description: "Rename the private network (arg: new SSID)", CLICommand: "network", CLIArgs: []string{"private", "rename"}, Write: true},
