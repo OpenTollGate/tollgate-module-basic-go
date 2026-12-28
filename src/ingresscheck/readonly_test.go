@@ -252,6 +252,50 @@ func fenceRefuses(t *testing.T, src string) bool {
 	return len(fenceViolations(fset, "planted.go", file)) > 0
 }
 
+// TestPrefixBoundariesAreExact pins the EDGES of each non-routable IPv6 prefix,
+// in both directions. The earlier fixtures only tested the first address of
+// each range, which is why a /28 check written as a /32 check survived five
+// review rounds: 2001:10::1 was correctly rejected while 2001:1f::1 was
+// reported reachable. A prefix test that only probes its own start proves
+// nothing about its width.
+func TestPrefixBoundariesAreExact(t *testing.T) {
+	// last address INSIDE each prefix — must not be global
+	inside := []string{
+		"2001:0:ffff:ffff:ffff:ffff:ffff:ffff",    // end of 2001::/32 Teredo
+		"2001:2:0:ffff:ffff:ffff:ffff:ffff",       // end of 2001:2::/48 benchmarking
+		"2001:1f:ffff:ffff:ffff:ffff:ffff:ffff",   // end of 2001:10::/28 ORCHID
+		"2001:2f:ffff:ffff:ffff:ffff:ffff:ffff",   // end of 2001:20::/28 ORCHIDv2
+		"3fff:0fff:ffff:ffff:ffff:ffff:ffff:ffff", // end of 3fff::/20 documentation
+	}
+	for _, ip := range inside {
+		if isGlobal(ip) {
+			t.Errorf("isGlobal(%q) = true, but this is the last address inside a non-routable prefix", ip)
+		}
+	}
+
+	// first address OUTSIDE each prefix — must be global, because wrongly
+	// rejecting a routable address is the mirror-image defect
+	outside := []string{
+		"2001:1::1",    // just past 2001::/32 Teredo
+		"2001:2:1::1",  // just past 2001:2::/48 benchmarking (but inside 2001:2::/32)
+		"2001:30::1",   // just past 2001:20::/28 ORCHIDv2
+		"3fff:1000::1", // just past 3fff::/20 documentation
+		"2001:4860::1", // a genuinely routable address, for contrast
+	}
+	for _, ip := range outside {
+		if !isGlobal(ip) {
+			t.Errorf("isGlobal(%q) = false, but this address is outside every non-routable prefix", ip)
+		}
+	}
+
+	// the 2001:2::/48 case deserves its own assertion: the /32 that contains
+	// it is NOT wholly non-routable, and treating it as if it were rejected
+	// real addresses.
+	if isGlobal("2001:2:1::1") == isGlobal("2001:2::1") {
+		t.Errorf("2001:2::/48 benchmarking was applied as a /32: 2001:2::1 and 2001:2:1::1 are judged identically")
+	}
+}
+
 // TestNonRoutableRangesAreNotGlobal pins the ranges that can never be reached
 // from the public internet even though they are not RFC 1918 private. The
 // documentation ranges matter most: a fixture or a lab router can genuinely

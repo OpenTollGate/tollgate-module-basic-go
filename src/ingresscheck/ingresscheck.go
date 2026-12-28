@@ -291,39 +291,43 @@ func inGlobalUnicastRange(ip net.IP) bool {
 
 // isIPv6NonRoutablePrefix rejects the prefixes INSIDE 2000::/3 that are
 // formally global unicast (so Go's IsGlobalUnicast is true) but can never carry
-// traffic to this router: Teredo, benchmarking, ORCHID/ORCHIDv2, the RFC 9637
-// documentation prefix, and 6to4 — the last only when it wraps a non-global
-// IPv4 address, which is the case that would otherwise report a private address
-// as publicly reachable.
+// traffic to this router: Teredo, benchmarking, ORCHID/ORCHIDv2 and the RFC
+// 9637 documentation prefix. 6to4 is separate because it is only dead when it
+// wraps a non-global IPv4 address.
+//
+// These are expressed as CIDR tables rather than hand-written byte arithmetic.
+// That is not style: the byte form got the /28 and /48 boundaries wrong in five
+// consecutive review rounds — a prefix check written as `v6[3] == 0x10` reads
+// like the start of 2001:10::/28 and is in fact a /32 check, so 2001:11::1
+// through 2001:1f::1 were reported as publicly reachable. A prefix string
+// cannot be mis-masked, and these are testable as literal ranges.
+var ipv6NonRoutableCIDRs = []string{
+	"2001::/32",    // Teredo (RFC 4380)
+	"2001:2::/48",  // benchmarking
+	"2001:10::/28", // ORCHID (deprecated)
+	"2001:20::/28", // ORCHIDv2
+	"3fff::/20",    // documentation (RFC 9637, 2024)
+}
+
 func isIPv6NonRoutablePrefix(ip net.IP) bool {
 	v6 := ip.To16()
 	if v6 == nil {
 		return false
 	}
-	switch {
-	case v6[0] == 0x20 && v6[1] == 0x01 && v6[2] == 0x00 && v6[3] == 0x00:
-		// 2001::/32 — Teredo (RFC 4380). A Teredo address encodes a host
-		// behind IPv4 NAT, so direct inbound is precisely what it cannot
-		// receive; reporting it as reachable is the worst kind of wrong.
-		return true
-	case v6[0] == 0x20 && v6[1] == 0x02: // 2002::/16 6to4
+	if v6[0] == 0x20 && v6[1] == 0x02 { // 2002::/16 6to4
 		// 6to4 embeds an IPv4 address in bytes 2..5. If that address is not
 		// itself globally routable the whole prefix carries no traffic.
 		embedded := net.IPv4(v6[2], v6[3], v6[4], v6[5])
 		return !isGlobalIP(embedded)
-	case v6[0] == 0x3f && v6[1] == 0xff && (v6[2]&0xf0) == 0x00:
-		// 3fff::/20 — the IPv6 documentation prefix added by RFC 9637 (2024).
-		// Same class as 2001:db8::/32, and Go's IsGlobalUnicast is true for it.
-		return true
-	case v6[0] == 0x20 && v6[1] == 0x01 && v6[2] == 0x00 && v6[3] == 0x02:
-		// 2001:2::/48 — benchmarking.
-		return true
-	case v6[0] == 0x20 && v6[1] == 0x01 && v6[2] == 0x00 && v6[3] == 0x10:
-		// 2001:10::/28 — ORCHID (deprecated).
-		return true
-	case v6[0] == 0x20 && v6[1] == 0x01 && v6[2] == 0x00 && v6[3] == 0x20:
-		// 2001:20::/28 — ORCHIDv2.
-		return true
+	}
+	for _, cidr := range ipv6NonRoutableCIDRs {
+		_, block, err := net.ParseCIDR(cidr)
+		if err != nil {
+			continue
+		}
+		if block.Contains(v6) {
+			return true
+		}
 	}
 	return false
 }
