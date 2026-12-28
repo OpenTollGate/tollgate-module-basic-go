@@ -22,6 +22,7 @@ func TestConsentFromIWScan(t *testing.T) {
 		{name: "unknown security refused", wantEncryption: "unknown"},
 		{name: "empty encryption observation", security: "Encryption:", wantEncryption: "unknown"},
 		{name: "malformed capability", security: "capability: ESS (invalid)", wantEncryption: "unknown"},
+		{name: "unrecognised encryption value fails closed", security: "Encryption: not-a-cipher", wantEncryption: "not-a-cipher"},
 		{name: "truncated capability", security: "capability: ESS ShortSlotTime (0x0401", wantEncryption: "unknown"},
 		{name: "unknown not an open override", wantEncryption: "unknown", allowAny: true},
 		// 0x1431 has Privacy (bit 4) set: 0x1431 & 0x0010 == 0x0010.

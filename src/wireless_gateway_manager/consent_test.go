@@ -26,6 +26,8 @@ func TestConsentAllowsNetworkPostures(t *testing.T) {
 		{"saved encrypted network is exempt", "HomeWiFi", "WPA2 PSK (CCMP)", false, true, "encrypted-saved"},
 		{"legacy scanner value is left alone", "HomeWiFi", "", false, true, "unknown-encryption"},
 		{"unknown open network is blocked", "FreeAirportWiFi", "none", false, false, "no-consent-entry"},
+		{"malformed encryption value fails closed", "FreeAirportWiFi", "not-a-cipher", false, false, "unknown-encryption"},
+		{"protected observation remains eligible", "HomeWiFi", "WPA3 SAE (CCMP)", false, true, "encrypted-saved"},
 		{"pre-accepted exact match", "CafeGuest", "none", false, true, "pre-accepted"},
 		{"pre-accepted prefix match", "Manchester Airport Free", "open", false, true, "pre-accepted"},
 		{"per-session never self-consents", "PayPerVisit", "none", false, false, "per-session"},

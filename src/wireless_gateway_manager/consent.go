@@ -92,9 +92,13 @@ func consentAllowsNetwork(ssid, encryption string, manifest []ConsentEntry, allo
 		return true, "unknown-encryption"
 	}
 	// A saved encrypted network already required the operator to supply the
-	// key; that is the consent. Explicit open values continue below.
+	// key; that is the consent. Do not infer encryption from an unrecognised or
+	// malformed observation: only known protected markers qualify.
 	if enc != "none" && enc != "open" {
-		return true, "encrypted-saved"
+		if encryptedObservation(enc) {
+			return true, "encrypted-saved"
+		}
+		return false, "unknown-encryption"
 	}
 
 	if allowAnyOpen {
@@ -113,6 +117,19 @@ func consentAllowsNetwork(ssid, encryption string, manifest []ConsentEntry, allo
 	default:
 		return false, "unknown-consent-value"
 	}
+}
+
+// encryptedObservation recognises protected security values emitted by common
+// wireless tools. An unexpected string is unknown, not evidence of a saved key.
+func encryptedObservation(enc string) bool {
+	for _, marker := range []string{
+		"wep", "wpa", "rsn", "sae", "psk", "802.1x", "ccmp", "tkip", "owe", "eap",
+	} {
+		if strings.Contains(enc, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 // consentAllows logs why a candidate was skipped and returns the decision.
