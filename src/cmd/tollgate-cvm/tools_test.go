@@ -31,7 +31,7 @@ func TestToolSurfaceWriteToolsAreMarked(t *testing.T) {
 			if tool.Write {
 				t.Errorf("%s is a read tool but marked Write", tool.Name)
 			}
-		case "config_set", "private_enable", "private_disable", "private_rename":
+		case "config_set", "config_apply", "private_enable", "private_disable", "private_rename":
 			if !tool.Write {
 				t.Errorf("%s is a state-changing tool but not marked Write (the maintainer-only gate keys on this)", tool.Name)
 			}
