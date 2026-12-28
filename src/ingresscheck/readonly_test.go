@@ -22,9 +22,13 @@ func TestPackageImportsNothingThatCanWriteOrListen(t *testing.T) {
 		"database/sql":          "persistence",
 		"golang.org/x/sys/unix": "raw syscalls",
 		"net/http":              "speaking HTTP to the network — a diagnostic must not open connections",
+		"net/http/httptest":     "starting an HTTP server",
+		"plugin":                "loading arbitrary code at runtime",
+		"unsafe":                "raw memory access that can defeat the fence itself",
+		"embed":                 "compiling file contents into the binary",
 	}
 	// net itself IS allowed, because net.ParseIP is how addresses are
-	// classified; the listening and dialing entry points are not, and the
+	// classified; the DNS and interface entry points are not, and the
 	// identifier check below is what enforces that.
 
 	entries, err := os.ReadDir(".")
@@ -52,9 +56,16 @@ func TestPackageImportsNothingThatCanWriteOrListen(t *testing.T) {
 			"WriteFile", "os.Create(", "MkdirAll", "os.Remove",
 			"exec.Command", "net.Listen", "http.Get", "http.Post",
 			"http.ListenAndServe", "net.Dial", "syscall.",
+			// net.LookupIP/LookupHost/Resolve* perform DNS queries — a network
+			// operation, and the one that would let a "diagnostic" phone home.
+			"net.LookupIP", "net.LookupHost", "net.LookupAddr",
+			"net.LookupCNAME", "net.LookupTXT", "net.LookupMX",
+			"net.ResolveIPAddr", "net.ResolveUDPAddr", "net.ResolveTCPAddr",
+			"net.DialUDP", "net.DialTCP", "net.DialTimeout", "net.DialContext",
+			"net.InterfaceAddrs", "net.Interfaces",
 		} {
 			if strings.Contains(body, ident) {
-				t.Errorf("%s uses %q: ingress diagnosis must not write files, run processes, dial or listen", name, ident)
+				t.Errorf("%s uses %q: ingress diagnosis must not write files, run processes, dial, resolve or listen", name, ident)
 			}
 		}
 	}
