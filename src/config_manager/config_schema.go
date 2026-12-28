@@ -22,10 +22,24 @@ type FieldSchema struct {
 	// treat an empty incoming value as "unchanged" rather than "clear". The
 	// board renders it as a password input and never prefills it.
 	Secret bool `json:"secret,omitempty"`
+	// ReadTier makes the read boundary explicit for every schema consumer:
+	// public = returned to any signed caller (with secrets redacted),
+	// owner_only = maintainer-only, write_only = value is never returned.
+	ReadTier string `json:"read_tier"`
+	// ConfirmationRequired marks a write that carries monetary or irreversible
+	// side effects even after schema validation.
+	ConfirmationRequired bool `json:"confirmation_required"`
+	// Destructive marks a field whose change can remove existing configuration
+	// or connectivity. No current config field is classified destructive.
+	Destructive bool `json:"destructive"`
+	// RuntimeApply states how a persisted value reaches runtime: live (the
+	// service/CLI applies it without restart) or restart (daemon restart or an
+	// explicit operator apply is required).
+	RuntimeApply string `json:"runtime_apply"`
 }
 
 func GetConfigSchema() []FieldSchema {
-	return []FieldSchema{
+	schema := []FieldSchema{
 		{
 			Name: "ConfigVersion", JSONKey: "config_version", Type: "string",
 			Description: "Configuration file version", Default: "v0.0.11", Required: true, Editable: false,
@@ -362,6 +376,7 @@ func GetConfigSchema() []FieldSchema {
 			MaxLength: 80,
 		},
 	}
+	return annotateFieldCapabilities(schema, "")
 }
 
 func GetIdentitiesSchema() []FieldSchema {
