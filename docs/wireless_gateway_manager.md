@@ -186,8 +186,12 @@ Exemptions, deliberately:
 - the `Private-` management SSID;
 - saved **encrypted** networks — the operator already supplied the key, which
   is the consent;
-- legacy scan results with an empty encryption value, which older scanner
-  paths did not populate.
+- legacy callers with an empty encryption value, which older scanner paths
+  did not populate. Current parsed records never use that legacy exemption.
+
+Current scan records with unknown or truncated security are explicitly marked
+`unknown` and refused for automatic joining, even with `allow_any_open`. The iw
+parser distinguishes open capabilities from Privacy, WPA and RSN records.
 
 `allow_any_open` is the explicit override for an unseen open AP. It is off by
 default, and setting it is the operator's acknowledgement that an unseen

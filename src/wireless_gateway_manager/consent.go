@@ -81,15 +81,20 @@ func consentAllowsNetwork(ssid, encryption string, manifest []ConsentEntry, allo
 	}
 
 	enc := strings.ToLower(strings.TrimSpace(encryption))
-	// A saved encrypted network already required the operator to supply the
-	// key; that is the consent. An empty/unknown encryption value is left
-	// alone for compatibility, because older scanner paths did not populate
-	// it. Explicit open values are the ones this policy acts on.
-	if enc != "" && enc != "none" && enc != "open" {
-		return true, "encrypted-saved"
+	// Unknown security is neither proof of an encrypted saved network nor an
+	// observed open AP to which allowAnyOpen can apply.
+	if enc == "unknown" {
+		return false, "unknown-encryption"
 	}
+	// Direct legacy callers did not provide security metadata. Current scanner
+	// records always identify unavailable security explicitly as unknown.
 	if enc == "" {
 		return true, "unknown-encryption"
+	}
+	// A saved encrypted network already required the operator to supply the
+	// key; that is the consent. Explicit open values continue below.
+	if enc != "none" && enc != "open" {
+		return true, "encrypted-saved"
 	}
 
 	if allowAnyOpen {
