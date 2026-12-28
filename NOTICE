@@ -1,0 +1,17 @@
+NOTICE
+======
+
+Portions of this software are derived from the tollgate-auth project:
+
+    tollgate-auth
+    Copyright (c) 2025 Amperstrand
+    https://github.com/Amperstrand/tollgate-auth
+    Licensed under the MIT License
+
+Specifically, the RADIUS server package (src/radiusserver/) and its token
+compaction derive from tollgate-auth's Cashu-as-RADIUS-credential
+implementation. The MIT license notice is preserved on each derived file;
+the combined work is distributed under this repository's GPLv3 license.
+
+Full provenance, scope of derivation, and license interaction:
+docs/radius-attribution.md
