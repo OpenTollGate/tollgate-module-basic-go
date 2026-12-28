@@ -55,10 +55,10 @@ if [ ! -f VERSION ]; then
     exit 1
 fi
 VERSION="$(tr -d '[:space:]' < VERSION)"
-if printf '%s' "$VERSION" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc|pre)[0-9]*)?$'; then
+if printf '%s' "$VERSION" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc|pre)(\.[0-9]+|[0-9]*))?$'; then
     pass "VERSION = $VERSION (a supported release string)"
 else
-    fail "VERSION '$VERSION' is not vMAJOR.MINOR.PATCH with an optional -alphaN/-betaN/-rcN/-preN suffix; packaging/normalize-apk-version.sh rejects anything else"
+    fail "VERSION '$VERSION' is not vMAJOR.MINOR.PATCH with an optional -alpha.N/-alphaN/-beta.N/-betaN/-rc.N/-rcN/-pre.N/-preN suffix; packaging/normalize-apk-version.sh rejects anything else"
 fi
 
 # --- 2. the tag being released must equal VERSION ---------------------------
