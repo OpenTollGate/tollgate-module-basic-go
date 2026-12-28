@@ -87,6 +87,13 @@ type Config struct {
 	//
 	// PoolPassword is a SECRET and must be redacted on every read path.
 	Mining MiningConfig `json:"mining,omitempty"`
+	// Radius is an OPTIONAL, opt-in RADIUS responder (Cashu ecash as the
+	// RADIUS credential). Disabled by default and independent of the base
+	// TollGate path: radius.enabled=false changes nothing and opens no port.
+	// The radiusserver package reads this section; this package only
+	// declares the schema-backed contract so operators can set it through
+	// the normal `tollgate config` / admin UI path.
+	Radius RadiusConfig `json:"radius,omitempty"`
 	// Operator-settable network settings. Declared intent: nothing reads these
 	// fields directly. The applier in src/cli/operator_settings.go converges
 	// them onto the router (UCI wireless + the admin-access nft fragment) on
@@ -329,6 +336,63 @@ func (m *MiningConfig) ApplyDefaults() {
 	}
 	if m.StratumV2.SidecarSocket == "" {
 		m.StratumV2.SidecarSocket = d.StratumV2.SidecarSocket
+	}
+}
+
+// RadiusConfig is the opt-in RADIUS responder block. It is disabled by
+// default and independent of the rest of the configuration: an absent
+// section (or enabled=false) changes nothing and opens no port.
+//
+// The listener binds to loopback by default (Mode A: hostapd on the same
+// router). A LAN or headend address is an explicit operator decision. The
+// shared secrets never live in this file: SecretsFile points at a 0600,
+// root-readable file the responder parses at start.
+type RadiusConfig struct {
+	Enabled bool `json:"enabled"`
+	// Listen is the UDP listen address. Default 127.0.0.1:1812 keeps the
+	// responder off every external interface until an operator says
+	// otherwise (decision D5: enabling RADIUS must not widen exposure by
+	// surprise).
+	Listen string `json:"listen"`
+	// SecretsFile is the path to the per-NAS shared-secret file. Empty
+	// means the responder refuses every request (no secrets, no service).
+	SecretsFile string `json:"secrets_file"`
+	// Mode selects the authentication mode. "pap" is the only supported
+	// mode; RadSec is a later, feature-flagged addition and is not
+	// selectable here (an enum of one cannot be widened by a typo).
+	Mode string `json:"mode"`
+	// SessionUnit selects which amount the Access-Accept Session-Timeout is
+	// derived from. "time" is the only supported unit; byte-metered
+	// sessions are a later addition handled through accounting phases.
+	SessionUnit string `json:"session_unit"`
+}
+
+// DefaultRadiusConfig returns the opt-in RADIUS defaults (disabled,
+// loopback-only). It is shared by NewDefaultConfig and so configs created
+// before this section existed get the same safe defaults.
+func DefaultRadiusConfig() RadiusConfig {
+	return RadiusConfig{
+		Enabled:     false,
+		Listen:      "127.0.0.1:1812",
+		SecretsFile: "",
+		Mode:        "pap",
+		SessionUnit: "time",
+	}
+}
+
+// ApplyDefaults fills zero-valued radius fields with their declared defaults
+// without turning the responder on. Safe to call on legacy configs that
+// predate the section.
+func (r *RadiusConfig) ApplyDefaults() {
+	d := DefaultRadiusConfig()
+	if r.Listen == "" {
+		r.Listen = d.Listen
+	}
+	if r.Mode == "" {
+		r.Mode = d.Mode
+	}
+	if r.SessionUnit == "" {
+		r.SessionUnit = d.SessionUnit
 	}
 }
 
@@ -749,6 +813,10 @@ func NewDefaultConfig() *Config {
 		// Mining is OPT-IN: disabled by default, with the schema-declared
 		// defaults populated so defaults_parity_test.go stays in lockstep.
 		Mining: DefaultMiningConfig(),
+		// Radius is OPT-IN: disabled by default, loopback-only when enabled,
+		// with the schema-declared defaults populated so
+		// defaults_parity_test.go stays in lockstep.
+		Radius: DefaultRadiusConfig(),
 		// Publishing is OPT-IN and disabled by default; no endpoint is set.
 		Publishing: PublishingConfig{
 			Enabled:         false,
