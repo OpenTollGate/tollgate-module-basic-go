@@ -170,5 +170,8 @@
   "LN008_label": "Mint 繁忙",
   "LN008_message": "所选 Mint 当前繁忙。请几秒后重试。",
   "LN009_label": "已达到请求上限",
-  "LN009_message": "此 TollGate 当前繁忙。请几秒后重试。"
+  "LN009_message": "此 TollGate 当前繁忙。请几秒后重试。",
+  "LN010_label": "Mint 即将关闭",
+  "LN010_message": "所选 Mint 即将关闭，无法创建发票。请选择其他 Mint。",
+  "operator_identity": "由 c08r4d0r 运营——这是所有 TollGate 运营者的共享化名。cobrador 在西班牙语和葡萄牙语中意为“收费员”。"
 }

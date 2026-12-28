@@ -2494,6 +2494,35 @@ setup_disable_ipv6() {
     log "IPv6 disabled globally — no RA/DHCPv6 on LAN, no v6 on WAN/wan6 (captive-portal bypass prevention, #148/#783)"
 }
 
+# Flow offloading bypasses the whole enforcement story (#1265).
+#
+# Every access decision this package makes is one nftables base chain,
+# `nds_enforce_forward`, hooked at `forward priority -1`
+# (packaging/files/etc/nftables.d/20-nds-enforce.nft). Offloading defeats it by
+# design: once a flow is handed to the software fast path or the hardware flow
+# table, its packets stop traversing the netfilter hooks, so the chain stops
+# seeing them. Two things then break that this product sells as guarantees:
+#
+#   1. REVOCATION. `ndsctl deauth` is the module's only deauthorization
+#      mechanism. It refuses new flows but cannot touch an offloaded one, so a
+#      client whose session expired keeps its established TCP/QUIC sockets —
+#      indistinguishable from "the gate is still open".
+#   2. METERING. The byte counters that drive `used >= allotment` stop
+#      advancing on the offloaded flow, so the meter stops metering the traffic
+#      it is charging for.
+#
+# Neither option was ever declared by this package, which left both one LuCI
+# toggle away from silently removing enforcement. This is a DECLARATION, not a
+# discovery: it names the two keys OpenWrt's fw4 defaults section actually
+# carries (`flow_offloading`, `flow_offloading_hw` — the second is the
+# MediaTek/Qualcomm hardware flow table) and forces them off on every setup
+# pass, including an upgrade whose operator had turned them on for throughput.
+setup_flow_offload_guard() {
+    uci set firewall.@defaults[0].flow_offloading='0'
+    uci set firewall.@defaults[0].flow_offloading_hw='0'
+    log "flow offloading disabled — offloaded flows bypass nds_enforce_forward's priority -1, which would break revocation (ndsctl deauth) and byte metering (#1265)"
+}
+
 enable_modems() {
     local section
     for section in $(uci show network 2>/dev/null | awk -F'[.=]' '/^network\.modem_/ {print $2}' | sort -u); do
@@ -2730,7 +2759,7 @@ choose_private_subnet() {
 # adjacent to the LAN subnet.
 # Consumes R2G/R5G (from detect_band_radios) for band-correct radio binding.
 setup_private_network() {
-    local lan_ip lan_mask candidate_prefix candidate_octet3 private_prefix private_ip
+    local lan_ip lan_mask candidate_prefix candidate_octet3 private_prefix private_ip persisted_prefix
     local private_ssid private_key
 
     # On routers without a 2.4 GHz radio, private_radio0 rides the 5 GHz
@@ -2762,25 +2791,48 @@ setup_private_network() {
             log "WARNING: pinned private address ${private_ip}/24 overlaps the LAN, an upstream network, or a reserved range — keeping it because operator pinned it; move it with 'tollgate network private set-address <a.b.c.1/24>' or update uci tollgate.address_plan"
         fi
     else
-        # Candidate: the /24 next to the LAN, kept when it is free --
-        # operators expect it and the DNS/DHCP defaults assume it -- and
-        # replaced only when it would overlap the LAN's own mask or a network
-        # on the upstream side (see choose_private_subnet: a colliding
-        # management subnet routes the upstream's own address range back into
-        # the router).
-        candidate_prefix=$(prefix24_of "$lan_ip")
-        candidate_octet3=$(octet_of "$candidate_prefix" 3)
-        if [ "$candidate_octet3" -eq 255 ]; then
-            candidate_octet3=$((candidate_octet3 - 1))
-        else
-            candidate_octet3=$((candidate_octet3 + 1))
+        # Persisted/provisioned subnet wins over a fresh draw: a version bump
+        # triggers a full setup on upgraded routers, and re-deriving the
+        # management subnet would move the bridge address (and its DHCP
+        # clients) for no reason. The auto-selected/random prefix is persisted
+        # here; a provisioner may pin one with TOLLGATE_PRIVATE_SUBNET.
+        persisted_prefix=$(uci -q get tollgate.private_subnet 2>/dev/null)
+        [ -n "${TOLLGATE_PRIVATE_SUBNET:-}" ] && persisted_prefix="$TOLLGATE_PRIVATE_SUBNET"
+        if [ -n "$persisted_prefix" ] && ! valid_ipv4 "${persisted_prefix}.1"; then
+            log "WARNING: persisted/provisioned private subnet '${persisted_prefix}' is not a usable IPv4 prefix — re-deriving"
+            persisted_prefix=""
         fi
-        candidate_prefix="$(octet_of "$candidate_prefix" 1).$(octet_of "$candidate_prefix" 2).${candidate_octet3}"
+        if [ -n "$persisted_prefix" ]; then
+            private_ip="${persisted_prefix}.1"
+            # Persist the provisioner's value too, so the next setup keeps it
+            # even if TOLLGATE_PRIVATE_SUBNET is no longer in the environment.
+            uci set "tollgate.private_subnet=${persisted_prefix}"
+            uci commit tollgate
+            log "Private address ${private_ip} kept from the persisted/provisioned subnet ${persisted_prefix}.0/24 — not re-derived"
+        else
+            # Candidate: the /24 next to the LAN, kept when it is free --
+            # operators expect it and the DNS/DHCP defaults assume it -- and
+            # replaced only when it would overlap the LAN's own mask or a
+            # network on the upstream side (see choose_private_subnet: a
+            # colliding management subnet routes the upstream's own address
+            # range back into the router).
+            candidate_prefix=$(prefix24_of "$lan_ip")
+            candidate_octet3=$(octet_of "$candidate_prefix" 3)
+            if [ "$candidate_octet3" -eq 255 ]; then
+                candidate_octet3=$((candidate_octet3 - 1))
+            else
+                candidate_octet3=$((candidate_octet3 + 1))
+            fi
+            candidate_prefix="$(octet_of "$candidate_prefix" 1).$(octet_of "$candidate_prefix" 2).${candidate_octet3}"
 
-        private_prefix=$(choose_private_subnet "$candidate_prefix" \
-            "${lan_ip}/$(netmask_to_prefixlen "$lan_mask")" \
-            $(upstream_networks) $(reserved_networks))
-        private_ip="${private_prefix}.1"
+            private_prefix=$(choose_private_subnet "$candidate_prefix" \
+                "${lan_ip}/$(netmask_to_prefixlen "$lan_mask")" \
+                $(upstream_networks) $(reserved_networks))
+            private_ip="${private_prefix}.1"
+            uci set "tollgate.private_subnet=${private_prefix}"
+            uci commit tollgate
+            log "Private address ${private_ip} selected and persisted (tollgate.private_subnet=${private_prefix})"
+        fi
     fi
 
     # Credentials are preserved across reruns: a version bump triggers a full
@@ -3350,6 +3402,7 @@ setup_nodogsplash
 setup_tollgate_firewall_rules
 setup_profile_hook
 setup_disable_ipv6
+setup_flow_offload_guard     # offloaded flows bypass nds_enforce_forward (#1265)
 enable_modems
 setup_private_network        # consumes CODE/NYM, R2G/R5G
 setup_management_alias       # tollgate.lan -> the management IP (reads network.private.ipaddr)

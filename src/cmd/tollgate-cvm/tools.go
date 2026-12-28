@@ -6,6 +6,16 @@ import (
 	"sync"
 )
 
+// ReadPolicy makes the read authorization boundary explicit on every tool.
+// Unknown or empty policies fail closed; a read tool is never implicitly
+// public.
+type ReadPolicy string
+
+const (
+	ReadPolicyPublic    ReadPolicy = "public"
+	ReadPolicyOwnerOnly ReadPolicy = "owner_only"
+)
+
 // Tool is one CVM tool backed by one CLI socket command. The surface below IS
 // the security boundary the ADR fixes (cvm-control-plane-decision.md, D3):
 // every entry here becomes a callable tool over Nostr, so an addition to this
@@ -22,6 +32,10 @@ type Tool struct {
 	// Write marks state-changing tools. Write tools are maintainer-only
 	// (Authorizer keys on this flag).
 	Write bool
+	// ReadPolicy is explicit for every tool. Public reads are open to any
+	// signed caller; owner_only reads require the maintainer; writes must be
+	// owner_only.
+	ReadPolicy ReadPolicy
 }
 
 // ToolSurface returns the complete, enumerable tool list. The kind-11317
@@ -35,23 +49,25 @@ type Tool struct {
 func ToolSurface() []Tool {
 	return []Tool{
 		// — read: open to any signed caller —
-		{Name: "status", Description: "Service status: uptime, running state, config/wallet/network health", CLICommand: "status"},
-		{Name: "health", Description: "Liveness probe: returns healthy only when components are up", CLICommand: "health"},
-		{Name: "version", Description: "Version, commit and build info of the running service", CLICommand: "version"},
-		{Name: "wallet_balance", Description: "Wallet balance in sats (no secrets)", CLICommand: "wallet", CLIArgs: []string{"balance"}},
-		{Name: "wallet_info", Description: "Wallet info: balance and addresses (no key material)", CLICommand: "wallet", CLIArgs: []string{"info"}},
-		{Name: "config_get", Description: "Current configuration (secrets redacted by the service)", CLICommand: "config", CLIArgs: []string{"get"}},
-		{Name: "config_schema", Description: "Configuration schema: every field, its type and editability", CLICommand: "config", CLIArgs: []string{"schema"}},
-		{Name: "private_status", Description: "Private network state: SSID, enabled", CLICommand: "network", CLIArgs: []string{"private", "status"}},
-		{Name: "upstream_list", Description: "Configured upstream STA interfaces", CLICommand: "upstream", CLIArgs: []string{"list-upstream"}},
-		{Name: "upstream_known", Description: "Known upstream networks from the last scan", CLICommand: "upstream", CLIArgs: []string{"known"}},
-		{Name: "upstream_scan", Description: "Scan for upstream WiFi networks now (read-only; does not connect)", CLICommand: "upstream", CLIArgs: []string{"scan"}},
+		{Name: "status", ReadPolicy: ReadPolicyPublic, Description: "Service status: uptime, running state, config/wallet/network health", CLICommand: "status"},
+		{Name: "health", ReadPolicy: ReadPolicyPublic, Description: "Liveness probe: returns healthy only when components are up", CLICommand: "health"},
+		{Name: "version", ReadPolicy: ReadPolicyPublic, Description: "Version, commit and build info of the running service", CLICommand: "version"},
+		{Name: "wallet_balance", ReadPolicy: ReadPolicyPublic, Description: "Wallet balance in sats (no secrets)", CLICommand: "wallet", CLIArgs: []string{"balance"}},
+		{Name: "wallet_info", ReadPolicy: ReadPolicyPublic, Description: "Wallet info: balance and addresses (no key material)", CLICommand: "wallet", CLIArgs: []string{"info"}},
+		{Name: "config_get", ReadPolicy: ReadPolicyPublic, Description: "Current configuration (secrets redacted by the service)", CLICommand: "config", CLIArgs: []string{"get"}},
+		{Name: "config_schema", ReadPolicy: ReadPolicyPublic, Description: "Configuration schema: every field, its type and editability", CLICommand: "config", CLIArgs: []string{"schema"}},
+		{Name: "transport_status", ReadPolicy: ReadPolicyPublic, Description: "Desired/effective transport mode and capability-gated feasibility; no network state is changed", CLICommand: "config", CLIArgs: []string{"transport-status"}},
+		{Name: "private_status", ReadPolicy: ReadPolicyPublic, Description: "Private network state: SSID, enabled", CLICommand: "network", CLIArgs: []string{"private", "status"}},
+		{Name: "upstream_list", ReadPolicy: ReadPolicyPublic, Description: "Configured upstream STA interfaces", CLICommand: "upstream", CLIArgs: []string{"list-upstream"}},
+		{Name: "upstream_known", ReadPolicy: ReadPolicyPublic, Description: "Known upstream networks from the last scan", CLICommand: "upstream", CLIArgs: []string{"known"}},
+		{Name: "upstream_scan", ReadPolicy: ReadPolicyPublic, Description: "Scan for upstream WiFi networks now (read-only; does not connect)", CLICommand: "upstream", CLIArgs: []string{"scan"}},
 
 		// — write: maintainer npub only —
-		{Name: "config_set", Description: "Set one config key (e.g. maintainer_npub); validated by the same rules as `tollgate config set`", CLICommand: "config", CLIArgs: []string{"set"}, Write: true},
-		{Name: "private_enable", Description: "Enable the private network", CLICommand: "network", CLIArgs: []string{"private", "enable"}, Write: true},
-		{Name: "private_disable", Description: "Disable the private network", CLICommand: "network", CLIArgs: []string{"private", "disable"}, Write: true},
-		{Name: "private_rename", Description: "Rename the private network (arg: new SSID)", CLICommand: "network", CLIArgs: []string{"private", "rename"}, Write: true},
+		{Name: "config_set", ReadPolicy: ReadPolicyOwnerOnly, Description: "Set one config key (e.g. maintainer_npub); validated by the same rules as `tollgate config set`", CLICommand: "config", CLIArgs: []string{"set"}, Write: true},
+		{Name: "config_apply", ReadPolicy: ReadPolicyOwnerOnly, Description: "Converge declared operator settings onto the router now (same as `tollgate config apply`)", CLICommand: "config", CLIArgs: []string{"apply"}, Write: true},
+		{Name: "private_enable", ReadPolicy: ReadPolicyOwnerOnly, Description: "Enable the private network", CLICommand: "network", CLIArgs: []string{"private", "enable"}, Write: true},
+		{Name: "private_disable", ReadPolicy: ReadPolicyOwnerOnly, Description: "Disable the private network", CLICommand: "network", CLIArgs: []string{"private", "disable"}, Write: true},
+		{Name: "private_rename", ReadPolicy: ReadPolicyOwnerOnly, Description: "Rename the private network (arg: new SSID)", CLICommand: "network", CLIArgs: []string{"private", "rename"}, Write: true},
 	}
 }
 
@@ -135,14 +151,28 @@ func (a *Authorizer) Authorize(callerNpub, toolName string) error {
 	if !ok {
 		return fmt.Errorf("unknown tool %q — tools/list returns the available surface", toolName)
 	}
-	if !tool.Write {
+	if tool.Write && tool.ReadPolicy != ReadPolicyOwnerOnly {
+		return fmt.Errorf("tool %q has invalid write read_policy %q: refusing", toolName, tool.ReadPolicy)
+	}
+	needsMaintainer := tool.Write
+	switch tool.ReadPolicy {
+	case ReadPolicyPublic:
+		if tool.Write {
+			return fmt.Errorf("tool %q is a write tool with public read_policy: refusing", toolName)
+		}
+	case ReadPolicyOwnerOnly:
+		needsMaintainer = true
+	default:
+		return fmt.Errorf("tool %q has unknown read_policy %q: refusing", toolName, tool.ReadPolicy)
+	}
+	if !needsMaintainer {
 		return nil
 	}
 	a.mu.RLock()
 	maintainerHex := a.maintainerHex
 	a.mu.RUnlock()
 	if maintainerHex == "" {
-		return fmt.Errorf("router is unclaimed (maintainer_npub empty): no write tools are authorized until a maintainer claims it")
+		return fmt.Errorf("router is unclaimed (maintainer_npub empty): no maintainer-only tools are authorized until a maintainer claims it")
 	}
 	if strings.ToLower(callerNpub) != maintainerHex {
 		return fmt.Errorf("tool %q is maintainer-only", toolName)

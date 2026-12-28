@@ -127,6 +127,8 @@
   "LN008_message": "The selected mint is busy right now. Please retry in a few seconds.",
   "LN009_label": "Request limit reached",
   "LN009_message": "This TollGate is busy right now. Please retry in a few seconds.",
+  "LN010_label": "Mint is closing",
+  "LN010_message": "The selected mint is closing and cannot create invoices. Please choose another mint.",
   "CB001_label": "No permission",
   "CB001_message": "Permission to read from the clipboard was denied. Please allow clipboard access or paste manually.",
   "CB002_label": "Failed to read from clipboard",
@@ -170,5 +172,6 @@
   "gateway.current": "Current gateway",
   "gateway.unavailable": "Gateway choice is not available on this router.",
   "gateway.choice_locked": "Locked by this router",
-  "gateway.use_for_next_session": "Use for next session"
+  "gateway.use_for_next_session": "Use for next session",
+  "operator_identity": "Run by a c08r4d0r — a shared pseudonym for TollGate operators. From cobrador, Spanish and Portuguese for “fee collector.”"
 }

@@ -170,5 +170,8 @@
   "LN008_label": "Mint ist ausgelastet",
   "LN008_message": "Die ausgewählte Mint ist gerade ausgelastet. Bitte versuchen Sie es in einigen Sekunden erneut.",
   "LN009_label": "Anfragelimit erreicht",
-  "LN009_message": "Dieses TollGate ist gerade ausgelastet. Bitte versuchen Sie es in einigen Sekunden erneut."
+  "LN009_message": "Dieses TollGate ist gerade ausgelastet. Bitte versuchen Sie es in einigen Sekunden erneut.",
+  "LN010_label": "Mint wird eingestellt",
+  "LN010_message": "Die ausgewählte Mint wird eingestellt und kann keine Rechnungen erstellen. Bitte wählen Sie eine andere Mint.",
+  "operator_identity": "Betrieben von einem c08r4d0r — einem gemeinsamen Pseudonym für TollGate-Betreiber. Von „cobrador“, Spanisch und Portugiesisch für „Maut-/Gebühreneinnehmer“."
 }

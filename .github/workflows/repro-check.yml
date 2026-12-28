@@ -1,11 +1,16 @@
 name: Reproducibility check
 
-# Fast lane: every push/PR rebuilds both Go binaries in independent clean
+# Fast lane: every push to main rebuilds both Go binaries in independent clean
 # roots and requires identical SHA-256s (cheap: pinned Go + jq only).
 # Slow lane: workflow_dispatch builds packages (portal/ipk, optionally
-# ipk-upx/apk) the same way. Tool versions are read from
+# ipk-upx/apk/sdk-parity) the same way. Tool versions are read from
 # packaging/build-inputs.json at runtime so the manifest stays the single
 # source of truth.
+# Timer: the `feeds` job re-runs the toolchain audit (make audit-feeds) on a
+# schedule and on demand — the OpenWrt feed moves without a release tag, and
+# the pre-commit hook only sees a machine that commits. The ngit twin
+# (.ngit/act/workflows/repro-check.yml) runs the same audit on every push and
+# PR; ngit-ci has no schedule.
 
 concurrency:
   group: repro-${{ github.workflow }}-${{ github.ref }}
@@ -23,13 +28,22 @@ on:
         description: 'Package target to verify (binaries always run)'
         type: choice
         default: ipk
-        options: [ipk, portal, ipk-upx, apk]
+        options: [ipk, portal, ipk-upx, apk, sdk-parity]
       arch:
         description: 'Architecture'
         default: x86_64
+  # Weekly, off-peak UTC: the pin is derived from the feed, and the feed
+  # moves without a release tag (25.12.0's released feed went 1.26.8 → 1.26.9
+  # → 1.26.12 with no new SDK image). `feeds` and the path-parity spot check
+  # run on this trigger; the clean-root rebuild stays a push/dispatch lane.
+  schedule:
+    - cron: '17 6 * * 1'
 
 jobs:
   binaries:
+    # The schedule is the feeds job's trigger; the clean-root rebuild stays a
+    # push/dispatch lane.
+    if: github.event_name != 'schedule'
     timeout-minutes: 15
     runs-on: ubuntu-latest
     steps:
@@ -53,6 +67,24 @@ jobs:
         run: scripts/sdk-go-version.sh check
       - name: Deterministic binary rebuild check
         run: bash scripts/repro-test.sh binaries x86_64
+
+  # ---------------------------------------------------------------------------
+  # The pinned Go must track the feed it is derived from: the golang of the
+  # openwrt-<series> packages branch, the released feed of the pinned SDK
+  # release, and the go.dev/dl digest of the pinned tarball. The pre-commit
+  # hook runs the same script, but only on a machine that commits; this job
+  # notices in between. Read-only, anonymous HTTPS; exit 1 on drift.
+  # ---------------------------------------------------------------------------
+  feeds:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+      - name: Audit the pinned Go against the OpenWrt feed and go.dev/dl
+        run: make audit-feeds
 
   packages:
     timeout-minutes: 45
@@ -83,12 +115,14 @@ jobs:
       - name: Package reproducibility (${{ github.event.inputs.target }} / ${{ github.event.inputs.arch }})
         run: |
           set -euo pipefail
-          if [ "${{ github.event.inputs.target }}" = apk ]; then
-            # The apk target runs the OpenWrt SDK container via docker.
-            TG_TOOLS=/tmp/tg-tools bash scripts/repro-test.sh apk "${{ github.event.inputs.arch }}"
-          else
-            bash scripts/repro-test.sh "${{ github.event.inputs.target }}" "${{ github.event.inputs.arch }}"
-          fi
+          case "${{ github.event.inputs.target }}" in
+            # apk and sdk-parity run the OpenWrt SDK container via docker;
+            # sdk-parity additionally needs the pinned Go (it builds the
+            # normal binaries in its second root), so it gets TG_TOOLS too.
+            apk) TG_TOOLS=/tmp/tg-tools bash scripts/repro-test.sh apk "${{ github.event.inputs.arch }}" ;;
+            sdk-parity) TG_TOOLS=/tmp/tg-tools bash scripts/repro-test.sh sdk-parity "${{ github.event.inputs.arch }}" ;;
+            *) bash scripts/repro-test.sh "${{ github.event.inputs.target }}" "${{ github.event.inputs.arch }}" ;;
+          esac
 
   # ---------------------------------------------------------------------------
   # Path parity: the SDK path and the shortcut (cloud-lab Docker) path must

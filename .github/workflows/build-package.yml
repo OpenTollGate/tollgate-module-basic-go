@@ -179,7 +179,10 @@ jobs:
         shell: bash
         run: |
           : ${GITHUB_OUTPUT:=/tmp/github_output}
-          echo "short=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
+          # The first 8 characters of HEAD — tg_git_commit's fixed width and
+          # the ngit lane's build-id width (GITHUB_SHA:0:8) — so branch
+          # package versions and build ids read the same on both lanes.
+          echo "short=$(git rev-parse HEAD | cut -c1-8)" >> $GITHUB_OUTPUT
 
       - id: build-id
         shell: bash
@@ -669,7 +672,7 @@ jobs:
             ARCH="${{ matrix.architecture }}" \
             MAINTAINER="TollGate <tollgate@tollgate.me>" \
             LICENSE="GPL-3.0-only" \
-            DEPENDS="libc, nodogsplash, jq, ca-bundle" \
+            DEPENDS="libc, nodogsplash, jq, ca-bundle, ip-full, iw-full" \
             PROVIDES="nodogsplash-files" \
             REPLACES="base-files" \
             DESCRIPTION="TollGate Basic Module for OpenWrt" \
