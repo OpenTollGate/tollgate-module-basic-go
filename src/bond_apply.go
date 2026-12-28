@@ -76,6 +76,11 @@ func applyBondConfig(
 		if err := applier("/bin/sh", "-c", script); err != nil {
 			return err
 		}
+		if routingScript := cfg.RoutingApplyScript(); routingScript != "" {
+			if err := applier("/bin/sh", "-c", routingScript); err != nil {
+				return fmt.Errorf("MPTCP bond policy route/rule reconcile failed: %w", err)
+			}
+		}
 		if err := applier("/bin/sh", "-c", cfg.PostReconcileHealthScript()); err != nil {
 			return fmt.Errorf("MPTCP bond health verification failed; retaining direct failover: %w", err)
 		}
