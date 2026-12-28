@@ -27,7 +27,7 @@ COPY --from=rust-builder /usr/local/cargo/bin/cdk-cli /usr/local/bin/cdk-cli
 COPY --from=go-builder /go/bin/nak /usr/local/bin/nak
 
 # Install Python test dependencies
-RUN pip install --no-cache-dir pytest requests
+RUN pip install --no-cache-dir pytest requests websocket-client
 
 # Default working directory
 WORKDIR /tests
