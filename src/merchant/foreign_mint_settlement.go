@@ -20,8 +20,10 @@ import (
 // was worthless to this router until after handing it over.
 //
 // The settlement rule: if the note's mint is not trusted, name the trusted mint the
-// value must end up in, so the caller can melt the note to it (MeltToLightning
-// already supports a source mint distinct from the destination). Never settle back
+// value must end up in. This file settles only the DECISION, not the transport.
+// There is no mint→mint move in this tree yet: MeltToLightning is one mint in,
+// Lightning out, so acting on the target needs a melt chain (melt → Lightning →
+// mint-at-target, or a cross-mint swap) that does not exist here. Never settle back
 // into the customer's own mint — that is the one place we have decided not to trust.
 
 // normaliseMintURL makes two spellings of the same mint comparable.
@@ -100,9 +102,15 @@ func SettlementTargetFor(cfg *config_manager.Config, tokenMintURL string) (strin
 // NeedsSettlement reports whether a note must be melted to reach a trusted mint.
 // Split from SettlementTargetFor so callers can log "accepted in place" rather than
 // "settled" — the distinction matters when reading an operator's wallet afterwards.
+//
+// It returns true whenever the note does not already sit at a trusted mint, INCLUDING
+// the degenerate config that accepts no mints at all. That is deliberate: with nowhere
+// to settle there is nothing "in place" about the note, so a caller that branches on
+// NeedsSettlement is pushed into SettlementTargetFor, which reports the error instead
+// of the pair silently agreeing to drop the customer's value.
 func NeedsSettlement(cfg *config_manager.Config, tokenMintURL string) bool {
 	if cfg == nil || len(cfg.AcceptedMints) == 0 {
-		return false
+		return true
 	}
 	return !IsTrustedMint(cfg, tokenMintURL)
 }

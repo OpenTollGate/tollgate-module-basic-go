@@ -16,7 +16,7 @@ import (
 //
 // Trusted = a mint in accepted_mints. Settlement target = the trusted mint that will
 // hold the value afterwards. Default is the first accepted mint (the operator's own
-// preference order); it is overridable so an operator can pin one.
+// preference order).
 
 func cfgWithMints(urls ...string) *config_manager.Config {
 	c := &config_manager.Config{}
@@ -80,5 +80,17 @@ func TestNoAcceptedMintsIsAnError(t *testing.T) {
 	c := cfgWithMints()
 	if _, err := SettlementTargetFor(c, "https://foreign.c"); err == nil {
 		t.Fatal("expected an error when the operator accepts no mints")
+	}
+}
+
+// The empty config must not read as "settles in place": NeedsSettlement has to send
+// the caller into SettlementTargetFor, which is where the "nowhere to settle" error
+// is surfaced. A false here would make the natural caller skip the error entirely and
+// log "accepted in place" for a note the operator cannot spend.
+func TestNeedsSettlementIsTrueWhenThereIsNowhereToSettle(t *testing.T) {
+	for _, c := range []*config_manager.Config{cfgWithMints(), nil} {
+		if !NeedsSettlement(c, "https://foreign.c") {
+			t.Fatal("with no accepted mints, NeedsSettlement must be true so the caller consults SettlementTargetFor")
+		}
 	}
 }
