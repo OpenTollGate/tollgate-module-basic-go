@@ -23,11 +23,16 @@ import (
 //
 // # WHAT MAY BE RECLAIMED
 //
-// Only records that are durably finished: Paid, Completed and Failed. Anything still in
-// flight — Prepared, Submitted, Unknown, Awaiting, PaidFeePending, GrantPending — is
+// Only records that are durably finished: Completed and Failed. Anything that can still
+// advance — Prepared, Submitted, Unknown, Awaiting, PaidFeePending, Paid, GrantPending — is
 // untouchable, because those states are exactly what reconciliation and duplicate-suppression
 // read. Dropping one would re-open a money move for a second attempt, which is the failure
 // this store exists to prevent.
+//
+// Paid is in that untouchable set, not in the finished one. An incoming Paid still owes the
+// grant (Paid -> GrantPending -> Completed) and an outgoing Paid still owes its completion
+// (Paid -> Completed), so a Paid record is an unfinished obligation, not a settled one.
+// Reclaiming it would erase the only local proof that a grant is still owed.
 //
 // # WHAT RECLAIMING COSTS
 //
@@ -36,13 +41,16 @@ import (
 //
 //   - Failed: the move definitively did not happen, so forgetting it is safe. A retry is a
 //     legitimate new attempt.
-//   - Paid / Completed: the move DID happen. Forgetting it means nothing local remembers it.
+//   - Completed: the move DID happen. Forgetting it means nothing local remembers it.
 //     Whether that is safe depends entirely on whether the thing on the other side can be
 //     asked — a mint that still reports the quote, an issuer that refuses a spent note. When
 //     it cannot, the record must be kept, which is why the default keeps settled records.
 //
 // So the default is deliberately the conservative one, and a caller that knows its settled
 // records are safe to forget opts in by setting PruneSettled. Silence gets the safe behaviour.
+// Reclaiming Completed also drops this store's only invoice/operation-uniqueness history, so a
+// caller that opts in must supply its own durable deduplication (incoming grant idempotency,
+// outgoing budget history) — remote settlement lookup alone does not replace it.
 //
 // The field is named for the DANGEROUS choice on purpose. An earlier revision called it
 // KeepSettled, which made the zero value the aggressive one while the prose above promised the
@@ -54,10 +62,13 @@ type Retention struct {
 	// pruning, which is the current behaviour and stays the default.
 	KeepFor time.Duration
 
-	// PruneSettled, when true, also reclaims Paid and Completed records once they are older
-	// than KeepFor, leaving only Failed ones. Setting it asserts that forgetting a settled
-	// record is safe because the other side can still be asked — a mint that still reports the
-	// quote, an issuer that refuses a spent note.
+	// PruneSettled, when true, also reclaims Completed records once they are older than
+	// KeepFor, leaving only Failed ones. Setting it asserts that forgetting a settled
+	// record is safe because the other side can still be asked — a mint that still reports
+	// the quote, an issuer that refuses a spent note — AND that the caller keeps its own
+	// durable deduplication, because reclaiming Completed also drops this store's only
+	// invoice/operation-uniqueness history. Paid is never reclaimed: it is an unfinished
+	// obligation (a grant or a completion still owed), not a settled record.
 	//
 	// Leave it false for a caller whose settled records are the ONLY local evidence that a
 	// payment happened. The LNURLcash rail is exactly that caller: the issuer's own
@@ -106,9 +117,9 @@ var ErrRetentionPolicy = errors.New("payment journal: retention policy out of ra
 // terminal() is part of the predicate rather than a separate guard checked later: a state that
 // can still advance is never reclaimable by construction, so no future edit here can make Prune
 // drop an in-flight record. Failed is always reclaimable because the move definitively did not
-// happen, so a retry is a new attempt rather than a duplicate. Paid and Completed are reclaimed
-// only when the caller has explicitly said forgetting them is safe (PruneSettled) — silence
-// keeps money.
+// happen, so a retry is a new attempt rather than a duplicate. Completed is reclaimed only when
+// the caller has explicitly said forgetting it is safe (PruneSettled) — silence keeps money.
+// Paid is never reclaimable: it is not terminal, so it never reaches the second line.
 func (r Retention) reclaimable(op Operation) bool {
 	if !terminal(op.State) {
 		return false
@@ -161,9 +172,15 @@ func (s *Store) Prune(ret Retention, now time.Time) (int, error) {
 }
 
 // terminal reports whether a state is durably finished and can never advance again.
+//
+// Paid is deliberately NOT terminal. An incoming Paid still owes a grant
+// (Paid -> GrantPending -> Completed) and an outgoing Paid still owes a completion
+// (Paid -> Completed), so a Paid record is an unfinished obligation. Treating it as
+// terminal hid it from OldestInFlight and let an opt-in PruneSettled erase it before the
+// grant/completion it still owed — the wrong lifecycle assumption this fixes.
 func terminal(st State) bool {
 	switch st {
-	case Paid, Completed, Failed:
+	case Completed, Failed:
 		return true
 	}
 	return false

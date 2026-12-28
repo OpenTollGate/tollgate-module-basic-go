@@ -194,10 +194,12 @@ func TestPruneNeverDropsAnInFlightRecord(t *testing.T) {
 
 // PruneSettled is the opt-in that must be given explicitly before settled money is dropped.
 //
+// It reclaims Completed — the move happened and every local follow-up is done — but NOT Paid,
+// which is still an unfinished obligation: an incoming Paid still owes GrantPending -> Completed.
 // A caller whose settled record is the sole proof of a completed sale cannot afford to forget
-// it; the safe default reclaims only definitively-failed work. This test pins the opt-in from
-// the other direction: when the caller DOES ask for it, Paid and Completed go.
-func TestPruneSettledDropsPaidAndCompleted(t *testing.T) {
+// it; the safe default reclaims only definitively-failed work. This test pins both directions of
+// the opt-in: Completed goes, Paid stays.
+func TestPruneSettledDropsCompletedButKeepsPaid(t *testing.T) {
 	s := openJournal(t)
 	ids := fillSettleable(t, s, 4, "settled")
 
@@ -226,15 +228,18 @@ func TestPruneSettledDropsPaidAndCompleted(t *testing.T) {
 		t.Fatalf("prune: %v", err)
 	}
 
-	for _, id := range ids[:2] {
-		if _, err := s.Get(id); err == nil {
-			t.Fatalf("PruneSettled kept settled record %s after the caller explicitly asked to reclaim it", id)
-		}
+	if _, err := s.Get(ids[1]); err == nil {
+		t.Fatalf("PruneSettled kept Completed record %s after the caller explicitly asked to reclaim it", ids[1])
 	}
 	for _, id := range ids[2:] {
 		if _, err := s.Get(id); err == nil {
 			t.Fatalf("PruneSettled kept definitively-failed record %s; that is always reclaimable", id)
 		}
+	}
+	// Paid is an unfinished obligation (it still owes GrantPending -> Completed), so even an
+	// explicit opt-in must not erase it.
+	if _, err := s.Get(ids[0]); err != nil {
+		t.Fatalf("PruneSettled reclaimed a Paid record (%v); Paid is unfinished, not settled", err)
 	}
 }
 
@@ -332,9 +337,9 @@ func TestPruneSkipsInFlightRecordsInsteadOfRefusing(t *testing.T) {
 	s := openJournal(t)
 	ids := fillSettleable(t, s, 3, "mixed")
 
-	// settled-00000 -> Paid (terminal, reclaimable when asked)
+	// settled-00000 -> Paid (unfinished: still owes a grant, must survive untouched)
 	// settled-00001 -> stays Awaiting (in flight, must survive untouched)
-	// settled-00002 -> Failed (terminal, always reclaimable)
+	// settled-00002 -> Failed (always reclaimable)
 	ver := uint64(3)
 	if _, err := s.Advance(ids[0], ver, Paid, 0); err != nil {
 		t.Fatalf("advance to Paid: %v", err)
@@ -347,12 +352,12 @@ func TestPruneSkipsInFlightRecordsInsteadOfRefusing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Prune refused because one record was in flight (%v); it must skip that record and reclaim the rest", err)
 	}
-	if dropped != 2 {
-		t.Fatalf("pruned %d records, want 2 (the Paid and Failed ones, leaving the in-flight record)", dropped)
+	if dropped != 1 {
+		t.Fatalf("pruned %d records, want 1 (the Failed one; Paid still owes a grant and the Awaiting record is in flight)", dropped)
 	}
 
-	if _, err := s.Get(ids[0]); err == nil {
-		t.Fatalf("PruneSettled left the settled Paid record behind")
+	if _, err := s.Get(ids[0]); err != nil {
+		t.Fatalf("PruneSettled reclaimed a Paid record (%v); it is unfinished, not settled", err)
 	}
 	if _, err := s.Get(ids[2]); err == nil {
 		t.Fatalf("Failed record should always be reclaimable")
@@ -607,5 +612,80 @@ func TestCapacityAndOldestInFlightDistinguishTheTwoFullJournals(t *testing.T) {
 	}
 	if oldest.ID == "" {
 		t.Fatal("oldest in-flight record has no id")
+	}
+}
+
+// PAID IS NOT TERMINAL, SO IT MUST STILL COUNT AS IN FLIGHT.
+//
+// A Paid record is an unfinished obligation: an incoming Paid still owes a grant, an outgoing
+// Paid still owes a completion. Reporting it as "not in flight" hid that obligation from the
+// wedge detector — a journal whose slots were all held by Paid grants that never completed
+// looked benign. This pins that OldestInFlight surfaces a Paid record.
+func TestPaidRecordIsVisibleToOldestInFlight(t *testing.T) {
+	s := openJournal(t)
+	ids := fillSettleable(t, s, 1, "owed")
+	ver := uint64(3) // Prepare=1, Submitted=2, BindInvoice=3
+	if _, err := s.Advance(ids[0], ver, Paid, 0); err != nil {
+		t.Fatalf("advance to Paid: %v", err)
+	}
+
+	op, ok, err := s.OldestInFlight()
+	if err != nil {
+		t.Fatalf("oldest in flight: %v", err)
+	}
+	if !ok {
+		t.Fatal("a journal holding a Paid record that still owes a grant reports nothing in flight")
+	}
+	if op.ID != ids[0] || op.State != Paid {
+		t.Fatalf("OldestInFlight = %s (%s), want the Paid record %s", op.ID, op.State, ids[0])
+	}
+}
+
+// PAID MUST SURVIVE AN OPT-IN PRUNE AND A REOPEN.
+//
+// The obligation a Paid record carries is durable: after the caller opts into PruneSettled and
+// the journal is reopened, the record (and the grant it still owes) must still be there. The
+// previous terminal classification deleted it, erasing the only local proof of the obligation.
+func TestPaidSurvivesOptInPruneAndReopen(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "journal")
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	ids := fillSettleable(t, s, 2, "owed")
+	ver := uint64(3) // Prepare=1, Submitted=2, BindInvoice=3
+	if _, err := s.Advance(ids[0], ver, Paid, 0); err != nil {
+		t.Fatalf("advance to Paid: %v", err)
+	}
+	if _, err := s.Advance(ids[1], ver, Failed, 0); err != nil {
+		t.Fatalf("advance to Failed: %v", err)
+	}
+
+	dropped, err := s.Prune(Retention{KeepFor: time.Nanosecond, PruneSettled: true}, time.Now().Add(24*time.Hour))
+	if err != nil {
+		t.Fatalf("prune: %v", err)
+	}
+	if dropped != 1 {
+		t.Fatalf("pruned %d records, want 1 (the Failed one; Paid still owes a grant)", dropped)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	re, err := Open(dir)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	defer func() { _ = re.Close() }()
+
+	got, err := re.Get(ids[0])
+	if err != nil {
+		t.Fatalf("the Paid record that still owed a grant is gone after opt-in prune and reopen: %v", err)
+	}
+	if got.State != Paid {
+		t.Fatalf("reopened record is %q, want Paid", got.State)
+	}
+	if _, err := re.Get(ids[1]); err == nil {
+		t.Fatalf("the Failed record survived an opt-in prune that should have reclaimed it")
 	}
 }
