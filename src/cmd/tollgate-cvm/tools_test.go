@@ -153,3 +153,24 @@ func TestAuthorizeOwnerOnlyReadAndUnknownPolicyFailClosed(t *testing.T) {
 		t.Fatal("write tool with public policy must fail closed")
 	}
 }
+
+func TestConfigToolSurfaceMatchesCanonicalConfigSurfaces(t *testing.T) {
+	got := map[string]bool{}
+	for _, tool := range ToolSurface() {
+		if len(tool.Name) >= 7 && tool.Name[:7] == "config_" {
+			got[tool.Name] = tool.Write
+		}
+	}
+	want := map[string]bool{
+		"config_get": false, "config_schema": false,
+		"config_set": true, "config_apply": true,
+	}
+	if len(got) != len(want) {
+		t.Fatalf("CVM config surface = %v, want %v", got, want)
+	}
+	for name, write := range want {
+		if got[name] != write {
+			t.Errorf("CVM config surface %s write=%v, want %v", name, got[name], write)
+		}
+	}
+}
