@@ -81,7 +81,7 @@ func newMidJoinFixture(t *testing.T) (*UpstreamManager, *midJoinConnector) {
 
 	scanner := &MockScanner{}
 	scanner.On("ScanAllRadios").Return([]NetworkInfo{
-		{SSID: "foreign", Signal: -55, Radio: "radio0"},
+		{SSID: "foreign", Signal: -55, Radio: "radio0", Encryption: "WPA2 PSK (CCMP)"},
 		{SSID: "2", Signal: -48, Radio: "radio0"},
 	}, nil).Maybe()
 

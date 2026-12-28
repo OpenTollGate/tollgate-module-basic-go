@@ -24,7 +24,7 @@ func TestConsentAllowsNetworkPostures(t *testing.T) {
 		{"tollgate peer is exempt", "!TollGate-AB12", "none", false, true, "tollgate-peer"},
 		{"private ssid is exempt", "Private-c08r4d0r-AB12", "none", false, true, "private-ssid"},
 		{"saved encrypted network is exempt", "HomeWiFi", "WPA2 PSK (CCMP)", false, true, "encrypted-saved"},
-		{"legacy scanner value is left alone", "HomeWiFi", "", false, true, "unknown-encryption"},
+		{"missing security observation fails closed", "FreeAirportWiFi", "", false, false, "unknown-encryption"},
 		{"unknown open network is blocked", "FreeAirportWiFi", "none", false, false, "no-consent-entry"},
 		{"malformed encryption value fails closed", "FreeAirportWiFi", "not-a-cipher", false, false, "unknown-encryption"},
 		{"protected observation remains eligible", "HomeWiFi", "WPA3 SAE (CCMP)", false, true, "encrypted-saved"},

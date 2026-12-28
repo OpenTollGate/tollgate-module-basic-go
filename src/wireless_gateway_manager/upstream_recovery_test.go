@@ -14,7 +14,7 @@ func TestEmergencyRecoveryUsesWeakerSavedNetwork(t *testing.T) {
 	scanner := &MockScanner{}
 	manager := NewUpstreamManager(connector, scanner, nil, DefaultUpstreamManagerConfig())
 	manager.postSwitchVerifyFn = func(string, string, uint64) {}
-	scanner.On("ScanAllRadios").Return([]NetworkInfo{{SSID: "SavedBackup", Signal: -70, Radio: "radio1"}, {SSID: "Unknown", Signal: -20, Radio: "radio1"}}, nil)
+	scanner.On("ScanAllRadios").Return([]NetworkInfo{{SSID: "SavedBackup", Signal: -70, Radio: "radio1", Encryption: "WPA2 PSK (CCMP)"}, {SSID: "Unknown", Signal: -20, Radio: "radio1"}}, nil)
 	connector.On("GetSTASections").Return([]STASection{{Name: "backup", SSID: "SavedBackup", Disabled: true}}, nil)
 	connector.On("SwitchUpstream", "current", "backup", "SavedBackup", "").Return(errors.New("fixture stops after selection"))
 	manager.runScanCycle("current", "UnavailableInternet", "", -45, "emergency", false)
@@ -42,7 +42,7 @@ func TestManualPauseDuringScanPreventsAutomaticSwitch(t *testing.T) {
 	sc := &MockScanner{}
 	m := NewUpstreamManager(c, sc, nil, DefaultUpstreamManagerConfig())
 	m.postSwitchVerifyFn = func(string, string, uint64) {}
-	sc.On("ScanAllRadios").Run(func(mock.Arguments) { m.BeginManualOperation() }).Return([]NetworkInfo{{SSID: "Backup", Signal: -20, Radio: "radio1"}}, nil)
+	sc.On("ScanAllRadios").Run(func(mock.Arguments) { m.BeginManualOperation() }).Return([]NetworkInfo{{SSID: "Backup", Signal: -20, Radio: "radio1", Encryption: "WPA2 PSK (CCMP)"}}, nil)
 	c.On("GetSTASections").Return([]STASection{{Name: "backup", SSID: "Backup", Disabled: true}}, nil)
 	m.runScanCycle("current", "Current", "", -45, "emergency", false)
 	c.AssertNotCalled(t, "SwitchUpstream", mock.Anything, mock.Anything, mock.Anything, mock.Anything)

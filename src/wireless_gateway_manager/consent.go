@@ -86,10 +86,11 @@ func consentAllowsNetwork(ssid, encryption string, manifest []ConsentEntry, allo
 	if enc == "unknown" {
 		return false, "unknown-encryption"
 	}
-	// Direct legacy callers did not provide security metadata. Current scanner
-	// records always identify unavailable security explicitly as unknown.
+	// No security observation is not consent. Current scanners mark missing
+	// metadata explicitly as unknown; a synthesized fallback candidate without
+	// a scan record also fails closed rather than using the legacy exemption.
 	if enc == "" {
-		return true, "unknown-encryption"
+		return false, "unknown-encryption"
 	}
 	// A saved encrypted network already required the operator to supply the
 	// key; that is the consent. Do not infer encryption from an unrecognised or

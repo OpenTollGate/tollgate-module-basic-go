@@ -20,7 +20,7 @@ func TestAutomaticSwitchAndManualWriterBoundary(t *testing.T) {
 	um := NewUpstreamManager(c, scanner, nil, DefaultUpstreamManagerConfig())
 	um.postSwitchVerifyFn = func(string, string, uint64) {}
 	um.DiscoveryLog = NewDiscoveryLogger(filepath.Join(t.TempDir(), "discovery.jsonl"))
-	scanner.On("ScanAllRadios").Return([]NetworkInfo{{SSID: "SavedBackup", Signal: -70, Radio: "radio1"}}, nil)
+	scanner.On("ScanAllRadios").Return([]NetworkInfo{{SSID: "SavedBackup", Signal: -70, Radio: "radio1", Encryption: "WPA2 PSK (CCMP)"}}, nil)
 	c.On("GetSTASections").Return([]STASection{{Name: "backup", SSID: "SavedBackup", Disabled: true}}, nil)
 	autoEntered, autoDone := make(chan struct{}), make(chan struct{})
 	releaseAuto, manualAdmitted, releaseManual, manualDone := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})

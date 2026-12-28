@@ -84,7 +84,7 @@ func TestPortalLoginExpiryUsesSavedBackupInResellerMode(t *testing.T) {
 	*now = now.Add(2 * time.Minute)
 	s.On("ScanAllRadios").Return([]NetworkInfo{
 		{SSID: "Unknown", Signal: -10}, {SSID: "!TollGate-AB12", Signal: -20},
-		{SSID: "SavedBackup", Signal: -80, BSSID: "02:00:00:00:00:02"},
+		{SSID: "SavedBackup", Signal: -80, BSSID: "02:00:00:00:00:02", Encryption: "WPA2 PSK (CCMP)"},
 	}, nil)
 	c.On("GetSTASections").Return([]STASection{{Name: "backup", SSID: "SavedBackup", Disabled: true}}, nil)
 	// Stop before post-switch asynchronous verification; selection is the contract.
@@ -229,7 +229,7 @@ func TestPortalLoginSavedOnlyRequestSurvivesOnlineDuringScan(t *testing.T) {
 	*now = now.Add(2 * time.Minute)
 	s.On("ScanAllRadios").Run(func(mock.Arguments) {
 		m.observePortalLogin(id, true, ConnectivityResult{OK: true, Reason: "ok"})
-	}).Return([]NetworkInfo{{SSID: "!TollGate-AB12", Signal: -10}, {SSID: "Saved", Signal: -80}}, nil)
+	}).Return([]NetworkInfo{{SSID: "!TollGate-AB12", Signal: -10}, {SSID: "Saved", Signal: -80, Encryption: "WPA2 PSK (CCMP)"}}, nil)
 	c.On("GetSTASections").Return([]STASection{{Name: "saved", SSID: "Saved", Disabled: true}}, nil)
 	c.On("SwitchUpstream", id.iface, "saved", "Saved", "").Return(errors.New("fixture stops after selection"))
 	m.runScanCycleGeneration(id.generation, id.iface, id.ssid, "", -45, portalExpiredReason, true)
@@ -279,7 +279,7 @@ func TestPortalLoginManualStopPeeringRemainsAuthoritative(t *testing.T) {
 	m, c, s, _, id, _ := portalCallerManager(t)
 	m.observePortalLogin(id, true, ConnectivityResult{Reason: "captive"})
 	c.On("GetSTASections").Return([]STASection{{Name: "backup", SSID: "Saved", Disabled: true}}, nil)
-	s.On("ScanAllRadios").Return([]NetworkInfo{{SSID: "Saved", BSSID: "02:00:00:00:00:02", Signal: -70}}, nil)
+	s.On("ScanAllRadios").Return([]NetworkInfo{{SSID: "Saved", BSSID: "02:00:00:00:00:02", Signal: -70, Encryption: "WPA2 PSK (CCMP)"}}, nil)
 	c.On("SwitchUpstream", id.iface, "backup", "Saved", "02:00:00:00:00:02").Return(nil)
 	// Poll-tolerant stub for the post-switch verifier (#1243): a plain
 	// On(...).Return matches unlimited calls; nil makes the verifier exit
