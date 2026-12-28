@@ -87,6 +87,19 @@ func TestMergeScanResults_FillsGapsFromSecondView(t *testing.T) {
 	}
 }
 
+func TestMergeScanResults_FillsUnknownEncryptionFromSecondView(t *testing.T) {
+	iwinfo := []NetworkInfo{{BSSID: "aa:bb:cc:dd:ee:03", SSID: "Gappy", Encryption: "unknown"}}
+	iw := []NetworkInfo{{BSSID: "aa:bb:cc:dd:ee:03", SSID: "Gappy", Encryption: "WPA2"}}
+
+	got := mergeScanResults(iwinfo, iw)
+	if len(got) != 1 {
+		t.Fatalf("want 1 record, got %d", len(got))
+	}
+	if got[0].Encryption != "WPA2" {
+		t.Errorf("Encryption = %q, want WPA2 from the iw view", got[0].Encryption)
+	}
+}
+
 func TestMergeScanResults_EmptySecondViewIsIdentity(t *testing.T) {
 	base := []NetworkInfo{{BSSID: "aa:bb:cc:dd:ee:04", SSID: "Alone", Signal: -60}}
 	got := mergeScanResults(base, nil)

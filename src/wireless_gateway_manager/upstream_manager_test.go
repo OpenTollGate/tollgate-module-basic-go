@@ -101,7 +101,7 @@ func TestUpstreamManager_FindKnownCandidates_WithKnownSSID(t *testing.T) {
 	}, nil)
 
 	networks := []NetworkInfo{
-		{SSID: "MyNet", Signal: -45, Radio: "radio1", BSSID: "AA:BB:CC:DD:EE:FF"},
+		{SSID: "MyNet", Signal: -45, Radio: "radio1", BSSID: "AA:BB:CC:DD:EE:FF", Encryption: "WPA2 PSK (CCMP)"},
 		{SSID: "OtherNet", Signal: -50, Radio: "radio0"},
 	}
 
@@ -129,8 +129,8 @@ func TestUpstreamManager_FindKnownCandidates_MultipleKnownSSIDs(t *testing.T) {
 	}, nil)
 
 	networks := []NetworkInfo{
-		{SSID: "NetA", Signal: -60, Radio: "radio0"},
-		{SSID: "NetB", Signal: -40, Radio: "radio1"},
+		{SSID: "NetA", Signal: -60, Radio: "radio0", Encryption: "WPA2 PSK (CCMP)"},
+		{SSID: "NetB", Signal: -40, Radio: "radio1", Encryption: "WPA2 PSK (CCMP)"},
 	}
 
 	candidate, err := um.findCandidates(networks, false, false)
@@ -186,7 +186,7 @@ func TestUpstreamManager_RunScanCycle_NoActiveUpstream(t *testing.T) {
 	um.postSwitchVerifyFn = func(string, string, uint64) {}
 
 	scanner.On("ScanAllRadios").Return([]NetworkInfo{
-		{SSID: "MyNet", Signal: -45, Radio: "radio0"},
+		{SSID: "MyNet", Signal: -45, Radio: "radio0", Encryption: "WPA2 PSK (CCMP)"},
 	}, nil)
 	connector.On("GetSTASections").Return([]STASection{
 		{Name: "upstream_mynet", SSID: "MyNet", Device: "radio0", Disabled: true},
@@ -208,7 +208,7 @@ func TestUpstreamManager_RunScanCycle_BelowHysteresis_NoSwitch(t *testing.T) {
 	um.postSwitchVerifyFn = func(string, string, uint64) {}
 
 	scanner.On("ScanAllRadios").Return([]NetworkInfo{
-		{SSID: "MyNet", Signal: -55, Radio: "radio0"},
+		{SSID: "MyNet", Signal: -55, Radio: "radio0", Encryption: "WPA2 PSK (CCMP)"},
 	}, nil)
 	connector.On("GetSTASections").Return([]STASection{
 		{Name: "upstream_mynet", SSID: "MyNet", Device: "radio0", Disabled: true},
@@ -229,7 +229,7 @@ func TestUpstreamManager_RunScanCycle_AboveHysteresis_Switches(t *testing.T) {
 	um.postSwitchVerifyFn = func(string, string, uint64) {}
 
 	scanner.On("ScanAllRadios").Return([]NetworkInfo{
-		{SSID: "MyNet", Signal: -40, Radio: "radio0"},
+		{SSID: "MyNet", Signal: -40, Radio: "radio0", Encryption: "WPA2 PSK (CCMP)"},
 	}, nil)
 	connector.On("GetSTASections").Return([]STASection{
 		{Name: "upstream_mynet", SSID: "MyNet", Device: "radio0", Disabled: true},
@@ -256,7 +256,7 @@ func TestUpstreamManager_RunScanCycle_BelowSignalFloor(t *testing.T) {
 	um.postSwitchVerifyFn = func(string, string, uint64) {}
 
 	scanner.On("ScanAllRadios").Return([]NetworkInfo{
-		{SSID: "MyNet", Signal: -80, Radio: "radio0"},
+		{SSID: "MyNet", Signal: -80, Radio: "radio0", Encryption: "WPA2 PSK (CCMP)"},
 	}, nil)
 	connector.On("GetSTASections").Return([]STASection{
 		{Name: "upstream_mynet", SSID: "MyNet", Device: "radio0", Disabled: true},
@@ -306,7 +306,7 @@ func TestUpstreamManager_ResellerFallbackToDisabledSTA(t *testing.T) {
 	}, nil)
 
 	networks := []NetworkInfo{
-		{SSID: "HomeWiFi", Signal: -45, Radio: "radio0"},
+		{SSID: "HomeWiFi", Signal: -45, Radio: "radio0", Encryption: "WPA2 PSK (CCMP)"},
 		{SSID: "TollGate-XYZ", Signal: -30, Radio: "radio0"},
 	}
 
@@ -332,7 +332,7 @@ func TestUpstreamManager_ResellerPrefersTollGateOverDisabledSTA(t *testing.T) {
 	}, nil)
 
 	networks := []NetworkInfo{
-		{SSID: "HomeWiFi", Signal: -50, Radio: "radio0"},
+		{SSID: "HomeWiFi", Signal: -50, Radio: "radio0", Encryption: "WPA2 PSK (CCMP)"},
 		{SSID: "TollGate-ABC", Signal: -30, Radio: "radio0", Encryption: "none"},
 	}
 
@@ -358,7 +358,7 @@ func TestUpstreamManager_EmergencyScan_PrefersFallbackOverTollGate(t *testing.T)
 	}, nil)
 
 	networks := []NetworkInfo{
-		{SSID: "HomeWiFi", Signal: -45, Radio: "radio0"},
+		{SSID: "HomeWiFi", Signal: -45, Radio: "radio0", Encryption: "WPA2 PSK (CCMP)"},
 		{SSID: "TollGate-ABC", Signal: -30, Radio: "radio0", Encryption: "none"},
 	}
 
@@ -383,7 +383,7 @@ func TestUpstreamManager_EmergencyScan_TollGateWinsOnlyIfMuchStronger(t *testing
 	}, nil)
 
 	networks := []NetworkInfo{
-		{SSID: "HomeWiFi", Signal: -60, Radio: "radio0"},
+		{SSID: "HomeWiFi", Signal: -60, Radio: "radio0", Encryption: "WPA2 PSK (CCMP)"},
 		{SSID: "TollGate-ABC", Signal: -20, Radio: "radio0", Encryption: "none"},
 	}
 
@@ -553,7 +553,7 @@ func TestUpstreamManager_SwitchFailure_CountsAndCooldowns(t *testing.T) {
 	um.postSwitchVerifyFn = func(string, string, uint64) {}
 
 	scanner.On("ScanAllRadios").Return([]NetworkInfo{
-		{SSID: "MyNet", Signal: -40, Radio: "radio0"},
+		{SSID: "MyNet", Signal: -40, Radio: "radio0", Encryption: "WPA2 PSK (CCMP)"},
 	}, nil)
 	connector.On("GetSTASections").Return([]STASection{
 		{Name: "upstream_mynet", SSID: "MyNet", Device: "radio0", Disabled: true},
@@ -580,7 +580,7 @@ func TestUpstreamManager_PostSwitch_NoBlacklistWhenConnectivityOK(t *testing.T) 
 	um := NewUpstreamManager(connector, scanner, reseller, config)
 
 	scanner.On("ScanAllRadios").Return([]NetworkInfo{
-		{SSID: "MyNet", Signal: -40, Radio: "radio0"},
+		{SSID: "MyNet", Signal: -40, Radio: "radio0", Encryption: "WPA2 PSK (CCMP)"},
 	}, nil)
 	connector.On("GetSTASections").Return([]STASection{
 		{Name: "upstream_mynet", SSID: "MyNet", Device: "radio0", Disabled: true},
@@ -742,7 +742,7 @@ func TestUpstreamManager_StartupCheck_NoInternet_SwitchesToCandidate(t *testing.
 	}, nil)
 	connector.On("GetSTANetdev", "upstream_badnet").Return("phy0-sta0", nil)
 	scanner.On("ScanAllRadios").Return([]NetworkInfo{
-		{SSID: "GoodNet", Signal: -40, Radio: "radio1"},
+		{SSID: "GoodNet", Signal: -40, Radio: "radio1", Encryption: "WPA2 PSK (CCMP)"},
 	}, nil)
 	connector.On("GetSTASections").Return([]STASection{
 		{Name: "upstream_goodnet", SSID: "GoodNet", Device: "radio1", Disabled: true},
@@ -805,7 +805,7 @@ func TestUpstreamManager_StartupCheck_NoInternet_SwitchFails(t *testing.T) {
 	}, nil)
 	connector.On("GetSTANetdev", "upstream_badnet").Return("phy0-sta0", nil)
 	scanner.On("ScanAllRadios").Return([]NetworkInfo{
-		{SSID: "GoodNet", Signal: -40, Radio: "radio1"},
+		{SSID: "GoodNet", Signal: -40, Radio: "radio1", Encryption: "WPA2 PSK (CCMP)"},
 	}, nil)
 	connector.On("GetSTASections").Return([]STASection{
 		{Name: "upstream_goodnet", SSID: "GoodNet", Device: "radio1", Disabled: true},
@@ -838,7 +838,7 @@ func TestUpstreamManager_StartupCheck_ResellerMode(t *testing.T) {
 	}, nil)
 	connector.On("GetSTANetdev", "upstream_badnet").Return("phy0-sta0", nil)
 	scanner.On("ScanAllRadios").Return([]NetworkInfo{
-		{SSID: "HomeWiFi", Signal: -45, Radio: "radio0"},
+		{SSID: "HomeWiFi", Signal: -45, Radio: "radio0", Encryption: "WPA2 PSK (CCMP)"},
 	}, nil)
 	connector.On("GetSTASections").Return([]STASection{
 		{Name: "upstream_homewifi", SSID: "HomeWiFi", Device: "radio0", Disabled: true},
@@ -889,7 +889,7 @@ func TestUpstreamManager_StartupCheck_ScanFailsThenSucceedsOnRetry(t *testing.T)
 	connector.On("GetSTANetdev", "upstream_badnet").Return("phy0-sta0", nil)
 	scanner.On("ScanAllRadios").Return([]NetworkInfo{}, fmt.Errorf("scan busy")).Once()
 	scanner.On("ScanAllRadios").Return([]NetworkInfo{
-		{SSID: "GoodNet", Signal: -40, Radio: "radio1"},
+		{SSID: "GoodNet", Signal: -40, Radio: "radio1", Encryption: "WPA2 PSK (CCMP)"},
 	}, nil).Once()
 	connector.On("GetSTASections").Return([]STASection{
 		{Name: "upstream_goodnet", SSID: "GoodNet", Device: "radio1", Disabled: true},
@@ -925,7 +925,7 @@ func TestUpstreamManager_StartupCheck_CandidateNotFoundFirstScan(t *testing.T) {
 		{SSID: "UnknownNet", Signal: -50, Radio: "radio0"},
 	}, nil).Once()
 	scanner.On("ScanAllRadios").Return([]NetworkInfo{
-		{SSID: "GoodNet", Signal: -40, Radio: "radio1"},
+		{SSID: "GoodNet", Signal: -40, Radio: "radio1", Encryption: "WPA2 PSK (CCMP)"},
 	}, nil).Once()
 	connector.On("GetSTASections").Return([]STASection{
 		{Name: "upstream_goodnet", SSID: "GoodNet", Device: "radio1", Disabled: true},
@@ -957,7 +957,7 @@ func TestUpstreamManager_StartupCheck_SwitchFailsThenSucceedsOnRetry(t *testing.
 	}, nil)
 	connector.On("GetSTANetdev", "upstream_badnet").Return("phy0-sta0", nil)
 	scanner.On("ScanAllRadios").Return([]NetworkInfo{
-		{SSID: "GoodNet", Signal: -40, Radio: "radio1"},
+		{SSID: "GoodNet", Signal: -40, Radio: "radio1", Encryption: "WPA2 PSK (CCMP)"},
 	}, nil)
 	connector.On("GetSTASections").Return([]STASection{
 		{Name: "upstream_goodnet", SSID: "GoodNet", Device: "radio1", Disabled: true},
@@ -1023,8 +1023,8 @@ func TestUpstreamManager_FindKnownCandidates_BlacklistedBSSID_SiblingEligible(t 
 	um.blacklistUpstream("MyNet", "AA:BB:CC:DD:EE:01")
 
 	networks := []NetworkInfo{
-		{SSID: "MyNet", BSSID: "AA:BB:CC:DD:EE:01", Signal: -30, Radio: "radio0"},
-		{SSID: "MyNet", BSSID: "AA:BB:CC:DD:EE:02", Signal: -50, Radio: "radio0"},
+		{SSID: "MyNet", BSSID: "AA:BB:CC:DD:EE:01", Signal: -30, Radio: "radio0", Encryption: "WPA2 PSK (CCMP)"},
+		{SSID: "MyNet", BSSID: "AA:BB:CC:DD:EE:02", Signal: -50, Radio: "radio0", Encryption: "WPA2 PSK (CCMP)"},
 	}
 
 	candidate, err := um.findCandidates(networks, false, false)

@@ -234,7 +234,7 @@ func mergeScanResults(base, extra []NetworkInfo) []NetworkInfo {
 		if base[i].Signal == 0 && e.Signal != 0 {
 			base[i].Signal = e.Signal
 		}
-		if base[i].Encryption == "" {
+		if (base[i].Encryption == "" || strings.EqualFold(strings.TrimSpace(base[i].Encryption), "unknown")) && e.Encryption != "" {
 			base[i].Encryption = e.Encryption
 		}
 	}
@@ -275,7 +275,7 @@ func (s *Scanner) ParseIwinfoOutput(output []byte, radio string) []NetworkInfo {
 				networks = s.appendScanEntry(networks, current, radio)
 			}
 			fields := strings.Fields(line)
-			current = &scanEntry{}
+			current = &scanEntry{encrypt: "unknown"}
 			if len(fields) > 0 {
 				current.bssid = fields[len(fields)-1]
 			}
@@ -286,7 +286,7 @@ func (s *Scanner) ParseIwinfoOutput(output []byte, radio string) []NetworkInfo {
 			if current != nil {
 				networks = s.appendScanEntry(networks, current, radio)
 			}
-			current = &scanEntry{}
+			current = &scanEntry{encrypt: "unknown"}
 			rest := strings.TrimPrefix(line, "BSS ")
 			if i := strings.Index(rest, "("); i >= 0 {
 				rest = rest[:i]
@@ -337,15 +337,37 @@ func (s *Scanner) ParseIwinfoOutput(output []byte, radio string) []NetworkInfo {
 			idx := strings.Index(line, "Encryption:")
 			if idx >= 0 {
 				current.encrypt = strings.TrimSpace(line[idx+len("Encryption:"):])
+				if current.encrypt == "" {
+					current.encrypt = "unknown"
+				}
+			}
+			continue
+		}
+
+		// iw's privacy capability distinguishes an observed open BSS from a
+		// truncated/unknown security record. WPA/RSN elements refine protected BSSes.
+		if strings.HasPrefix(line, "capability:") && (current.encrypt == "" || current.encrypt == "unknown") {
+			if i := strings.LastIndex(line, "(0x"); i >= 0 && strings.HasSuffix(line, ")") {
+				flags, err := strconv.ParseUint(line[i+1:len(line)-1], 0, 16)
+				if err == nil {
+					current.encrypt = "none"
+					if flags&0x0010 != 0 {
+						current.encrypt = "WEP"
+					}
+				}
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "WPA:") {
+			if current.encrypt != "WPA2" {
+				current.encrypt = "WPA"
 			}
 			continue
 		}
 
 		// iw emits no "Encryption:" line; the RSN element is its equivalent.
 		if strings.HasPrefix(line, "RSN:") {
-			if current.encrypt == "" {
-				current.encrypt = "WPA2"
-			}
+			current.encrypt = "WPA2"
 			continue
 		}
 
