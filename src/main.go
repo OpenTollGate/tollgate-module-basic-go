@@ -702,6 +702,7 @@ func bootSequence(addr string, construct merchantConstructor) error {
 
 	initUpstreamDetector()
 	initMining()
+	startPublishingScheduler(configManager)
 
 	apiStartup.markReady()
 	return nil
