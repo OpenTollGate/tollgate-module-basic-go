@@ -26,41 +26,108 @@ import (
 // The remaining limits are inherent to any static check (a selector assembled at
 // run time, or reached through reflection) and are the same limits
 // src/updatecheck's mirror carries.
+// forbiddenImports are refused outright, by resolved import path.
+var forbiddenImports = map[string]string{
+	"os":                    "filesystem writes and file removal",
+	"io/ioutil":             "file writes",
+	"os/exec":               "running a process (nft, uci, service reload)",
+	"syscall":               "raw syscalls, including exec and kill",
+	"os/signal":             "process control",
+	"path/filepath":         "filesystem path manipulation for writes",
+	"database/sql":          "persistence",
+	"golang.org/x/sys/unix": "raw syscalls",
+	"net/http":              "speaking HTTP to the network",
+	"net/http/httptest":     "starting an HTTP server",
+	"net/rpc":               "RPC over the network",
+	"plugin":                "loading arbitrary code at runtime",
+	"unsafe":                "raw memory access that can defeat this fence itself",
+	"embed":                 "compiling file contents into the binary",
+}
+
+// allowedNetFuncs is the ONLY part of "net" this package may use: the pure
+// address-parsing functions, which classify an address without touching a
+// socket. Everything else in net — resolving, dialing, listening, enumerating
+// interfaces — is refused by name on the resolved selector, so an import alias
+// cannot hide it. The constants are here because IPv6len is just the number 16.
+var allowedNetFuncs = map[string]bool{
+	"ParseIP":   true,
+	"ParseCIDR": true,
+	"IPv4":      true,
+	"IPv6":      true,
+	"IP":        true,
+	"CIDR":      true,
+	"IPv6len":   true,
+	"IPv4len":   true,
+}
+
+// fenceViolations is the SINGLE implementation of the read-only rules. Both the
+// real-tree check and the planted-drift harness call it, which is the point: a
+// harness with its own copy of the rules tests the copy, not the fence — the
+// first version of TestFenceHasAVerdict did exactly that and stayed green while
+// the real dot-import rule was deleted.
+func fenceViolations(fset *token.FileSet, filename string, file *ast.File) []string {
+	var out []string
+
+	// 1. Forbidden imports, by resolved path. go/parser keeps the path and the
+	// alias separately, so `import n "os/exec"` is caught here.
+	//
+	// A DOT-IMPORT is refused outright, whatever the path. Dot-importing net
+	// makes its names bare identifiers (`LookupHost(h)`), which are not
+	// SelectorExprs and so are invisible to the selector walk below — a
+	// compiling change that defeated this fence completely until a review
+	// demonstrated it. Nothing in this package needs one, so the honest rule is:
+	// no dots.
+	for _, imp := range file.Imports {
+		path, _ := strconv.Unquote(imp.Path.Value)
+		if imp.Name != nil && imp.Name.Name == "." {
+			out = append(out, filename+" dot-imports \""+path+"\": a dot-import hides the imported names from the selector walk, so it cannot be audited — import the package normally")
+			continue
+		}
+		if why, bad := forbiddenImports[path]; bad {
+			out = append(out, filename+" imports \""+path+"\": "+why+" — ingress diagnosis must stay read-only")
+		}
+	}
+
+	// 2. Selector expressions, with their import resolved to a path.
+	aliases := map[string]string{}
+	for _, imp := range file.Imports {
+		path, _ := strconv.Unquote(imp.Path.Value)
+		alias := path
+		if i := strings.LastIndex(path, "/"); i >= 0 {
+			alias = path[i+1:]
+		}
+		if imp.Name != nil {
+			alias = imp.Name.Name
+		}
+		aliases[alias] = path
+	}
+	ast.Inspect(file, func(n ast.Node) bool {
+		sel, ok := n.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		if ident, ok := sel.X.(*ast.Ident); ok {
+			if pkgPath, isImport := aliases[ident.Name]; isImport {
+				if pkgPath == "net" && !allowedNetFuncs[sel.Sel.Name] {
+					out = append(out, filename+" uses net."+sel.Sel.Name+" at line "+itoa(fset.Position(sel.Pos()).Line)+": only the pure address-parsing functions are allowed here (resolving, dialing, listening and interface enumeration are refused)")
+				}
+				return true
+			}
+		}
+		// A method call on a non-import receiver: this is the
+		// net.DefaultResolver.LookupIPAddr shape. Refuse the dangerous METHOD
+		// NAMES regardless of how the receiver was spelled.
+		if isDangerousSelectorName(sel.Sel.Name) {
+			out = append(out, filename+" calls ."+sel.Sel.Name+"() at line "+itoa(fset.Position(sel.Pos()).Line)+": ingress diagnosis must not resolve, dial, listen or run processes, whatever the receiver is called")
+		}
+		return true
+	})
+	return out
+}
+
+func itoa(n int) string { return strconv.Itoa(n) }
+
 func TestPackageImportsNothingThatCanWriteOrListen(t *testing.T) {
-	forbiddenImports := map[string]string{
-		"os":                    "filesystem writes and file removal",
-		"io/ioutil":             "file writes",
-		"os/exec":               "running a process (nft, uci, service reload)",
-		"syscall":               "raw syscalls, including exec and kill",
-		"os/signal":             "process control",
-		"path/filepath":         "filesystem path manipulation for writes",
-		"database/sql":          "persistence",
-		"golang.org/x/sys/unix": "raw syscalls",
-		"net/http":              "speaking HTTP to the network",
-		"net/http/httptest":     "starting an HTTP server",
-		"net/rpc":               "RPC over the network",
-		"plugin":                "loading arbitrary code at runtime",
-		"unsafe":                "raw memory access that can defeat this fence itself",
-		"embed":                 "compiling file contents into the binary",
-	}
-
-	// "net" is allowed, but ONLY for the pure address-parsing functions:
-	// net.ParseIP and friends classify an address without touching a socket.
-	// Everything else in net — resolving, dialing, listening, enumerating
-	// interfaces — is refused by name on the resolved selector, so an import
-	// alias cannot hide it.
-	allowedNetFuncs := map[string]bool{
-		"ParseIP":   true,
-		"ParseCIDR": true,
-		"IPv4":      true,
-		"IPv6":      true,
-		"IP":        true,
-		"CIDR":      true,
-		// Constants, not entry points: IPv6len is just the number 16.
-		"IPv6len": true,
-		"IPv4len": true,
-	}
-
 	fset := token.NewFileSet()
 	pkgs, err := parser.ParseDir(fset, ".", func(fi fs.FileInfo) bool {
 		n := fi.Name()
@@ -73,52 +140,9 @@ func TestPackageImportsNothingThatCanWriteOrListen(t *testing.T) {
 	for _, pkg := range pkgs {
 		for name, file := range pkg.Files {
 			checked++
-
-			// 1. Forbidden imports, by resolved path. go/parser keeps the path
-			// and the alias separately, so `import n "os/exec"` is caught here.
-			for _, imp := range file.Imports {
-				path, _ := strconv.Unquote(imp.Path.Value)
-				if why, bad := forbiddenImports[path]; bad {
-					t.Errorf("%s imports %q: %s — ingress diagnosis must stay read-only", name, path, why)
-				}
+			for _, v := range fenceViolations(fset, name, file) {
+				t.Error(v)
 			}
-
-			// 2. Selector expressions, with their import resolved to a path.
-			aliases := map[string]string{}
-			for _, imp := range file.Imports {
-				path, _ := strconv.Unquote(imp.Path.Value)
-				alias := path
-				if i := strings.LastIndex(path, "/"); i >= 0 {
-					alias = path[i+1:]
-				}
-				if imp.Name != nil {
-					alias = imp.Name.Name
-				}
-				aliases[alias] = path
-			}
-			ast.Inspect(file, func(n ast.Node) bool {
-				sel, ok := n.(*ast.SelectorExpr)
-				if !ok {
-					return true
-				}
-				if ident, ok := sel.X.(*ast.Ident); ok {
-					if pkgPath, isImport := aliases[ident.Name]; isImport {
-						if pkgPath == "net" && !allowedNetFuncs[sel.Sel.Name] {
-							t.Errorf("%s uses net.%s at line %d: only the pure address-parsing functions are allowed here (resolving, dialing, listening and interface enumeration are refused)",
-								name, sel.Sel.Name, fset.Position(sel.Pos()).Line)
-						}
-						return true
-					}
-				}
-				// A method call on a non-import receiver: this is the
-				// net.DefaultResolver.LookupIPAddr shape. Refuse the dangerous
-				// METHOD NAMES regardless of how the receiver was spelled.
-				if isDangerousSelectorName(sel.Sel.Name) {
-					t.Errorf("%s calls .%s(...) at line %d: ingress diagnosis must not resolve, dial, listen or run processes, whatever the receiver is called",
-						name, sel.Sel.Name, fset.Position(sel.Pos()).Line)
-				}
-				return true
-			})
 		}
 	}
 	if checked == 0 {
@@ -143,6 +167,65 @@ func isDangerousSelectorName(name string) bool {
 		return true
 	}
 	return false
+}
+
+// TestFenceHasAVerdict is the planted-drift harness: a fence that cannot fail is
+// decoration (AGENTS.md §4). Each planted source is fed to the same logic the
+// fence uses and MUST be refused. If someone weakens the fence — by deleting a
+// forbidden import, the dot-import rule, or a dangerous selector name — this
+// test reddens even though the real tree is still clean.
+func TestFenceHasAVerdict(t *testing.T) {
+	planted := []struct {
+		name string
+		src  string
+	}{
+		{"plain os/exec", `package p
+import "os/exec"
+func f() { _ = exec.Command("nft") }`},
+		{"aliased os/exec", `package p
+import e "os/exec"
+func f() { _ = e.Command("nft") }`},
+		{"dot-imported net", `package p
+import . "net"
+func f(h string) { _, _ = LookupHost(h) }`},
+		{"aliased net dial", `package p
+import n "net"
+func f() { _, _ = n.Dial("tcp", "x:1") }`},
+		{"resolver method value", `package p
+import "net"
+func f(ctx context.Context) { _, _ = net.DefaultResolver.LookupIPAddr(ctx, "x") }`},
+		{"plain net.Listen", `package p
+import "net"
+func f() { _, _ = net.Listen("tcp", ":80") }`},
+		{"net/http", `package p
+import "net/http"
+func f() { _, _ = http.Get("http://x") }`},
+		{"net.LookupIP", `package p
+import "net"
+func f() { _, _ = net.LookupIP("x") }`},
+	}
+
+	for _, tc := range planted {
+		t.Run(tc.name, func(t *testing.T) {
+			if !fenceRefuses(t, tc.src) {
+				t.Errorf("the fence ACCEPTED planted source %q — it can no longer fail, so it guards nothing", tc.name)
+			}
+		})
+	}
+}
+
+// fenceRefuses runs the fence's own decision logic over one source string and
+// reports whether it was refused. It calls the SAME fenceViolations the real
+// check uses — the earlier version duplicated the rules and therefore tested
+// the duplicate.
+func fenceRefuses(t *testing.T, src string) bool {
+	t.Helper()
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "planted.go", src, 0)
+	if err != nil {
+		t.Fatalf("planted source does not parse (fix the fixture, not the fence): %v", err)
+	}
+	return len(fenceViolations(fset, "planted.go", file)) > 0
 }
 
 // TestNonRoutableRangesAreNotGlobal pins the ranges that can never be reached
@@ -173,6 +256,11 @@ func TestNonRoutableRangesAreNotGlobal(t *testing.T) {
 		"64:ff9b::1.2.3.4",    // NAT64 well-known prefix, not publicly routable
 		"64:ff9b:1::c0a8:101", // RFC 8215 local-use NAT64
 		"2002:c0a8:0101::1",   // 6to4 wrapping 192.168.1.1 — carries no traffic
+		"3fff::1",             // RFC 9637 IPv6 documentation prefix (3fff::/20)
+		"3fff:0fff:ffff::1",   // still inside 3fff::/20
+		"2001:2::1",           // 2001:2::/48 benchmarking
+		"2001:10::1",          // 2001:10::/28 ORCHID (deprecated)
+		"2001:20::1",          // 2001:20::/28 ORCHIDv2
 		"224.0.0.1",           // multicast
 		"::ffff:203.0.113.9",  // v4-mapped form of a documentation range
 		"::ffff:192.168.1.1",  // v4-mapped form of a private range

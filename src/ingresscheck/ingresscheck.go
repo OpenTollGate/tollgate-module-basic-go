@@ -300,6 +300,19 @@ func isIPv6NonRoutablePrefix(ip net.IP) bool {
 		// itself globally routable the whole prefix carries no traffic.
 		embedded := net.IPv4(v6[2], v6[3], v6[4], v6[5])
 		return !isGlobalIP(embedded)
+	case v6[0] == 0x3f && v6[1] == 0xff && (v6[2]&0xf0) == 0x00:
+		// 3fff::/20 — the IPv6 documentation prefix added by RFC 9637 (2024).
+		// Same class as 2001:db8::/32, and Go's IsGlobalUnicast is true for it.
+		return true
+	case v6[0] == 0x20 && v6[1] == 0x01 && v6[2] == 0x00 && v6[3] == 0x02:
+		// 2001:2::/48 — benchmarking.
+		return true
+	case v6[0] == 0x20 && v6[1] == 0x01 && v6[2] == 0x00 && v6[3] == 0x10:
+		// 2001:10::/28 — ORCHID (deprecated).
+		return true
+	case v6[0] == 0x20 && v6[1] == 0x01 && v6[2] == 0x00 && v6[3] == 0x20:
+		// 2001:20::/28 — ORCHIDv2.
+		return true
 	}
 	return false
 }
