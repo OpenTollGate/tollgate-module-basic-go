@@ -107,3 +107,49 @@ func TestKeysMustDiffer(t *testing.T) {
 		t.Fatalf("ValidateKeyPair refused distinct keys: %v", err)
 	}
 }
+
+func TestToolSurfaceDeclaresExplicitReadPolicy(t *testing.T) {
+	for _, tool := range ToolSurface() {
+		if tool.ReadPolicy == "" {
+			t.Errorf("tool %q has no explicit read_policy", tool.Name)
+		}
+		switch tool.ReadPolicy {
+		case ReadPolicyPublic:
+			if tool.Write {
+				t.Errorf("write tool %q must not be public", tool.Name)
+			}
+		case ReadPolicyOwnerOnly:
+			// Owner-only reads and all writes are allowed.
+		default:
+			t.Errorf("tool %q has unknown read_policy %q", tool.Name, tool.ReadPolicy)
+		}
+		if tool.Write && tool.ReadPolicy != ReadPolicyOwnerOnly {
+			t.Errorf("write tool %q read_policy = %q, want owner_only", tool.Name, tool.ReadPolicy)
+		}
+	}
+}
+
+func TestAuthorizeOwnerOnlyReadAndUnknownPolicyFailClosed(t *testing.T) {
+	const maintainer = "npub1nng5mxkdh2mu593twukfr7j3fk5wxfy0v8ujf0e5g8nwwtzlphhqksqpew"
+	const stranger = "npub1hw6amg8p24ne08c9gdq8hhpqx0t0pwanpae9z25crn7m9uy7yarse465gr"
+	maintainerHex, err := maintainerHexFromNpub(maintainer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := NewAuthorizer(maintainer)
+	a.byName["owner_read"] = Tool{Name: "owner_read", ReadPolicy: ReadPolicyOwnerOnly}
+	if err := a.Authorize(stranger, "owner_read"); err == nil {
+		t.Fatal("stranger authorized for owner_only read")
+	}
+	if err := a.Authorize(maintainerHex, "owner_read"); err != nil {
+		t.Fatalf("maintainer refused owner_only read: %v", err)
+	}
+	a.byName["unknown_policy"] = Tool{Name: "unknown_policy", ReadPolicy: ReadPolicy("bogus")}
+	if err := a.Authorize(maintainerHex, "unknown_policy"); err == nil {
+		t.Fatal("unknown read policy must fail closed")
+	}
+	a.byName["write_public"] = Tool{Name: "write_public", Write: true, ReadPolicy: ReadPolicyPublic}
+	if err := a.Authorize(maintainerHex, "write_public"); err == nil {
+		t.Fatal("write tool with public policy must fail closed")
+	}
+}
