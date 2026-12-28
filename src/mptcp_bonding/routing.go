@@ -23,8 +23,9 @@ func (c *Config) routingApplyBody() string {
 	var b strings.Builder
 	b.WriteString(`
 # Owned tunnel policy routes/rules. Tunnel links themselves are not managed here.
-route_state=/var/lib/tollgate/mptcp-bonding-owned-routing
-mkdir -p -m 0700 "${route_state%/*}"
+state_dir=${TOLLGATE_MPTCP_STATE_DIR:-/var/lib/tollgate}
+route_state="$state_dir/mptcp-bonding-owned-routing"
+mkdir -p -m 0700 "$state_dir"
 [ -e "$route_state" ] || : >"$route_state"
 chmod 0600 "$route_state"
 desired=$(mktemp "${route_state}.desired.XXXXXX")
@@ -54,6 +55,29 @@ while IFS='|' read -r kind a b; do
     fi
 done <"$route_state"
 FAILED=0
+`)
+	// Preflight every desired route/rule before mutating anything, so a foreign
+	// conflict on a later tunnel cannot leave earlier additions behind.
+	for _, t := range c.Tunnels {
+		mark := fmt.Sprintf("0x%x", t.FwMark)
+		routeIdentity := fmt.Sprintf("route|%d|%s|%s", t.Table, t.Gateway, t.Interface)
+		ruleIdentity := fmt.Sprintf("rule|%s|%d", mark, t.Table)
+		fmt.Fprintf(&b, `
+if ! { grep -Fqx %s "$route_state" && ip route show table %d | awk -v g=%s -v d=%s '$1=="default" {for(i=2;i<=NF;i++){if($i=="via" && $(i+1)==g) v=1; if($i=="dev" && $(i+1)==d) d1=1}} END{exit !(v&&d1)}'; } && ip route show table %d | grep -q .; then
+    echo "mptcp_bonding: refusing to alter foreign route in table %d" >&2
+    FAILED=1
+fi
+if ! { grep -Fqx %s "$route_state" && ip rule show | awk -v m=%s -v t=%d '$0 ~ ("fwmark " m) && $0 ~ ("lookup " t) {found=1} END{exit !found}'; } && ip rule show | awk -v m=%s -v t=%d '$0 ~ ("fwmark " m) && $0 ~ ("lookup " t) {found=1} END{exit !found}'; then
+    echo "mptcp_bonding: refusing to alter foreign rule for table %d" >&2
+    FAILED=1
+fi
+`, shellQuote(routeIdentity), t.Table, shellQuote(t.Gateway), shellQuote(t.Interface), t.Table, t.Table,
+			shellQuote(ruleIdentity), shellQuote(mark), t.Table, shellQuote(mark), t.Table, t.Table)
+	}
+	b.WriteString(`if [ "$FAILED" = 1 ]; then
+    echo "mptcp_bonding: foreign route/rule conflict; no routing state changed" >&2
+    exit 1
+fi
 `)
 	for _, t := range c.Tunnels {
 		mark := fmt.Sprintf("0x%x", t.FwMark)

@@ -81,8 +81,18 @@ func applyBondConfig(
 				return fmt.Errorf("MPTCP bond policy route/rule reconcile failed: %w", err)
 			}
 		}
+		if proxyScript := cfg.ProxyApplyScript(); proxyScript != "" {
+			if err := applier("/bin/sh", "-c", proxyScript); err != nil {
+				return fmt.Errorf("MPTCP bond local proxy reconcile failed: %w", err)
+			}
+		}
 		if err := applier("/bin/sh", "-c", cfg.PostReconcileHealthScript()); err != nil {
-			return fmt.Errorf("MPTCP bond health verification failed; retaining direct failover: %w", err)
+			if rollback := cfg.RollbackToDirectScript(); rollback != "" {
+				if rbErr := applier("/bin/sh", "-c", rollback); rbErr != nil {
+					return fmt.Errorf("MPTCP bond health verification failed and rollback failed; manual failover check required: %v: %w", err, rbErr)
+				}
+			}
+			return fmt.Errorf("MPTCP bond health verification failed; rolled back to direct failover: %w", err)
 		}
 		return nil
 	}

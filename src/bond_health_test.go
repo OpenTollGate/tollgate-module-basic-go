@@ -38,8 +38,8 @@ func TestFailedHealthIsReportedAndDoesNotClaimSuccess(t *testing.T) {
 	lines := []string{}
 	logger := &capturingLogger{lines: &lines}
 	applyBondConfig([]byte(preflightTestConfig), run, func(upstream_detector.InterfaceEventSink) {}, logger)
-	if len(app.scripts) != 3 {
-		t.Fatalf("health failure must stop after verification: %#v", app.scripts)
+	if len(app.scripts) != 4 || !strings.Contains(app.scripts[3], "owned state rolled back") {
+		t.Fatalf("health failure must roll back to direct state and stop: %#v", app.scripts)
 	}
 	joined := strings.Join(lines, "\n")
 	if !strings.Contains(joined, "health verification failed") || !strings.Contains(joined, "direct failover") {
