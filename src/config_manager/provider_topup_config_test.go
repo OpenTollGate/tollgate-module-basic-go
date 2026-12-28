@@ -193,6 +193,36 @@ func TestProviderTopupValidate(t *testing.T) {
 	}
 }
 
+// The durable journal path is restart-only. The runtime manager refuses to move
+// it, so the schema must not advertise it as a live edit that silently splits
+// payment history across two stores.
+func TestProviderTopupStateFileIsRestartOnly(t *testing.T) {
+	schema := GetConfigSchema()
+	var entry *FieldSchema
+	for i := range schema {
+		if schema[i].JSONKey == "provider_topup" {
+			entry = &schema[i]
+			break
+		}
+	}
+	if entry == nil {
+		t.Fatal("provider_topup schema entry not found")
+	}
+	for _, child := range entry.Children {
+		if child.JSONKey != "state_file" {
+			continue
+		}
+		if child.Editable {
+			t.Fatal("provider_topup.state_file is advertised editable, but moving the journal requires a restart")
+		}
+		if !strings.Contains(child.Description, "restart") {
+			t.Fatalf("state_file description does not state the restart requirement: %q", child.Description)
+		}
+		return
+	}
+	t.Fatal("provider_topup.state_file schema child not found")
+}
+
 func TestProviderTopupAmountInRange(t *testing.T) {
 	cfg := ProviderTopupConfig{Enabled: true, MinAmountMicroUSD: 50_000, MaxAmountMicroUSD: 20_000_000}
 

@@ -474,7 +474,10 @@ func (m *Manager) useConfigLocked(cfg Config) error {
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
-	if m.cfg.StateFile != "" && cfg.StateFile != m.cfg.StateFile {
+	if cfg.StateFile != m.cfg.StateFile {
+		// Moving the journal would split payment history across two stores
+		// while the old one still holds open obligations. Refuse the edit's
+		// runtime effect; the operator can restart onto the new path.
 		return fmt.Errorf("%w: state_file changes require a restart", ErrInvalidConfig)
 	}
 	if m.providerFactory != nil && providerSettingsChanged(m.cfg, cfg) {

@@ -264,6 +264,31 @@ func TestLiveConfigRebuildsProviderWithoutReplacingStore(t *testing.T) {
 	}
 }
 
+// A live edit that moves state_file must not be applied to the running store:
+// doing so would split payment history across two journals while the old one
+// still holds open obligations.
+func TestLiveConfigRefusesMovingTheDurableStore(t *testing.T) {
+	m, p, g, store := newTestManager(t)
+	p.setBalance(0)
+	updated := testConfig(t)
+	updated.StateFile = "/var/lib/tollgate/other-provider-state.json"
+
+	if _, err := m.RequestInvoiceWithConfig(context.Background(), updated, "aa:bb:cc:dd:ee:51", 3*testPrice); !errors.Is(err, ErrInvalidConfig) {
+		t.Fatalf("RequestInvoiceWithConfig error = %v, want ErrInvalidConfig", err)
+	}
+	if creates, _, _ := p.counts(); creates != 0 {
+		t.Fatalf("provider was called %d time(s) for a refused journal move", creates)
+	}
+	records, err := store.List()
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(records) != 0 {
+		t.Fatalf("refused journal move wrote %d record(s)", len(records))
+	}
+	expectGrants(t, g, 0)
+}
+
 // Reaching the active-store cap archives terminal history instead of refusing
 // every future invoice. Granting and operator-action records are never evicted.
 func TestStoreArchivesTerminalRecordsAtCap(t *testing.T) {

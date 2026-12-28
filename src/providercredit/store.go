@@ -614,7 +614,7 @@ func (s *Store) pruneTerminalLocked() error {
 // active snapshot update: if that update fails, both copies remain visible and
 // the invoice ID is still protected from reuse.
 func (s *Store) writeArchiveSegment(records map[string]Record) error {
-	if len(records) == 0 || len(records) > maxArchiveSegmentLen || s.nextArchiveID == 0 {
+	if len(records) == 0 || len(records) > maxArchiveSegmentLen || s.nextArchiveID == 0 || s.nextArchiveID == ^uint64(0) {
 		return ErrStoreRefused
 	}
 	archive := snapshot{Format: 1, Records: records}
