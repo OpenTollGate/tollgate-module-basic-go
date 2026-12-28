@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # release-check: the one-command pre-release gate (docs/release-process.md).
+# contract-exempt: the release-gate orchestrator — the binaries it compares are built by scripts/repro-test.sh, which carries the whole set; it compiles none itself
 #
 # It orchestrates the existing gates — it must never replace or relax one:
 # every check below is the same command CI or the runbook runs, and a failure

@@ -314,6 +314,12 @@ jobs:
           PAYLOAD=$(mktemp -d)
           install -D -m 0755 bin/tollgate-wrt "$PAYLOAD/usr/bin/tollgate-wrt"
           install -D -m 0755 bin/tollgate     "$PAYLOAD/usr/bin/tollgate"
+          # The CVM daemon and its init script: the third contract binary
+          # (packaging/Makefile PREBUILT_CVM; packaging/local-build-ipk.sh
+          # installs both). An .ipk assembled by hand ships exactly what it
+          # installs — until 2026-12-27 these shards shipped no daemon.
+          install -D -m 0755 bin/tollgate-cvm "$PAYLOAD/usr/bin/tollgate-cvm"
+          install -D -m 0755 packaging/files/etc/init.d/tollgate-cvm                          "$PAYLOAD/etc/init.d/tollgate-cvm"
 
           install -D -m 0755 packaging/files/etc/init.d/tollgate-wrt                          "$PAYLOAD/etc/init.d/tollgate-wrt"
           install -D -m 0755 packaging/files/etc/uci-defaults/90-tollgate-captive-portal-symlink "$PAYLOAD/etc/uci-defaults/90-tollgate-captive-portal-symlink"
