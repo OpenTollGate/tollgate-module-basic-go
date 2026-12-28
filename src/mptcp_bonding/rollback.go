@@ -51,7 +51,8 @@ func (c *Config) RollbackToDirectScript() string {
 	b.WriteString(`
 # Roll back TollGate-owned MPTCP state to ordinary direct failover. Never flush
 # foreign endpoints, routes, or rules.
-endpoint_state=/var/lib/tollgate/mptcp-bonding-owned-endpoints
+state_dir=${TOLLGATE_MPTCP_STATE_DIR:-/var/lib/tollgate}
+endpoint_state="$state_dir/mptcp-bonding-owned-endpoints"
 if [ -r "$endpoint_state" ]; then
     while IFS=' ' read -r owned_id owned_addr owned_dev; do
         [ -n "$owned_id" ] || continue
@@ -61,7 +62,7 @@ if [ -r "$endpoint_state" ]; then
     done <"$endpoint_state"
     rm -f "$endpoint_state"
 fi
-route_state=/var/lib/tollgate/mptcp-bonding-owned-routing
+route_state="$state_dir/mptcp-bonding-owned-routing"
 if [ -r "$route_state" ]; then
     while IFS='|' read -r kind a b d; do
         [ "$kind" = route ] || continue
@@ -79,5 +80,6 @@ if [ -r "$route_state" ]; then
 fi
 echo "mptcp_bonding: owned state rolled back; direct failover retained"
 `)
+	b.WriteString(c.proxyFlushBody())
 	return b.String()
 }
