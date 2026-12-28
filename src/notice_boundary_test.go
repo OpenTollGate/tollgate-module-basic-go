@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -51,6 +52,8 @@ func (m *boundaryMerchant) PurchaseSession(string, string) (*nostr.Event, error)
 }
 
 // --- the rest of MerchantInterface, unused by these probes ---
+
+func (m *boundaryMerchant) GrantAllotment(string, uint64) error { return errors.New("not implemented") }
 
 func (m *boundaryMerchant) CreatePaymentToken(string, uint64) (string, error) { return "", nil }
 func (m *boundaryMerchant) CreatePaymentTokenWithOverpayment(string, uint64, uint64, uint64) (string, error) {
