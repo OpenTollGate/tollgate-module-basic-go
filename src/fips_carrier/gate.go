@@ -12,6 +12,7 @@ import (
 type ActivationConfig struct {
 	Enabled     bool
 	Role        Role
+	Interface   string
 	BindAddress string
 	ListenPort  int
 	PeerAddress string
@@ -42,6 +43,9 @@ func ValidateActivationConfig(c ActivationConfig) error {
 	}
 	if len(c.Key) < 32 {
 		return ErrInvalidKey
+	}
+	if !validInterfaceName(c.Interface) {
+		return fmt.Errorf("fips_carrier: explicit bounded interface name is required")
 	}
 	bind := net.ParseIP(c.BindAddress)
 	if bind == nil || bind.IsUnspecified() || bind.IsMulticast() {
