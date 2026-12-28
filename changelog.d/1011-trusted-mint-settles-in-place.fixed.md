@@ -1,9 +1,8 @@
-- **A note from an untrusted mint now names the mint it must settle into, and a
-  trusted note stops being melted for nothing.** `SettlementTargetFor` returned the
-  first accepted mint on both branches, so a note already sitting at a trusted mint
-  was redirected to a different one whenever that mint was not first in
-  `accepted_mints` — forcing a melt and paying its fee for a note that needed none.
-  `IsTrustedMint` was dead code as a result.
+- **The unwired settlement decision layer keeps trusted notes at their own mint.**
+  `SettlementTargetFor` returned the first accepted mint on both branches, so its
+  decision redirected an already-trusted note whenever that mint was not first in
+  `accepted_mints`. Once wired, that would request an unnecessary transfer.
+  `IsTrustedMint` did not affect the returned target.
 
   Two spelling bugs in the same helper are fixed with it. `normaliseMintURL`
   compared URLs by lower-casing the whole string, so
