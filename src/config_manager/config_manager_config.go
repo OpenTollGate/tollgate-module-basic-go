@@ -115,6 +115,17 @@ type Config struct {
 	// unless AutoMigrate is explicitly enabled, and destination falls back to
 	// the owner identity's lightning_address in identities.json.
 	ClosingMintMigration ClosingMintMigrationConfig `json:"closing_mint_migration,omitempty"`
+	// Publishing controls optional coarse fleet telemetry. It is disabled by
+	// default and never carries location, credentials, user traffic, or
+	// per-router topology.
+	Publishing PublishingConfig `json:"publishing,omitempty"`
+}
+
+// PublishingConfig is optional coarse aggregate publication intent.
+type PublishingConfig struct {
+	Enabled         bool   `json:"enabled"`
+	Endpoint        string `json:"endpoint"`
+	IntervalSeconds int    `json:"interval_seconds"`
 }
 
 // ClosingMintMigrationConfig configures guarded closing-mint fund migration.
@@ -701,6 +712,12 @@ func NewDefaultConfig() *Config {
 		// Mining is OPT-IN: disabled by default, with the schema-declared
 		// defaults populated so defaults_parity_test.go stays in lockstep.
 		Mining: DefaultMiningConfig(),
+		// Publishing is OPT-IN and disabled by default; no endpoint is set.
+		Publishing: PublishingConfig{
+			Enabled:         false,
+			Endpoint:        "",
+			IntervalSeconds: 300,
+		},
 	}
 }
 

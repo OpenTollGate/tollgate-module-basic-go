@@ -367,6 +367,15 @@ func GetConfigSchema() []FieldSchema {
 			},
 		},
 		{
+			Name: "Publishing", JSONKey: "publishing", Type: "object",
+			Description: "Optional coarse aggregate publication. Disabled by default; never includes exact location, user traffic, credentials, or topology disclosure.", Required: false, Editable: true,
+			Children: []FieldSchema{
+				{Name: "Enabled", JSONKey: "enabled", Type: "bool", Description: "Enable optional coarse aggregate publishing (default false)", Default: false, Required: false, Editable: true},
+				{Name: "Endpoint", JSONKey: "endpoint", Type: "string", Description: "HTTPS endpoint receiving coarse aggregate payloads (empty = disabled/unconfigured)", Default: "", Required: false, Editable: true},
+				{Name: "IntervalSeconds", JSONKey: "interval_seconds", Type: "int", Description: "Minimum seconds between aggregate publications", Default: 300, Required: false, Editable: true, Min: 60, Max: 86400},
+			},
+		},
+		{
 			Name: "MaintainerNpub", JSONKey: "maintainer_npub", Type: "string",
 			Description: "The maintainer's Nostr public key (bech32 npub1…). Authorizes CVM control-plane write tools and is the discovery key the maintainer dashboard subscribes to, so one npub finds every tollgate it owns. Empty = unclaimed: the router still serves customers but cannot be managed remotely and appears in no fleet view.",
 			Default:     "", Required: false, Editable: true,
