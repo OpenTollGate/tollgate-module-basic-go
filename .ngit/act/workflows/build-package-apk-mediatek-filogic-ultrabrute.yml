@@ -297,10 +297,20 @@ jobs:
           INPUTS="packaging/build-inputs.json"
           [ -f "$INPUTS" ] || INPUTS="src-checkout/packaging/build-inputs.json"
           [ -f "$INPUTS" ] || { echo "ERROR: packaging/build-inputs.json not found (root or src-checkout)" >&2; exit 1; }
-          DIGEST=$(jq -r --arg sdk "$SDK" \
-            '.openwrt_sdk.targets[$sdk].digest // empty' "$INPUTS")
-          [ -n "$DIGEST" ] || { echo "ERROR: no SDK digest pinned for target $SDK in $INPUTS" >&2; exit 1; }
-          RELEASE=$(jq -r '.openwrt_sdk.release' "$INPUTS")
+          # The manifest pins both eras under .openwrt_sdk.releases[<era>]
+          # (apk 25.12, ipk 24.10), each with its own release and target
+          # digests — the shape scripts/build-env.sh sdk_image_ref reads.
+          # This shard's format names the era. (Until 2026-12-27 this read
+          # .openwrt_sdk.release / .openwrt_sdk.targets, keys the manifest
+          # dropped when the eras split: DIGEST resolved empty and every SDK
+          # shard died here. tests/contract/check-ngit-shards.py evaluates
+          # these lookups against the real manifest.)
+          FMT="${{ matrix.format }}"
+          DIGEST=$(jq -r --arg f "$FMT" --arg sdk "$SDK" \
+            '.openwrt_sdk.releases[$f].targets[$sdk].digest // empty' "$INPUTS")
+          [ -n "$DIGEST" ] || { echo "ERROR: no SDK digest pinned for era $FMT target $SDK in $INPUTS" >&2; exit 1; }
+          RELEASE=$(jq -r --arg f "$FMT" '.openwrt_sdk.releases[$f].release // empty' "$INPUTS")
+          [ -n "$RELEASE" ] || { echo "ERROR: no SDK release pinned for era $FMT in $INPUTS" >&2; exit 1; }
           echo "SDK_REF=openwrt/sdk:${SDK}-${RELEASE}@${DIGEST}" >> "${GITHUB_ENV:-/dev/null}"
           echo "resolved SDK_REF=openwrt/sdk:${SDK}-${RELEASE}@${DIGEST}"
 
@@ -318,6 +328,10 @@ jobs:
           cp src-checkout/LICENSE "$STAGE/LICENSE"
           install -m 0755 bin/tollgate-wrt "$STAGE/tollgate-wrt"
           install -m 0755 bin/tollgate     "$STAGE/tollgate"
+          # The SDK Makefile's Build/Prepare refuses to package without the
+          # third PREBUILT_* binary; staging two of three killed every apk
+          # shard at package/compile until 2026-12-27.
+          install -m 0755 bin/tollgate-cvm "$STAGE/tollgate-cvm"
           ls -la "$STAGE" | head
 
       # A `container:`/`services:` block is refused by this deployment with

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # check-dangling-replace.sh — fail fast on replace directives pointing at
 # directories that do not exist.
+# contract-exempt: a go.mod lint — it awk-parses replace directives and `test -d`s their targets; it runs no Go command and builds nothing (the "go build" it mentions is prose about what breaks)
 #
 # WHY (#550): an uncommitted box-local `replace` whose target directory is
 # missing (a gonuts-fork checkout half-set-up) makes every build/test run in

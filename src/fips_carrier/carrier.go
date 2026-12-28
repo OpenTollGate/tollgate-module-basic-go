@@ -14,24 +14,24 @@ import (
 )
 
 const (
-	magic          = "TGFC"
-	version  byte  = 1
-	peerIDSize     = 16
-	tagSize        = sha256.Size
-	headerSize = len(magic) + 1 + 1 + peerIDSize + 8 + 2
+	magic           = "TGFC"
+	version    byte = 1
+	peerIDSize      = 16
+	tagSize         = sha256.Size
+	headerSize      = len(magic) + 1 + 1 + peerIDSize + 8 + 2
 	// 1280-byte IPv6 minimum MTU - 48 bytes IPv6/UDP headers - 64 bytes frame
 	// header/authentication overhead leaves 1168 bytes for caller payload.
 	MaxPayloadSize = 1168
 )
 
 var (
-	ErrInvalidRole = errors.New("fips_carrier: role must be client or server")
-	ErrInvalidKey  = errors.New("fips_carrier: key must be at least 32 bytes")
-	ErrInvalidPeer = errors.New("fips_carrier: peer ID must be exactly 16 bytes")
-	ErrFrame       = errors.New("fips_carrier: malformed frame")
-	ErrPeer        = errors.New("fips_carrier: frame is from an untrusted peer")
-	ErrAuth        = errors.New("fips_carrier: frame authentication failed")
-	ErrTooLarge    = errors.New("fips_carrier: payload exceeds MTU-safe bound")
+	ErrInvalidRole  = errors.New("fips_carrier: role must be client or server")
+	ErrInvalidKey   = errors.New("fips_carrier: key must be at least 32 bytes")
+	ErrInvalidPeer  = errors.New("fips_carrier: peer ID must be exactly 16 bytes")
+	ErrFrame        = errors.New("fips_carrier: malformed frame")
+	ErrPeer         = errors.New("fips_carrier: frame is from an untrusted peer")
+	ErrAuth         = errors.New("fips_carrier: frame authentication failed")
+	ErrTooLarge     = errors.New("fips_carrier: payload exceeds MTU-safe bound")
 	ErrBackpressure = errors.New("fips_carrier: bounded queue is full")
 )
 

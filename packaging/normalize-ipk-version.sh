@@ -33,10 +33,16 @@ if [ -z "$version" ]; then
     exit 0
 fi
 
-# Release-tag format: N.N.N optionally followed by -alpha/beta/rc/preN.
-if printf '%s' "$version" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc|pre)[0-9]*)?$'; then
+# Release-tag format: N.N.N optionally followed by -alpha.N/-alphaN (and
+# beta/rc/pre equivalents). A dot ordinal is normalized to the historic
+# adjacent-digit spelling before Debian's pre-release tilde is applied.
+if printf '%s' "$version" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc|pre)(\.[0-9]+|[0-9]*))?$'; then
     normalized=$(printf '%s' "$version" \
-        | sed -e 's/-alpha/~alpha/g' \
+        | sed -e 's/-alpha\.\([0-9][0-9]*\)/~alpha\1/g' \
+              -e 's/-beta\.\([0-9][0-9]*\)/~beta\1/g'   \
+              -e 's/-pre\.\([0-9][0-9]*\)/~pre\1/g'     \
+              -e 's/-rc\.\([0-9][0-9]*\)/~rc\1/g'       \
+              -e 's/-alpha/~alpha/g' \
               -e 's/-beta/~beta/g'   \
               -e 's/-pre/~pre/g'     \
               -e 's/-rc/~rc/g')

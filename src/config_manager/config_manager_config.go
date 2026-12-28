@@ -871,6 +871,22 @@ func EnsureDefaultConfig(filePath string) (*Config, error) {
 			config.UpstreamWifi.VendorIEDiscovery = defaultConfig.UpstreamWifi.VendorIEDiscovery
 		}
 	}
+	// Transport fields were added without bumping ConfigVersion. An existing
+	// current-version config therefore has them absent (empty strings); fill
+	// the safe defaults before validation, exactly as migrateConfig does for
+	// older versions. Explicit invalid values are preserved and still refused.
+	if config.TransportMode == "" {
+		config.TransportMode = defaultConfig.TransportMode
+	}
+	if config.FIPSUnderlay == "" {
+		config.FIPSUnderlay = defaultConfig.FIPSUnderlay
+	}
+	if config.FIPSScope == "" {
+		config.FIPSScope = defaultConfig.FIPSScope
+	}
+	if config.MeshUnderlay == "" {
+		config.MeshUnderlay = defaultConfig.MeshUnderlay
+	}
 	if config.ConfigVersion != defaultConfig.ConfigVersion {
 		log.Printf("INFO: Config version %s → %s, migrating (preserving user settings)", config.ConfigVersion, defaultConfig.ConfigVersion)
 		if backupErr := backupAndLog(filePath, configBackupDir, "config", config.ConfigVersion); backupErr != nil {

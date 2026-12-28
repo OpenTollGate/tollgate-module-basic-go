@@ -98,6 +98,24 @@ func TestTransportMigrationPreservesLegacyFieldsAndAddsSafeIntent(t *testing.T) 
 	}
 }
 
+func TestTransportDefaultsApplyToCurrentVersionConfigMissingFields(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	legacyShape := `{"config_version":"v0.0.11","log_level":"debug","metric":"bytes","step_size":7,"accepted_mints":[],"profit_share":[{"factor":1,"identity":"owner"}]}`
+	if err := os.WriteFile(path, []byte(legacyShape), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := EnsureDefaultConfig(path)
+	if err != nil {
+		t.Fatalf("current-version config missing transport fields must load with safe defaults: %v", err)
+	}
+	if cfg.LogLevel != "debug" || cfg.StepSize != 7 {
+		t.Fatalf("operator fields changed: %#v", cfg)
+	}
+	if cfg.TransportMode != TransportModeFailover || cfg.FIPSUnderlay != FIPSUnderlayDirect || cfg.FIPSScope != FIPSScopeDisabled || cfg.MeshUnderlay != MeshUnderlayNone {
+		t.Fatalf("safe transport defaults not applied: %#v", cfg)
+	}
+}
+
 func TestEnsureDefaultConfigRefusesInvalidTransportWithoutRewrite(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	bad := `{"config_version":"v0.0.11","transport_mode":"failover","fips_underlay":"udp_over_bond","fips_scope":"disabled","mesh_underlay":"none","accepted_mints":[],"profit_share":[{"factor":1,"identity":"owner"}]}`

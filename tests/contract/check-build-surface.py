@@ -47,6 +47,7 @@ BUILD_SCRIPTS = {
     "normalize-ipk-version.sh", # ipk packaging helper (#738: Debian pre-release ordering)
     "update-build-inputs.sh",   # manifest refresher (not a build path)
     "sdk-go-version.sh",        # manifest audit (not a build path)
+    "manual-build-check.sh",    # verification: the build manual's executable check (portal-build.sh + go-battery.sh from a cold cache); packages nothing
 }
 failures: list[str] = []
 

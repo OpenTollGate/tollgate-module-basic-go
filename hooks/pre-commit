@@ -114,9 +114,23 @@ fi
 # carrier (build-sdk-package.sh) missing the CVM daemon the authority
 # already declared. Runs when any authority or carrier moves; downstream
 # feeds consume the contract from the release tarball.
-if git diff --cached --name-only | grep -qE '^packaging/(Makefile|build-inputs\.json|build-contract\.json)$|^scripts/gen-build-contract\.sh|^src/.*/go\.mod$|^packaging/.*\.sh$|^scripts/.*\.sh$'; then
+# The same leg fences the release lanes (workflows and the shard generator):
+# a lane that stages one contract binary must stage them all.
+if git diff --cached --name-only | grep -qE '^packaging/(Makefile|build-inputs\.json|build-contract\.json)$|^scripts/gen-build-contract\.sh|^src/.*/go\.mod$|^packaging/.*\.sh$|^scripts/.*\.sh$|^(\.github|\.ngit/act)/workflows/.*\.yml$|^tests/contract/check-build-contract\.py$'; then
     echo "🔍 Checking the build contract (regeneration + carrier coverage)..."
     python3 tests/contract/check-build-contract.py
+fi
+
+# The ngit release shards are rendered from packaging/ngit-release-matrix.json
+# by scripts/ngit-gen-shards.py, and their steps read the manifest with jq.
+# A stale shard, or a template reading a key the manifest dropped — the apk
+# shards read .openwrt_sdk.release / .openwrt_sdk.targets until 2026-12-27
+# and died at digest resolution, with --check green — is caught here, at
+# commit time, instead of in a release run. Runs when anything that can
+# change a shard or the keys it reads moves.
+if git diff --cached --name-only | grep -qE '^\.ngit/|^scripts/ngit-gen-shards\.py$|^packaging/ngit-release-matrix\.json$|^packaging/build-inputs\.json$'; then
+    echo "🔍 Checking the ngit release shards (regeneration + manifest lookups)..."
+    python3 tests/contract/check-ngit-shards.py
 fi
 
 # The SDK-Go fence, at commit time. The fast/reproducible lane is the

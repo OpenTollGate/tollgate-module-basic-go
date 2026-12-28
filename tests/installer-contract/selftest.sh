@@ -51,6 +51,14 @@ uhttpd.admin.listen_http='0.0.0.0:8080' '[::]:8080'
 uhttpd.admin.listen_https='0.0.0.0:443' '[::]:443'
 uhttpd.admin.home='/www/board'"
 
+# Stock OpenWrt carries a non-instance uhttpd.defaults=cert section for TLS
+# defaults. It has no listeners by design and must not be mistaken for the
+# #899 listenerless-instance tear.
+UCI_HEALTHY_BOARD_WITH_DEFAULTS="$UCI_HEALTHY_BOARD
+uhttpd.defaults=cert
+uhttpd.defaults.days='397'
+uhttpd.defaults.key_type='ec'"
+
 UCI_HEALTHY_LUCI="uhttpd.main='uhttpd'
 uhttpd.main.listen_http='0.0.0.0:8080'
 uhttpd.main.listen_https='0.0.0.0:443'
@@ -88,6 +96,7 @@ REFUSE_911_LOG='1 error; 22 packages installed, 6 packages removed'
 # --- controls ---------------------------------------------------------------
 
 expect "sections/healthy-board"            PASS "$(ic_uhttpd_sections "$UCI_HEALTHY_BOARD")"
+expect "sections/healthy-with-defaults"    PASS "$(ic_uhttpd_sections "$UCI_HEALTHY_BOARD_WITH_DEFAULTS")"
 expect "sections/healthy-luci"             PASS "$(ic_uhttpd_sections "$UCI_HEALTHY_LUCI")"
 expect "sections/torn-899-bare-main"       FAIL "$(ic_uhttpd_sections "$UCI_TORN_899")"
 expect "sections/torn-899-stealth"         FAIL "$(ic_uhttpd_sections "$UCI_TORN_899_STEALTH")"

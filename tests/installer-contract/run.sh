@@ -43,6 +43,10 @@
 #     exit 1, guidance suppressed) despite the failing preinst. The check
 #     reports that observed shape verbatim; it goes green only when apk
 #     actually refuses.
+#     The completed transaction also lets the initial install run
+#     99-tollgate-setup while root is still passwordless, so
+#     `contract:no-provisional-marker` remains red as a consequence of
+#     #911 (the check stays asserted, never relaxed).
 #   - `listeners:uhttpd-sections` / `mapping:port-ownership` /
 #     `listeners:8090` / `listeners:8443`: #890/#899 — uhttpd.main ends
 #     the fresh-image install listenerless. Port liveness alone cannot
@@ -211,6 +215,25 @@ vm_wait_ssh() { # vm_wait_ssh <max-seconds>
     for i in $(seq 1 $((($1 + 4) / 5))); do
         sleep 5
         vm 'echo up' | grep -q '^up$' && return 0
+    done
+    return 1
+}
+
+# vm_wait_ports <max-seconds> <port...> — wait for the service plane to bind.
+# SSH can return before NoDogSplash has bound :2050; this bounded wait keeps a
+# slow bind from being misread as a missing listener/persistence failure. A
+# port that never binds still fails after the timeout.
+vm_wait_ports() {
+    local max="$1" i p listen missing
+    shift
+    for i in $(seq 1 "$max"); do
+        listen="$(vm 'netstat -ltn 2>/dev/null' | awk '{print $4}')"
+        missing=""
+        for p in "$@"; do
+            echo "$listen" | grep -q ":$p\b" || missing="$missing $p"
+        done
+        [ -z "$missing" ] && return 0
+        sleep 1
     done
     return 1
 }
@@ -403,6 +426,7 @@ vm '/etc/init.d/uhttpd status 2>/dev/null | head -1' | grep -q running \
     || record services:uhttpd FAIL "uhttpd not running"
 
 # --- 7. listeners and the HTTP plane -----------------------------------------
+vm_wait_ports 30 80 443 2050 2051 8080 8090 8443 || true
 LISTEN="$(vm 'netstat -ltn 2>/dev/null' | awk '{print $4}')"
 for p in 80 443 2050 2051 8080 8090 8443; do
     echo "$LISTEN" | grep -q ":$p\b" \
@@ -454,7 +478,9 @@ else
             || record persistence:services FAIL "tollgate-wrt did not come back after reboot"
         # The #899/#890 tear can appear only after the boot-time uci-defaults
         # pass, so the listener plane is re-read from the rebooted device,
-        # not inferred from the pre-reboot state.
+        # not inferred from the pre-reboot state. Wait for the boot services
+        # to bind before taking the snapshot (a never-binding port still FAILs).
+        vm_wait_ports 60 80 443 2050 2051 8080 8090 8443 || true
         LISTEN2="$(vm 'netstat -ltn 2>/dev/null' | awk '{print $4}')"
         for p in 80 443 2050 2051 8080 8090 8443; do
             echo "$LISTEN2" | grep -q ":$p\b" \
