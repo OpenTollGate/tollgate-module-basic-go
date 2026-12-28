@@ -80,6 +80,38 @@ func TestDiagnoseClassification(t *testing.T) {
 			want: StateCGNAT,
 		},
 		{
+			// Dual-stack: the v4 side is carrier-grade, but the router holds a
+			// global v6 that could carry inbound traffic. Saying "cgnat, no
+			// inbound connection can reach it" would be false — the router has
+			// a reachable family. This is the same defect class as reporting a
+			// documentation address as global: a confident wrong answer where
+			// the honest one is "not yet verified".
+			name: "carrier-grade v4 with a global v6 — not cgnat, the v6 can carry inbound",
+			obs: Observation{
+				WANIPv4: "100.64.3.9", EchoIPv4: "151.101.1.140",
+				WANIPv6: "2606:4700:4700::1111", EchoIPv6: "2606:4700:4700::1111",
+			},
+			want: StateInboundUnverified,
+		},
+		{
+			// The mirror: global v4, carrier-grade v6. Same rule.
+			name: "carrier-grade v6 with a global v4 — not cgnat",
+			obs: Observation{
+				WANIPv4: "151.101.1.140", EchoIPv4: "151.101.1.140",
+				WANIPv6: "64:ff9b::1.2.3.4", EchoIPv6: "2606:4700:4700::1111",
+			},
+			want: StateInboundUnverified,
+		},
+		{
+			// No global address on either family, so the CGNAT verdict stands.
+			name: "carrier-grade on both families — cgnat",
+			obs: Observation{
+				WANIPv4: "100.64.3.9", EchoIPv4: "151.101.1.140",
+				WANIPv6: "fd00::1", EchoIPv6: "2606:4700:4700::1111",
+			},
+			want: StateCGNAT,
+		},
+		{
 			name: "only link-local and ULA addresses",
 			obs: Observation{
 				WANIPv4: "169.254.10.1", WANIPv6: "fd00::1",

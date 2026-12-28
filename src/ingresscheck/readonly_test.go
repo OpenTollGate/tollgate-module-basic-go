@@ -42,6 +42,8 @@ var forbiddenImports = map[string]string{
 	"plugin":                "loading arbitrary code at runtime",
 	"unsafe":                "raw memory access that can defeat this fence itself",
 	"embed":                 "compiling file contents into the binary",
+	"log":                   "log.Fatal calls os.Exit, which ends the process — a diagnostic must not be able to terminate its caller",
+	"log/slog":              "the same process-exit path through a different logger",
 }
 
 // allowedNetFuncs is the ONLY part of "net" this package may use: the pure
@@ -227,6 +229,9 @@ func f(x runner) { _ = x.Command("nft") }`},
 		{"import-rule-only: os/exec.LookPath", `package p
 import "os/exec"
 func f() { _, _ = exec.LookPath("nft") }`},
+		{"process-exit via log.Fatal", `package p
+import "log"
+func f() { log.Fatal("bye") }`},
 	}
 
 	for _, tc := range planted {
@@ -307,7 +312,8 @@ func TestNonRoutableRangesAreNotGlobal(t *testing.T) {
 		"198.51.100.7",                       // TEST-NET-2 (documentation)
 		"203.0.113.9",                        // TEST-NET-3 (documentation)
 		"2001:db8::1",                        // documentation v6 (2001:db8::/32)
-		"192.0.0.1",                          // IETF protocol assignments
+		"192.0.0.8",                          // 192.0.0.0/24 except the two anycasts
+		"192.0.0.0",                          // 192.0.0.0/29 — correctly non-global
 		"192.88.99.1",                        // 6to4 relay anycast (deprecated)
 		"100.64.3.9",                         // RFC 6598 carrier-grade NAT
 		"10.0.0.1",                           // RFC 1918
@@ -350,6 +356,14 @@ func TestNonRoutableRangesAreNotGlobal(t *testing.T) {
 		"1.1.1.1",
 		"2606:4700:4700::1111",
 		"2001:4860:4860::8888",
+		// 192.0.0.9/32 (PCP anycast) and 192.0.0.10/32 (TURN anycast) are the
+		// two exceptions inside 192.0.0.0/24: IANA lists both as globally
+		// reachable. They are never a plausible WAN address, which is exactly
+		// why they need a fixture — without one, reinstating the blanket /24
+		// rule leaves the suite green, and a rule that cannot fail is
+		// decoration.
+		"192.0.0.9",
+		"192.0.0.10",
 	}
 	for _, ip := range global {
 		if !isGlobal(ip) {

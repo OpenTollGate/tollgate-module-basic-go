@@ -151,13 +151,24 @@ func Diagnose(obs Observation) Status {
 	// Carrier-grade or private WAN address while an external observer sees a
 	// different public address: the carrier (or an upstream router) is doing
 	// the NAT. This is the case that makes DDNS useless on its own.
+	//
+	// But only when NEITHER family holds a global address. A dual-stack router
+	// behind carrier-grade IPv4 can still hold a global IPv6 that carries
+	// inbound traffic, and telling that operator "no inbound connection can
+	// reach it" is a confident falsehood — the same defect class as reporting
+	// a documentation address as global. When one family is globally
+	// addressed the honest answer is inbound_unverified: a name may work, and
+	// nothing has confirmed it.
 	echoV4 := parse(obs.EchoIPv4)
 	echoV6 := parse(obs.EchoIPv6)
-	if cgnat := cgnatVerdict(v4, echoV4); cgnat != nil {
-		return *cgnat
-	}
-	if cgnat := cgnatVerdict(v6, echoV6); cgnat != nil {
-		return *cgnat
+	anyGlobal := isGlobal(obs.WANIPv4) || isGlobal(obs.WANIPv6)
+	if !anyGlobal {
+		if cgnat := cgnatVerdict(v4, echoV4); cgnat != nil {
+			return *cgnat
+		}
+		if cgnat := cgnatVerdict(v6, echoV6); cgnat != nil {
+			return *cgnat
+		}
 	}
 
 	// 3. No global address at all.
@@ -236,7 +247,13 @@ func isGlobalIP(ip net.IP) bool {
 			return false
 		case v4[0] == 100 && v4[1] >= 64 && v4[1] <= 127: // RFC 6598 carrier-grade NAT
 			return false
-		case v4[0] == 192 && v4[1] == 0 && v4[2] == 0: // 192.0.0.0/24 IETF protocol assignments
+		case v4[0] == 192 && v4[1] == 0 && v4[2] == 0 &&
+			!(v4[3] == 9 || v4[3] == 10):
+			// 192.0.0.0/24 IETF protocol assignments, EXCEPT 192.0.0.9/32
+			// (PCP anycast) and 192.0.0.10/32 (TURN anycast), which IANA lists
+			// as globally reachable. They are unreachable in practice as a WAN
+			// address, but "I could not think of a case" is not the same as
+			// "not routable", and this package's whole job is that distinction.
 			return false
 		case v4[0] == 192 && v4[1] == 0 && v4[2] == 2: // 192.0.2.0/24 TEST-NET-1 (documentation)
 			return false

@@ -42,7 +42,7 @@ status.
 | State | Meaning | Operator action |
 |---|---|---|
 | `direct_v6` / `direct_v4` | A global address exists **and** a completed external probe reached the router | none; publish the service |
-| `cgnat` | WAN address is carrier-grade (RFC 6598) or private while an external observer sees a different public address | ask the ISP for a public address, or use a relay |
+| `cgnat` | WAN address is carrier-grade (RFC 6598) or private on **both families** while an external observer sees a different public address | ask the ISP for a public address, or use a relay |
 | `no_global_address` | Every WAN address is link-local, ULA or private | nothing to point a name at |
 | `inbound_unverified` | A global address exists but no probe has confirmed it | run a probe |
 | `inbound_blocked` | A completed probe did **not** reach the router | the carrier or an upstream firewall is dropping inbound |
@@ -90,6 +90,53 @@ IPv6 to be global unicast outside `2001:db8::/32`. The test suite was rewritten
 so its fixtures use genuinely routable addresses: the original fixtures used
 `203.0.113.7` and `2001:db8::1` as stand-ins for "a public address", so the
 tests were asserting the bug.
+
+### Four further rounds, and what actually ended them
+
+Cold review found the same class of miss four more times, and the fixes that
+finally closed it were **structural rather than another entry in a list**:
+
+1. **`2000::/3` is now enforced as the IPv6 base rule.** Go's
+   `IsGlobalUnicast` is *not* that range — it is also true for discard
+   `100::/64`, Teredo `2001::/32`, NAT64, `::ffff:0:0/96`, ORCHID and
+   unallocated space. The comment had claimed `2000::/3` while the code applied
+   the weaker predicate; that gap is how the earlier misses got in.
+2. **The non-routable prefixes are a CIDR table**, checked with
+   `net.ParseCIDR` / `Contains`. Five consecutive rounds of hand-written byte
+   arithmetic produced a mask bug: `2001:10::/28` written as `v6[3] == 0x10` is
+   a `/32` check, so `2001:1f::1` was reported reachable, and `2001:2::/48`
+   written as a `/32` wrongly rejected the real address `2001:2:1::1`. A prefix
+   string cannot be mis-masked.
+3. **Fixtures now pin prefix EDGES, in both directions.** The earlier tests
+   only probed the first address of each range, which is exactly why a `/32`
+   standing in for a `/28` survived five rounds.
+4. **`cgnat` no longer outranks a global address on the other family.** A
+   dual-stack router behind carrier-grade IPv4 with a global IPv6 was told "no
+   inbound connection can reach it" — false. CGNAT is only the verdict when
+   neither family is globally addressed.
+5. **Two exceptions in `192.0.0.0/24`:** `192.0.0.9/32` (PCP anycast) and
+   `192.0.0.10/32` (TURN anycast) are globally reachable per IANA. Never a
+   plausible WAN address, but "I cannot think of a case" is not "not routable".
+
+The read-only fence went through the same process. It began as an identifier
+list and was defeated three times: `import n "net"` (an alias defeated name
+matching), `net.DefaultResolver.LookupIPAddr` (a method on a non-import
+receiver), and `import . "net"` (a dot-import makes its names bare identifiers,
+invisible to a selector walk). It is now AST-based, resolves aliases by import
+path, refuses dot-imports outright, and refuses dangerous method names wherever
+they appear.
+
+**And the harness testing the fence had its own verdict problem.** Deleting a
+dangerous name from it left the suite green, because every planted case was
+already caught by an import rule — nothing exercised the name rule alone. The
+planted sources now put each rule in exclusive territory (a locally declared
+type whose method is `Dial`, and `os/exec.LookPath`, which only the import rule
+can refuse). Both the real check and the harness call one `fenceViolations`;
+the first version duplicated the rules and so tested the duplicate.
+
+The lesson this ADR should carry: **a fence that cannot fail is decoration, and
+a test of that fence is itself a fence.** Every one of these was caught by
+mutation or by cold review, never by reading the code.
 
 
 ## Alternatives rejected
