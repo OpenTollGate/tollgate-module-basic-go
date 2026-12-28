@@ -31,8 +31,8 @@ func TestFIPSDirectProbeReportsOnlyReadOnlyEvidence(t *testing.T) {
 		err error
 	}{
 		`ubus call service list {"name":"fips"}`: {out: `{"fips":{"instances":{"main":{}}}}`},
-		"ip link show dev fips0 up":                 {out: "7: fips0: <UP,LOWER_UP>"},
-		"ip route show default":                     {out: "default via 192.0.2.1 dev wan\n"},
+		"ip link show dev fips0 up":              {out: "7: fips0: <UP,LOWER_UP>"},
+		"ip route show default":                  {out: "default via 192.0.2.1 dev wan\n"},
 	}
 	calls := []fipsProbeCall{}
 	got := (FIPSDirectProbe{Run: fipsProbeRun(responses, &calls)}).TransportCapabilities()
@@ -54,8 +54,8 @@ func TestFIPSDirectProbeFailsClosedForMissingServiceOrInterface(t *testing.T) {
 		err error
 	}{
 		`ubus call service list {"name":"fips"}`: {out: `{}`},
-		"ip link show dev fips0 up":                 {err: errors.New("not found")},
-		"ip route show default":                     {out: "default via 192.0.2.1 dev wan\n"},
+		"ip link show dev fips0 up":              {err: errors.New("not found")},
+		"ip route show default":                  {out: "default via 192.0.2.1 dev wan\n"},
 	}
 	got := (FIPSDirectProbe{Run: fipsProbeRun(responses, &[]fipsProbeCall{})}).TransportCapabilities()
 	if got.FIPSServiceReady || got.FIPSInterfaceUp || !got.DirectPathReady {
@@ -69,8 +69,8 @@ func TestFIPSDirectProbeRejectsFIPSOnlyDefaultRoute(t *testing.T) {
 		err error
 	}{
 		`ubus call service list {"name":"fips"}`: {out: `{"fips":{"instances":{}}}`},
-		"ip link show dev fips0 up":                 {out: "7: fips0: <UP>"},
-		"ip route show default":                     {out: "default dev fips0 scope link\n"},
+		"ip link show dev fips0 up":              {out: "7: fips0: <UP>"},
+		"ip route show default":                  {out: "default dev fips0 scope link\n"},
 	}
 	got := (FIPSDirectProbe{Run: fipsProbeRun(responses, &[]fipsProbeCall{})}).TransportCapabilities()
 	if got.FIPSServiceReady || got.DirectPathReady {
@@ -84,8 +84,8 @@ func TestFIPSDirectProbeRejectsMalformedServiceInventory(t *testing.T) {
 		err error
 	}{
 		`ubus call service list {"name":"fips"}`: {out: "not-json"},
-		"ip link show dev fips0 up":                 {out: "7: fips0: <UP>"},
-		"ip route show default":                     {out: "default via 192.0.2.1 dev wan\n"},
+		"ip link show dev fips0 up":              {out: "7: fips0: <UP>"},
+		"ip route show default":                  {out: "default via 192.0.2.1 dev wan\n"},
 	}
 	got := (FIPSDirectProbe{Run: fipsProbeRun(responses, &[]fipsProbeCall{})}).TransportCapabilities()
 	if got.FIPSServiceReady {
