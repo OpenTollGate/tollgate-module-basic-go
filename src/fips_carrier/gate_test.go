@@ -12,6 +12,7 @@ func activationConfig() ActivationConfig {
 	return ActivationConfig{
 		Enabled:     true,
 		Role:        RoleClient,
+		Interface:   "wan-a",
 		BindAddress: "192.0.2.10",
 		ListenPort:  41000,
 		PeerAddress: "198.51.100.20",
@@ -106,6 +107,7 @@ func TestEvaluateActivationRequiresExplicitCarrierEnable(t *testing.T) {
 func TestValidateActivationConfigRejectsIncompleteBoundary(t *testing.T) {
 	cases := map[string]func(*ActivationConfig){
 		"role":          func(c *ActivationConfig) { c.Role = "" },
+		"interface":     func(c *ActivationConfig) { c.Interface = "bad interface" },
 		"peer id":       func(c *ActivationConfig) { c.PeerID = c.PeerID[:15] },
 		"key":           func(c *ActivationConfig) { c.Key = c.Key[:31] },
 		"wildcard bind": func(c *ActivationConfig) { c.BindAddress = "0.0.0.0" },
