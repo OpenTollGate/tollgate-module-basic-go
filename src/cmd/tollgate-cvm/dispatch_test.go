@@ -196,3 +196,43 @@ func TestDispatchConfigApplyMapsToCLIAndIsMaintainerOnly(t *testing.T) {
 		t.Fatalf("config_apply mapped to %#v, want config apply", called)
 	}
 }
+
+func TestDispatchConfigSetRequiresConfirmationForRiskFields(t *testing.T) {
+	const maintainer = "npub1nng5mxkdh2mu593twukfr7j3fk5wxfy0v8ujf0e5g8nwwtzlphhqksqpew"
+	maintainerHex, err := maintainerHexFromNpub(maintainer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls []CLIMessage
+	bridge := &FakeBridge{fn: func(msg CLIMessage) (CLIResponse, error) {
+		calls = append(calls, msg)
+		return CLIResponse{Success: true}, nil
+	}}
+	d := NewDispatcher(NewAuthorizer(maintainer), bridge)
+
+	call := func(args map[string]interface{}) JSONRPCResponse {
+		params, _ := json.Marshal(map[string]interface{}{"name": "config_set", "arguments": args})
+		return d.Dispatch(maintainerHex, JSONRPCRequest{JSONRPC: "2.0", ID: 1, Method: "tools/call", Params: params})
+	}
+	for _, key := range []string{"closing_mint_migration.auto_migrate", "mining.enabled"} {
+		resp := call(map[string]interface{}{"key": key, "value": "true"})
+		if resp.Error == nil {
+			t.Fatalf("%s accepted without confirmation", key)
+		}
+		if len(calls) != 0 {
+			t.Fatalf("unconfirmed %s reached bridge: %#v", key, calls)
+		}
+		resp = call(map[string]interface{}{"key": key, "value": "true", "confirm": true})
+		if resp.Error != nil {
+			t.Fatalf("confirmed %s refused: %+v", key, resp.Error)
+		}
+		if len(calls) != 1 || len(calls[0].Args) != 3 || calls[0].Args[0] != "set" || calls[0].Args[1] != key || calls[0].Args[2] != "true" {
+			t.Fatalf("confirmed %s mapped wrong: %#v", key, calls)
+		}
+		calls = nil
+	}
+	resp := call(map[string]interface{}{"key": "log_level", "value": "debug"})
+	if resp.Error != nil || len(calls) != 1 {
+		t.Fatalf("ordinary key wrongly required confirmation: %+v %#v", resp.Error, calls)
+	}
+}
