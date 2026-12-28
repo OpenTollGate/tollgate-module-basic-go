@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"time"
 
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/mptcp_bonding"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/upstream_detector"
@@ -76,8 +78,23 @@ func applyBondConfig(
 		if err := applier("/bin/sh", "-c", script); err != nil {
 			return err
 		}
+		if routingScript := cfg.RoutingApplyScript(); routingScript != "" {
+			if err := applier("/bin/sh", "-c", routingScript); err != nil {
+				return fmt.Errorf("MPTCP bond policy route/rule reconcile failed: %w", err)
+			}
+		}
+		if proxyScript := cfg.ProxyApplyScript(); proxyScript != "" {
+			if err := applier("/bin/sh", "-c", proxyScript); err != nil {
+				return fmt.Errorf("MPTCP bond local proxy reconcile failed: %w", err)
+			}
+		}
 		if err := applier("/bin/sh", "-c", cfg.PostReconcileHealthScript()); err != nil {
-			return fmt.Errorf("MPTCP bond health verification failed; retaining direct failover: %w", err)
+			if rollback := cfg.RollbackToDirectScript(); rollback != "" {
+				if rbErr := applier("/bin/sh", "-c", rollback); rbErr != nil {
+					return fmt.Errorf("MPTCP bond health verification failed and rollback failed; manual failover check required: %v: %w", err, rbErr)
+				}
+			}
+			return fmt.Errorf("MPTCP bond health verification failed; rolled back to direct failover: %w", err)
 		}
 		return nil
 	}
@@ -92,6 +109,24 @@ func applyBondConfig(
 	// construction), and early samples read as false negatives without a
 	// positive marker. Log success only after both preflight and reconcile pass.
 	logger.Infof("MPTCP bond preflight passed; reconciled %d configured uplink endpoint(s)", len(cfg.EndpointPlan()))
+}
+
+// startBondHealthScheduler launches periodic structural health checks when the
+// bond is enabled. A failed/timed-out check rolls back owned state to direct
+// failover. Disabled configs create no goroutine.
+func startBondHealthScheduler(raw []byte, applier bondApplier, logger bondLogger) {
+	cfg, err := mptcp_bonding.LoadConfig(raw)
+	if err != nil || cfg == nil || !cfg.Enabled {
+		return
+	}
+	run := func(script string) error { return applier("/bin/sh", "-c", script) }
+	sched, err := mptcp_bonding.NewHealthScheduler(cfg, 30*time.Second, 30*time.Second, run)
+	if err != nil {
+		logger.WithError(err).Error("MPTCP bond health scheduler not started")
+		return
+	}
+	go sched.Run(context.Background())
+	logger.Info("MPTCP bond health scheduler started")
 }
 
 // logrusBondLogger adapts *logrus.Entry to bondLogger. logrus.Entry has every
