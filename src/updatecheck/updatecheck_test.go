@@ -264,6 +264,32 @@ func TestLatestReleaseTagRejectsFeedWithNoReleaseTitles(t *testing.T) {
 	}
 }
 
+func TestLatestReleaseTagRejectsVPreifxedNonReleaseTitles(t *testing.T) {
+	// 'v' is necessary but not sufficient. Each title below survives the
+	// first-character check and then fails to parse as a release marker, so a
+	// feed made only of these is not a release feed at all. If such an entry
+	// were admitted, the answer would collapse from unknown (the honest
+	// "I could not read the feed") into no_release (a claim about the feed's
+	// contents) — the #1078-class downgrade this package exists to prevent.
+	body := []byte(`<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Release notes from something-else</title>
+  <entry><title>vnightly</title><updated>2026-12-01T00:00:00Z</updated></entry>
+  <entry><title>v0.6</title><updated>2026-12-01T00:00:00Z</updated></entry>
+  <entry><title>v0.6.0-rc4-hotfix</title><updated>2026-12-01T00:00:00Z</updated></entry>
+</feed>`)
+	srv := serveFeed(t, http.StatusOK, "application/atom+xml", body)
+	defer srv.Close()
+	f := NewFetcher(srv.Client(), srv.URL)
+	tag, err := f.LatestReleaseTag(context.Background(), ChannelStable)
+	if err == nil {
+		t.Fatalf("got tag %q and no error; a v-prefixed non-release title must not be admitted as a release", tag)
+	}
+	if !errors.Is(err, ErrUnknown) {
+		t.Fatalf("error %v does not mean unknown; a feed of unparseable v-titles must not downgrade to no_release", err)
+	}
+}
+
 func TestLatestReleaseTagRejectsHTTPErrors(t *testing.T) {
 	for _, status := range []int{http.StatusServiceUnavailable, http.StatusInternalServerError, http.StatusNotFound} {
 		srv := serveFeed(t, status, "application/atom+xml", feedFixture(t))

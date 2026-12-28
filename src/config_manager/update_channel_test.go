@@ -15,7 +15,12 @@ import (
 // would never render in the admin board. ReleaseChannel on InstallConfig is
 // dead and is deliberately left alone in this change.
 
-func schemaFieldByPath(schema []FieldSchema, key string) *FieldSchema {
+// directSchemaField finds a field by JSON key among these siblings only. It is
+// deliberately distinct from schemaFieldByPath (field_capabilities_test.go),
+// which walks the whole tree from the root: this test needs to prove that
+// `channel` is a DIRECT child of `update`, not merely somewhere nested under
+// a path that happens to end in ".channel".
+func directSchemaField(schema []FieldSchema, key string) *FieldSchema {
 	for i := range schema {
 		if schema[i].JSONKey == key {
 			return &schema[i]
@@ -25,14 +30,14 @@ func schemaFieldByPath(schema []FieldSchema, key string) *FieldSchema {
 }
 
 func TestUpdateChannelFieldExistsInSchema(t *testing.T) {
-	update := schemaFieldByPath(GetConfigSchema(), "update")
+	update := directSchemaField(GetConfigSchema(), "update")
 	if update == nil {
 		t.Fatal("schema has no `update` object; the board's schema-form cannot render the channel selector")
 	}
 	if update.Type != "object" {
 		t.Fatalf("update.Type = %q, want object", update.Type)
 	}
-	channel := schemaFieldByPath(update.Children, "channel")
+	channel := directSchemaField(update.Children, "channel")
 	if channel == nil {
 		t.Fatal("schema has no `update.channel` child")
 	}
