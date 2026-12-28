@@ -232,6 +232,8 @@ func isGlobalIP(ip net.IP) bool {
 
 	if v4 := ip.To4(); v4 != nil {
 		switch {
+		case v4[0] == 0: // 0.0.0.0/8 "this network" — never routable
+			return false
 		case v4[0] == 100 && v4[1] >= 64 && v4[1] <= 127: // RFC 6598 carrier-grade NAT
 			return false
 		case v4[0] == 192 && v4[1] == 0 && v4[2] == 0: // 192.0.0.0/24 IETF protocol assignments
@@ -254,14 +256,52 @@ func isGlobalIP(ip net.IP) bool {
 
 	// IPv6. Only global unicast (2000::/3) can be routed on the public
 	// internet; everything else — ULA, link-local, documentation, multicast,
-	// mapped/compatible forms — cannot.
+	// mapped/compatible forms, NAT64, 6to4 — cannot.
 	if len(ip) != net.IPv6len || !ip.IsGlobalUnicast() {
 		return false
 	}
 	if isIPv6Documentation(ip) {
 		return false
 	}
+	if isIPv6NonRoutablePrefix(ip) {
+		return false
+	}
 	return true
+}
+
+// isIPv6NonRoutablePrefix rejects the IPv6 prefixes that are formally unicast
+// (so Go's IsGlobalUnicast is true) but can never carry traffic to this router:
+// the deprecated IPv4-compatible form, both NAT64 prefixes, and 6to4 — the last
+// only when it wraps a non-global IPv4 address, which is the case that would
+// otherwise report a private address as publicly reachable.
+func isIPv6NonRoutablePrefix(ip net.IP) bool {
+	v6 := ip.To16()
+	if v6 == nil {
+		return false
+	}
+	switch {
+	case v6[0] == 0 && v6[1] == 0 && v6[2] == 0 && v6[3] == 0 &&
+		v6[4] == 0 && v6[5] == 0 && v6[6] == 0 && v6[7] == 0 &&
+		v6[8] == 0 && v6[9] == 0 && v6[10] == 0 && v6[11] == 0:
+		// ::/96 IPv4-compatible (deprecated). Note this is the whole /96, and
+		// the last four bytes are the embedded IPv4 address: ::1.2.3.4 is the
+		// deprecated form of 1.2.3.4, not something near ::1 (which Go parses
+		// as the 16-byte loopback and rejects earlier as IsLoopback).
+		return true
+	case v6[0] == 0x00 && v6[1] == 0x64 && v6[2] == 0xff && v6[3] == 0x9b &&
+		v6[4] == 0x00 && v6[5] == 0x00 && v6[6] == 0x00 && v6[7] == 0x00 &&
+		v6[8] == 0x00 && v6[9] == 0x00 && v6[10] == 0x00 && v6[11] == 0x00: // 64:ff9b::/96 NAT64
+		return true
+	case v6[0] == 0x00 && v6[1] == 0x64 && v6[2] == 0xff && v6[3] == 0x9b &&
+		v6[4] == 0x00 && v6[5] == 0x01: // 64:ff9b:1::/48 RFC 8215 local-use NAT64
+		return true
+	case v6[0] == 0x20 && v6[1] == 0x02: // 2002::/16 6to4
+		// 6to4 embeds an IPv4 address in bytes 2..5. If that address is not
+		// itself globally routable the whole prefix carries no traffic.
+		embedded := net.IPv4(v6[2], v6[3], v6[4], v6[5])
+		return !isGlobalIP(embedded)
+	}
+	return false
 }
 
 // isIPv6Documentation reports whether ip is inside 2001:db8::/32, the IPv6
