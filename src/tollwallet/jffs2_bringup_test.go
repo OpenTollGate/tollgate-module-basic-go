@@ -16,6 +16,7 @@ package tollwallet
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -39,9 +40,17 @@ func TestWalletInitializesInsideExt4LoopOnJffs2(t *testing.T) {
 		t.Fatalf("bare jffs2 failure is not the pinned EINVAL class: %v", err)
 	}
 
-	// The shipped policy: run ensure_wallet_storage against the jffs2 dir.
-	script := "cd / && . " + setupLib + " && WALLET_DIR=" + jffs2Dir + " ensure_wallet_storage"
-	out, err := exec.Command("sh", "-c", script).CombinedOutput()
+	// Export both paths before sourcing: the library derives WALLET_LOOP_IMAGE
+	// while it is read, and an inherited image path must not escape this fixture.
+	// Passing arguments through the environment also avoids shell interpolation.
+	cmd := exec.Command("sh", "-c", `. "$WALLET_JFFS2_SETUP" && ensure_wallet_storage`)
+	cmd.Dir = "/"
+	cmd.Env = append(os.Environ(),
+		"WALLET_JFFS2_SETUP="+setupLib,
+		"WALLET_DIR="+jffs2Dir,
+		"WALLET_LOOP_IMAGE="+filepath.Join(jffs2Dir, "wallet.ext4"),
+	)
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("ensure_wallet_storage failed: %v\n%s", err, out)
 	}
