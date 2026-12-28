@@ -27,6 +27,10 @@ var liveAppliedFields = map[string]bool{
 var confirmationFields = map[string]bool{
 	"closing_mint_migration.auto_migrate": true,
 	"mining.enabled":                      true,
+	// radius.enabled opens a listener that grants sessions for redeemed
+	// tokens — the same grant seam mining.enabled reaches — so it carries
+	// the same explicit-confirmation requirement.
+	"radius.enabled": true,
 }
 
 // annotateFieldCapabilities fills explicit, fail-closed capability metadata for
