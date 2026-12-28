@@ -1,0 +1,96 @@
+# Ingress diagnosis — can this router be reached from the internet? (decision + scope)
+
+## Status: Proposed (2026-12-28). Implementation PR: `src/ingresscheck/` + `tollgate ingress status`.
+
+## The question
+
+An operator may want to host something on a router they already own rather than
+rent a VPS. The first question is not "how do we forward a port" — it is **"is a
+public name pointed at this router even reachable?"**, and that question has a
+different answer on every line.
+
+## What this feature is, and is not
+
+**Is:** a read-only classification of the router's public reachability, with an
+explicit reason, surfaced through the CLI (and, through the rpcd bridge in the
+portal repo, the admin board).
+
+**Is not:** provisioning. It does not enable a port forward, write uci, request
+a certificate, or probe the network. Two independent reviews of the original
+plan (kimi-k3 and glm-5.3, both 2026-12-28) reached the same conclusion: the
+provisioning half is already owned elsewhere, and a second writer is a defect,
+not a feature.
+
+## Ownership — one writer per fact
+
+| Layer | Owner |
+|---|---|
+| Reachability diagnosis (this ADR) | this module |
+| `ddns-scripts` uci rendering, provider map | conwrt (`ddns` use case) |
+| `config redirect` (the forward) | conwrt (`port_forward.py`) |
+| Port leases, DNS reconciler, provider adapters, external probe vantage | `tollgate-ingress` |
+| Certificate issuance | delegated — the sibling that already holds the provider API access |
+| Fallback WireGuard/FIPS ingress | `tollgate-ingress` |
+
+The ruled feature — "DDNS name + TLS cert + narrow port forward for a chosen
+local port" — is therefore **not deliverable by this module alone**, and the
+module's honest contribution is the diagnosis, the declared intent, and the
+status.
+
+## States
+
+| State | Meaning | Operator action |
+|---|---|---|
+| `direct_v6` / `direct_v4` | A global address exists **and** a completed external probe reached the router | none; publish the service |
+| `cgnat` | WAN address is carrier-grade (RFC 6598) or private while an external observer sees a different public address | ask the ISP for a public address, or use a relay |
+| `no_global_address` | Every WAN address is link-local, ULA or private | nothing to point a name at |
+| `inbound_unverified` | A global address exists but no probe has confirmed it | run a probe |
+| `inbound_blocked` | A completed probe did **not** reach the router | the carrier or an upstream firewall is dropping inbound |
+| `unknown` | The inputs could not be interpreted | fix the input, do not guess |
+
+## The two rules that matter
+
+1. **Only a completed, successful external probe may report `reachable`.** A
+   global address is not evidence of reachability; DDNS is a name, not a route.
+   A name behind CGNAT resolves and cannot be connected to.
+2. **A failed probe outranks a plausible address.** If a probe ran and did not
+   reach the router, the verdict is `inbound_blocked` regardless of how good the
+   address looks.
+
+## Why read-only is structural, not a convention
+
+`src/ingresscheck/` follows `src/updatecheck/`: a test parses the package's own
+non-test sources and fails the build if they import `net/http`, `os/exec`,
+`syscall`, `os`, `path/filepath`, `database/sql`, or call `net.Listen`,
+`net.Dial`, `WriteFile`, `exec.Command` and friends. A router that decides
+whether it is publicly reachable must not be able to make itself so — the
+guarantee is the import list, not reviewer diligence. Four mutations were used
+to prove the tests are non-vacuous (unverified-as-reachable, RFC 6598 check
+removed, failed-probe fall-through, `net/http` import).
+
+## Alternatives rejected
+
+- **Having the module write `ddns-scripts` / `config redirect` uci.** Rejected:
+  conwrt already renders both, and two writers on one uci section is the exact
+  collision the module's own "refuse if another program owns the section" check
+  exists to prevent.
+- **Having the module run the external probe.** Rejected: `tollgate-ingress`
+  already ships a synthetic probe and ingress agent; a second vantage is a
+  second thing to operate.
+- **Building ACME issuance in the module.** Rejected: duplicates
+  `tollgate-ingress`'s DNS reconciler and is a subsystem of its own.
+- **A boolean `reachable` without states.** Rejected: "false" cannot express
+  "no address" vs "CGNAT" vs "blocked" vs "not checked", and those four lead to
+  four different operator actions.
+
+## Open (operator)
+
+- Where the external probe result comes from (hosted vantage vs operator-supplied).
+- Whether the module should declare publish intent at all, or only diagnose.
+
+## Known gap in a sibling (filed there, not fixed here)
+
+`conwrt/scripts/use_cases/port_forward.py` renders the forward but has **no
+parity golden** — the golden set covers `ddns.sh`/`ddns-custom.sh` and nothing
+for port forwarding. The forward path is therefore less proven than the DDNS
+path, and that gap must close before the ruled feature can be called complete.
