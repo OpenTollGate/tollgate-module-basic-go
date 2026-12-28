@@ -54,6 +54,8 @@ func (d *Dispatcher) Dispatch(callerNpub string, req JSONRPCRequest) JSONRPCResp
 			tools = append(tools, map[string]interface{}{
 				"name":        tool.Name,
 				"description": tool.Description,
+				"read_policy": string(tool.ReadPolicy),
+				"write":       tool.Write,
 			})
 		}
 		return JSONRPCResponse{JSONRPC: "2.0", ID: req.ID, Result: mustMarshal(map[string]interface{}{"tools": tools})}
