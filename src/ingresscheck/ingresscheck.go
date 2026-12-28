@@ -207,26 +207,72 @@ func parse(s string) net.IP {
 
 // isGlobal reports whether the string is an address that can carry inbound
 // traffic from the public internet. Link-local, unique-local, loopback,
-// private, carrier-grade (RFC 6598) and unspecified addresses cannot.
+// private, carrier-grade (RFC 6598), documentation and other non-routable
+// addresses cannot.
 func isGlobal(s string) bool {
 	return isGlobalIP(parse(s))
 }
 
 // isGlobalIP is the parsed-address form used internally.
+//
+// The non-obvious part is the v4-mapped case: net.IP keeps a mapped address as
+// 16 bytes, and several of Go's predicates answer differently for the mapped
+// and the 4-byte form, so every IPv4 range test below runs on To4() rather than
+// on the raw value. A carrier-grade or documentation address hidden in a mapped
+// form would otherwise be reported as globally reachable.
 func isGlobalIP(ip net.IP) bool {
 	if ip == nil {
 		return false
 	}
 	if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsUnspecified() || ip.IsPrivate() || ip.IsMulticast() {
+		ip.IsUnspecified() || ip.IsPrivate() || ip.IsMulticast() ||
+		ip.IsInterfaceLocalMulticast() {
 		return false
 	}
-	// RFC 6598 shared address space (100.64.0.0/10) is what carriers use for
-	// CGNAT. Go's IsPrivate does not cover it.
-	if v4 := ip.To4(); v4 != nil && v4[0] == 100 && v4[1] >= 64 && v4[1] <= 127 {
+
+	if v4 := ip.To4(); v4 != nil {
+		switch {
+		case v4[0] == 100 && v4[1] >= 64 && v4[1] <= 127: // RFC 6598 carrier-grade NAT
+			return false
+		case v4[0] == 192 && v4[1] == 0 && v4[2] == 0: // 192.0.0.0/24 IETF protocol assignments
+			return false
+		case v4[0] == 192 && v4[1] == 0 && v4[2] == 2: // 192.0.2.0/24 TEST-NET-1 (documentation)
+			return false
+		case v4[0] == 198 && v4[1] == 51 && v4[2] == 100: // 198.51.100.0/24 TEST-NET-2 (documentation)
+			return false
+		case v4[0] == 203 && v4[1] == 0 && v4[2] == 113: // 203.0.113.0/24 TEST-NET-3 (documentation)
+			return false
+		case v4[0] == 192 && v4[1] == 88 && v4[2] == 99: // 192.88.99.0/24 6to4 relay anycast (deprecated)
+			return false
+		case v4[0] == 198 && (v4[1] == 18 || v4[1] == 19): // 198.18.0.0/15 benchmarking
+			return false
+		case v4[0] >= 240: // 240.0.0.0/4 reserved (includes 255.255.255.255 broadcast)
+			return false
+		}
+		return true
+	}
+
+	// IPv6. Only global unicast (2000::/3) can be routed on the public
+	// internet; everything else — ULA, link-local, documentation, multicast,
+	// mapped/compatible forms — cannot.
+	if len(ip) != net.IPv6len || !ip.IsGlobalUnicast() {
+		return false
+	}
+	if isIPv6Documentation(ip) {
 		return false
 	}
 	return true
+}
+
+// isIPv6Documentation reports whether ip is inside 2001:db8::/32, the IPv6
+// documentation prefix. Go's IsGlobalUnicast is true for it, but no network
+// routes it, so treating it as reachable is the silent-wrong answer.
+func isIPv6Documentation(ip net.IP) bool {
+	v6 := ip.To16()
+	if v6 == nil {
+		return false
+	}
+	return v6[0] == 0x20 && v6[1] == 0x01 && v6[2] == 0x0d && v6[3] == 0xb8
 }
 
 func describeAddresses(obs Observation) string {

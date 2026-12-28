@@ -115,7 +115,7 @@ func TestIngressCommandRejectsConfigurationActions(t *testing.T) {
 func TestIngressCommandWithProviderReports(t *testing.T) {
 	s := &CLIServer{}
 	s.SetIngressStatusProvider(fakeIngress{IngressStatus{
-		State: "cgnat", Reason: "behind carrier-grade NAT: WAN 100.64.3.9, internet sees 198.51.100.4",
+		State: "cgnat", Reason: "behind carrier-grade NAT: WAN 100.64.3.9, internet sees 151.101.1.140",
 	}})
 	resp := s.handleIngressCommand([]string{"status"}, nil)
 	if !resp.Success {

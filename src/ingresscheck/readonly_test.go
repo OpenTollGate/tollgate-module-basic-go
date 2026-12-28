@@ -63,10 +63,88 @@ func TestPackageImportsNothingThatCanWriteOrListen(t *testing.T) {
 	}
 }
 
-// A status must serialise with the three fields a consumer needs and no
-// accidental extras (no wallet data, no config echo).
+// TestNonRoutableRangesAreNotGlobal pins the ranges that can never be reached
+// from the public internet even though they are not RFC 1918 private. The
+// documentation ranges matter most: a fixture or a lab router can genuinely
+// hold 203.0.113.x, and reporting "you have a global address" for one is
+// exactly the silent-wrong answer this package exists to avoid.
+func TestNonRoutableRangesAreNotGlobal(t *testing.T) {
+	nonGlobal := []string{
+		"192.0.2.5",          // TEST-NET-1 (documentation)
+		"198.51.100.7",       // TEST-NET-2 (documentation)
+		"203.0.113.9",        // TEST-NET-3 (documentation)
+		"2001:db8::1",        // documentation v6 (2001:db8::/32)
+		"192.0.0.1",          // IETF protocol assignments
+		"192.88.99.1",        // 6to4 relay anycast (deprecated)
+		"100.64.3.9",         // RFC 6598 carrier-grade NAT
+		"10.0.0.1",           // RFC 1918
+		"172.16.0.1",         // RFC 1918
+		"192.168.1.1",        // RFC 1918
+		"fd00::1",            // ULA
+		"fe80::1",            // link-local
+		"127.0.0.1",          // loopback
+		"169.254.10.1",       // link-local v4
+		"0.0.0.0",            // unspecified
+		"224.0.0.1",          // multicast
+		"::ffff:203.0.113.9", // v4-mapped form of a documentation range
+		"::ffff:192.168.1.1", // v4-mapped form of a private range
+	}
+	for _, ip := range nonGlobal {
+		if isGlobal(ip) {
+			t.Errorf("isGlobal(%q) = true, but this address can never be reached from the internet", ip)
+		}
+	}
+
+	global := []string{
+		"8.8.8.8",
+		"1.1.1.1",
+		"2606:4700:4700::1111",
+		"2001:4860:4860::8888",
+	}
+	for _, ip := range global {
+		if !isGlobal(ip) {
+			t.Errorf("isGlobal(%q) = false, but this is a routable public address", ip)
+		}
+	}
+}
+
+// A v4-mapped address must be judged by its IPv4 meaning, not by its 16-byte
+// spelling. net.IP keeps a mapped address as 16 bytes, and Go's predicates
+// answer differently for the mapped and the 4-byte form, so a carrier-grade or
+// documentation address hidden in a mapped form would otherwise be reported as
+// globally reachable.
+func TestMappedAddressesUseTheirIPv4Meaning(t *testing.T) {
+	cases := []struct {
+		ip   string
+		want bool
+	}{
+		{"::ffff:203.0.113.9", false}, // mapped documentation range
+		{"::ffff:100.64.3.9", false},  // mapped carrier-grade NAT
+		{"::ffff:192.168.1.1", false}, // mapped private range
+		{"::ffff:8.8.8.8", true},      // mapped genuine public address
+	}
+	for _, c := range cases {
+		if got := isGlobal(c.ip); got != c.want {
+			t.Errorf("isGlobal(%q) = %v, want %v — a mapped address must be judged by its IPv4 meaning", c.ip, got, c.want)
+		}
+	}
+}
+
+// And the whole classification, not just the predicate: a mapped CGNAT address
+// reported by an external observer must still produce a CGNAT verdict rather
+// than falling through to a direct state.
+func TestMappedEchoStillDetectsCGNAT(t *testing.T) {
+	got := Diagnose(Observation{WANIPv4: "192.168.1.2", EchoIPv4: "::ffff:8.8.8.8"})
+	if got.State != StateCGNAT {
+		t.Fatalf("state = %q (%s), want cgnat: a mapped public echo still means the router is behind upstream NAT", got.State, got.Reason)
+	}
+	if got.Reachable {
+		t.Fatal("a CGNAT verdict must never be reachable")
+	}
+}
+
 func TestStatusJSONShape(t *testing.T) {
-	s := Diagnose(Observation{WANIPv4: "203.0.113.7", EchoIPv4: "203.0.113.7"})
+	s := Diagnose(Observation{WANIPv4: "93.184.216.34", EchoIPv4: "93.184.216.34"})
 	if s.State != StateInboundUnverified {
 		t.Fatalf("fixture state = %q", s.State)
 	}

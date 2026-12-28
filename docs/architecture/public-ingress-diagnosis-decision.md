@@ -64,9 +64,33 @@ non-test sources and fails the build if they import `net/http`, `os/exec`,
 `syscall`, `os`, `path/filepath`, `database/sql`, or call `net.Listen`,
 `net.Dial`, `WriteFile`, `exec.Command` and friends. A router that decides
 whether it is publicly reachable must not be able to make itself so — the
-guarantee is the import list, not reviewer diligence. Four mutations were used
+guarantee is the import list, not reviewer diligence. Seven mutations were used
 to prove the tests are non-vacuous (unverified-as-reachable, RFC 6598 check
-removed, failed-probe fall-through, `net/http` import).
+removed, failed-probe fall-through, `net/http` import, TEST-NET-3 check removed,
+IPv6 documentation check removed, `To4()` path disabled).
+
+## "Globally routable" is a narrower set than it looks
+
+The first version of `isGlobal` asked only whether an address was non-private,
+non-loopback, non-link-local. That answers `true` for the **documentation
+ranges** — `192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32`
+— and for `192.0.0.0/24`, `192.88.99.0/24`, `198.18.0.0/15` and `240.0.0.0/4`.
+None of them is reachable from the internet, and a lab router or a test fixture
+can genuinely hold one, so the feature would have answered "you have a global
+address" for a line that cannot be reached — the exact silent-wrong answer this
+package exists to prevent.
+
+A second defect in the same function: **v4-mapped addresses** (`::ffff:a.b.c.d`)
+are kept by `net.IP` as 16 bytes, and Go's predicates answer differently for the
+mapped and the 4-byte form, so a carrier-grade or documentation address in
+mapped form passed as global.
+
+Both are fixed by running every IPv4 range test on `To4()` and by requiring
+IPv6 to be global unicast outside `2001:db8::/32`. The test suite was rewritten
+so its fixtures use genuinely routable addresses: the original fixtures used
+`203.0.113.7` and `2001:db8::1` as stand-ins for "a public address", so the
+tests were asserting the bug.
+
 
 ## Alternatives rejected
 

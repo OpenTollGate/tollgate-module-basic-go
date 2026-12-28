@@ -27,7 +27,7 @@ func TestDiagnoseClassification(t *testing.T) {
 		{
 			name: "global v6, probe reached",
 			obs: Observation{
-				WANIPv6: "2001:db8::1", EchoIPv6: "2001:db8::1",
+				WANIPv6: "2606:4700:4700::1111", EchoIPv6: "2606:4700:4700::1111",
 				ProbeCompleted: true, ProbeReached: true,
 			},
 			want: StateDirectV6,
@@ -35,7 +35,7 @@ func TestDiagnoseClassification(t *testing.T) {
 		{
 			name: "global v4, probe reached",
 			obs: Observation{
-				WANIPv4: "203.0.113.7", EchoIPv4: "203.0.113.7",
+				WANIPv4: "93.184.216.34", EchoIPv4: "93.184.216.34",
 				ProbeCompleted: true, ProbeReached: true,
 			},
 			want: StateDirectV4,
@@ -43,8 +43,8 @@ func TestDiagnoseClassification(t *testing.T) {
 		{
 			name: "global v6 preferred over v4 when both are direct",
 			obs: Observation{
-				WANIPv6: "2001:db8::1", EchoIPv6: "2001:db8::1",
-				WANIPv4: "203.0.113.7", EchoIPv4: "203.0.113.7",
+				WANIPv6: "2606:4700:4700::1111", EchoIPv6: "2606:4700:4700::1111",
+				WANIPv4: "93.184.216.34", EchoIPv4: "93.184.216.34",
 				ProbeCompleted: true, ProbeReached: true,
 			},
 			want: StateDirectV6,
@@ -52,7 +52,7 @@ func TestDiagnoseClassification(t *testing.T) {
 		{
 			name: "global address but probe failed",
 			obs: Observation{
-				WANIPv4: "203.0.113.7", EchoIPv4: "203.0.113.7",
+				WANIPv4: "93.184.216.34", EchoIPv4: "93.184.216.34",
 				ProbeCompleted: true, ProbeReached: false,
 			},
 			want: StateInboundBlocked,
@@ -60,7 +60,7 @@ func TestDiagnoseClassification(t *testing.T) {
 		{
 			name: "probe failure outranks a plausible address",
 			obs: Observation{
-				WANIPv6: "2001:db8::1", EchoIPv6: "2001:db8::1",
+				WANIPv6: "2606:4700:4700::1111", EchoIPv6: "2606:4700:4700::1111",
 				ProbeCompleted: true, ProbeReached: false,
 			},
 			want: StateInboundBlocked,
@@ -68,14 +68,14 @@ func TestDiagnoseClassification(t *testing.T) {
 		{
 			name: "carrier-grade NAT: private WAN address, different public echo",
 			obs: Observation{
-				WANIPv4: "100.64.3.9", EchoIPv4: "198.51.100.4",
+				WANIPv4: "100.64.3.9", EchoIPv4: "151.101.1.140",
 			},
 			want: StateCGNAT,
 		},
 		{
 			name: "private WAN address behind a NAT with a different public echo",
 			obs: Observation{
-				WANIPv4: "192.168.1.2", EchoIPv4: "198.51.100.4",
+				WANIPv4: "192.168.1.2", EchoIPv4: "151.101.1.140",
 			},
 			want: StateCGNAT,
 		},
@@ -94,21 +94,21 @@ func TestDiagnoseClassification(t *testing.T) {
 		{
 			name: "global address, no probe yet",
 			obs: Observation{
-				WANIPv4: "203.0.113.7", EchoIPv4: "203.0.113.7",
+				WANIPv4: "93.184.216.34", EchoIPv4: "93.184.216.34",
 			},
 			want: StateInboundUnverified,
 		},
 		{
 			name: "global address, echo not consulted",
 			obs: Observation{
-				WANIPv6: "2001:db8::1",
+				WANIPv6: "2606:4700:4700::1111",
 			},
 			want: StateInboundUnverified,
 		},
 		{
 			name: "unparseable WAN address is unknown, not a guess",
 			obs: Observation{
-				WANIPv4: "not-an-address", EchoIPv4: "203.0.113.7",
+				WANIPv4: "not-an-address", EchoIPv4: "93.184.216.34",
 			},
 			want: StateUnknown,
 		},
@@ -133,10 +133,10 @@ func TestDiagnoseClassification(t *testing.T) {
 // as reachable.
 func TestUnverifiedIsNeverReachable(t *testing.T) {
 	cases := []Observation{
-		{WANIPv4: "203.0.113.7", EchoIPv4: "203.0.113.7"},
-		{WANIPv6: "2001:db8::1", EchoIPv6: "2001:db8::1"},
-		{WANIPv4: "203.0.113.7", EchoIPv4: "203.0.113.7", ProbeCompleted: true, ProbeReached: false},
-		{WANIPv4: "100.64.3.9", EchoIPv4: "198.51.100.4"},
+		{WANIPv4: "93.184.216.34", EchoIPv4: "93.184.216.34"},
+		{WANIPv6: "2606:4700:4700::1111", EchoIPv6: "2606:4700:4700::1111"},
+		{WANIPv4: "93.184.216.34", EchoIPv4: "93.184.216.34", ProbeCompleted: true, ProbeReached: false},
+		{WANIPv4: "100.64.3.9", EchoIPv4: "151.101.1.140"},
 		{},
 	}
 	for _, obs := range cases {
@@ -149,7 +149,7 @@ func TestUnverifiedIsNeverReachable(t *testing.T) {
 
 func TestReachableRequiresProbeAndDirectState(t *testing.T) {
 	got := Diagnose(Observation{
-		WANIPv6: "2001:db8::1", EchoIPv6: "2001:db8::1",
+		WANIPv6: "2606:4700:4700::1111", EchoIPv6: "2606:4700:4700::1111",
 		ProbeCompleted: true, ProbeReached: true,
 	})
 	if !got.Reachable {
@@ -161,12 +161,12 @@ func TestReachableRequiresProbeAndDirectState(t *testing.T) {
 // and an operator cannot act on one.
 func TestEveryStateCarriesAReason(t *testing.T) {
 	all := []Observation{
-		{WANIPv6: "2001:db8::1", EchoIPv6: "2001:db8::1", ProbeCompleted: true, ProbeReached: true},
-		{WANIPv4: "203.0.113.7", EchoIPv4: "203.0.113.7", ProbeCompleted: true, ProbeReached: true},
-		{WANIPv4: "203.0.113.7", EchoIPv4: "203.0.113.7", ProbeCompleted: true, ProbeReached: false},
-		{WANIPv4: "100.64.3.9", EchoIPv4: "198.51.100.4"},
+		{WANIPv6: "2606:4700:4700::1111", EchoIPv6: "2606:4700:4700::1111", ProbeCompleted: true, ProbeReached: true},
+		{WANIPv4: "93.184.216.34", EchoIPv4: "93.184.216.34", ProbeCompleted: true, ProbeReached: true},
+		{WANIPv4: "93.184.216.34", EchoIPv4: "93.184.216.34", ProbeCompleted: true, ProbeReached: false},
+		{WANIPv4: "100.64.3.9", EchoIPv4: "151.101.1.140"},
 		{WANIPv4: "169.254.10.1"},
-		{WANIPv4: "203.0.113.7"},
+		{WANIPv4: "93.184.216.34"},
 		{WANIPv4: "not-an-address"},
 	}
 	for _, obs := range all {
@@ -181,7 +181,7 @@ func TestEveryStateCarriesAReason(t *testing.T) {
 // operator's next action (ask the ISP for a public address) depends on knowing
 // it is the carrier, not their own router, doing the NAT.
 func TestCGNATReasonNamesTheCarrier(t *testing.T) {
-	got := Diagnose(Observation{WANIPv4: "100.64.3.9", EchoIPv4: "198.51.100.4"})
+	got := Diagnose(Observation{WANIPv4: "100.64.3.9", EchoIPv4: "151.101.1.140"})
 	if !strings.Contains(got.Reason, "carrier") && !strings.Contains(got.Reason, "CGNAT") {
 		t.Fatalf("CGNAT reason should name the carrier-grade range, got %q", got.Reason)
 	}
