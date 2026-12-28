@@ -148,8 +148,11 @@ func BuildStagedApply(raw RawData, desired DesiredReservations, window time.Dura
 	var apply strings.Builder
 	apply.WriteString("#!/bin/sh\nset -e\n")
 	apply.WriteString("# Staged address-plan reservations only; backed up for bounded rollback.\n")
-	apply.WriteString("mkdir -p /etc/tollgate\n")
-	apply.WriteString("uci -q export tollgate > " + rollbackBackup + "\n")
+	apply.WriteString("state_dir=${TOLLGATE_ADDRESS_PLAN_STATE_DIR:-/etc/tollgate}\n")
+	apply.WriteString("backup=\"$state_dir/address-plan-backup.uci\"\n")
+	apply.WriteString("token=\"$state_dir/address-plan-rollback.pending\"\n")
+	apply.WriteString("mkdir -p \"$state_dir\"\n")
+	apply.WriteString("uci -q export tollgate > \"$backup\"\n")
 	apply.WriteString("uci -q delete tollgate.address_plan || true\n")
 	apply.WriteString("uci set tollgate.address_plan=address_plan\n")
 	for _, value := range norm.ReservedCIDRs {
@@ -159,17 +162,20 @@ func BuildStagedApply(raw RawData, desired DesiredReservations, window time.Dura
 		fmt.Fprintf(&apply, "uci add_list tollgate.address_plan.reserved_gateway=%s\n", quotaUCI(value))
 	}
 	apply.WriteString("uci commit tollgate\n")
-	fmt.Fprintf(&apply, "printf 'window_seconds=%d\\n' %d > %s\n", int(window.Seconds()), int(window.Seconds()), rollbackToken)
+	fmt.Fprintf(&apply, "printf 'window_seconds=%d\\n' %d > \"$token\"\n", int(window.Seconds()), int(window.Seconds()))
 
 	var rollback strings.Builder
 	rollback.WriteString("#!/bin/sh\nset -e\n")
-	rollback.WriteString("[ -e " + rollbackToken + " ] || exit 0\n")
-	rollback.WriteString("[ -r " + rollbackBackup + " ] || { echo 'addressplan: rollback backup missing' >&2; exit 1; }\n")
-	rollback.WriteString("uci -q import tollgate < " + rollbackBackup + "\n")
+	rollback.WriteString("state_dir=${TOLLGATE_ADDRESS_PLAN_STATE_DIR:-/etc/tollgate}\n")
+	rollback.WriteString("backup=\"$state_dir/address-plan-backup.uci\"\n")
+	rollback.WriteString("token=\"$state_dir/address-plan-rollback.pending\"\n")
+	rollback.WriteString("[ -e \"$token\" ] || exit 0\n")
+	rollback.WriteString("[ -r \"$backup\" ] || { echo 'addressplan: rollback backup missing' >&2; exit 1; }\n")
+	rollback.WriteString("uci -q import tollgate < \"$backup\"\n")
 	rollback.WriteString("uci commit tollgate\n")
-	rollback.WriteString("rm -f " + rollbackToken + "\n")
+	rollback.WriteString("rm -f \"$token\"\n")
 
-	confirm := "#!/bin/sh\nset -e\nrm -f " + rollbackToken + " " + rollbackBackup + "\n"
+	confirm := "#!/bin/sh\nset -e\nstate_dir=${TOLLGATE_ADDRESS_PLAN_STATE_DIR:-/etc/tollgate}\nrm -f \"$state_dir/address-plan-rollback.pending\" \"$state_dir/address-plan-backup.uci\"\n"
 	return StagedApplyPlan{
 		Changed:        true,
 		WindowSeconds:  int(window.Seconds()),

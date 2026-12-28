@@ -1,6 +1,8 @@
 package addressplan
 
 import (
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -27,7 +29,7 @@ func TestStagedApplyRequiresNoCollisionAndProducesBoundedScripts(t *testing.T) {
 		t.Fatalf("unexpected staged plan: %#v", plan)
 	}
 	for _, want := range []string{
-		"uci -q export tollgate > /etc/tollgate/address-plan-backup.uci",
+		"uci -q export tollgate > \"$backup\"",
 		"uci -q delete tollgate.address_plan",
 		"uci set tollgate.address_plan=address_plan",
 		"uci add_list tollgate.address_plan.reserved_cidr='192.168.2.0/24'",
@@ -44,12 +46,12 @@ func TestStagedApplyRequiresNoCollisionAndProducesBoundedScripts(t *testing.T) {
 			t.Errorf("apply script unexpectedly touches %q:\n%s", forbidden, plan.ApplyScript)
 		}
 	}
-	for _, want := range []string{"uci -q import tollgate < /etc/tollgate/address-plan-backup.uci", "uci commit tollgate", "rm -f /etc/tollgate/address-plan-rollback.pending"} {
+	for _, want := range []string{"uci -q import tollgate < \"$backup\"", "uci commit tollgate", "rm -f \"$token\""} {
 		if !strings.Contains(plan.RollbackScript, want) {
 			t.Errorf("rollback script missing %q:\n%s", want, plan.RollbackScript)
 		}
 	}
-	if !strings.Contains(plan.ConfirmScript, "rm -f /etc/tollgate/address-plan-rollback.pending") {
+	if !strings.Contains(plan.ConfirmScript, "rm -f \"$state_dir/address-plan-rollback.pending\" \"$state_dir/address-plan-backup.uci\"") {
 		t.Fatalf("confirm script must clear rollback token: %s", plan.ConfirmScript)
 	}
 }
@@ -99,6 +101,87 @@ func TestStagedTimerIsBoundedAndConfirmable(t *testing.T) {
 	for _, window := range []time.Duration{0, MinStagedWindow / 2, MaxStagedWindow + time.Second} {
 		if _, err := NewStagedTimer(now, window); err == nil {
 			t.Fatalf("window %s accepted", window)
+		}
+	}
+}
+
+const mockUCIScript = `#!/bin/sh
+log=${MOCK_UCI_LOG:?}
+echo "ARGS=$*" >> "$log"
+case "$*" in
+  *"export tollgate"*) echo "tollgate.address_plan='address_plan'";;
+  *"import tollgate"*) content=$(cat); echo "IMPORT=$content" >> "$log";;
+esac
+exit 0
+`
+
+func TestStagedApplyRollbackAndConfirmWithMockedUCI(t *testing.T) {
+	dir := t.TempDir()
+	binDir := dir + "/bin"
+	stateDir := dir + "/state"
+	logPath := dir + "/uci.log"
+	if err := os.MkdirAll(binDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(binDir+"/uci", []byte(mockUCIScript), 0755); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := BuildStagedApply(stagedTestRaw(), DesiredReservations{ReservedCIDRs: []string{"192.168.2.0/24"}}, 30*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(script string) {
+		t.Helper()
+		cmd := exec.Command("/bin/sh", "-c", script)
+		cmd.Env = append(os.Environ(),
+			"PATH="+binDir+":"+os.Getenv("PATH"),
+			"TOLLGATE_ADDRESS_PLAN_STATE_DIR="+stateDir,
+			"MOCK_UCI_LOG="+logPath,
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("script failed: %v\n%s", err, out)
+		}
+	}
+	run(plan.ApplyScript)
+	logRaw, _ := os.ReadFile(logPath)
+	logText := string(logRaw)
+	for _, want := range []string{
+		"ARGS=-q export tollgate",
+		"ARGS=-q delete tollgate.address_plan",
+		"ARGS=set tollgate.address_plan=address_plan",
+		"ARGS=add_list tollgate.address_plan.reserved_cidr=192.168.2.0/24",
+		"ARGS=commit tollgate",
+	} {
+		if !strings.Contains(logText, want) {
+			t.Errorf("uci log missing %q:\n%s", want, logText)
+		}
+	}
+	for _, forbidden := range []string{" wireless", " network", " dhcp", "firewall", "nft"} {
+		if strings.Contains(logText, forbidden) {
+			t.Errorf("uci apply touched unrelated config %q:\n%s", forbidden, logText)
+		}
+	}
+	token, err := os.ReadFile(stateDir + "/address-plan-rollback.pending")
+	if err != nil || !strings.Contains(string(token), "window_seconds=30") {
+		t.Fatalf("rollback token missing/wrong: %q err=%v", token, err)
+	}
+	backup, err := os.ReadFile(stateDir + "/address-plan-backup.uci")
+	if err != nil || !strings.Contains(string(backup), "address_plan") {
+		t.Fatalf("rollback backup missing/wrong: %q err=%v", backup, err)
+	}
+	run(plan.RollbackScript)
+	logRaw, _ = os.ReadFile(logPath)
+	if !strings.Contains(string(logRaw), "ARGS=-q import tollgate") || !strings.Contains(string(logRaw), "IMPORT=tollgate.address_plan='address_plan'") {
+		t.Fatalf("rollback did not import backup:\n%s", logRaw)
+	}
+	if _, err := os.Stat(stateDir + "/address-plan-rollback.pending"); !os.IsNotExist(err) {
+		t.Fatalf("rollback token not removed: %v", err)
+	}
+	run(plan.ApplyScript)
+	run(plan.ConfirmScript)
+	for _, name := range []string{"address-plan-rollback.pending", "address-plan-backup.uci"} {
+		if _, err := os.Stat(stateDir + "/" + name); !os.IsNotExist(err) {
+			t.Errorf("%s not removed after confirm", name)
 		}
 	}
 }

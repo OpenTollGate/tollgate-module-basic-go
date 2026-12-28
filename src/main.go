@@ -888,9 +888,11 @@ func initUpstreamDetector() {
 	// disable (section absent or enabled=false) flushes any kernel endpoints
 	// a previous enabled boot left behind (#974: disable used to leave
 	// orphans). A malformed section changes nothing and is logged loudly.
-	applyBondConfig(bondConfigJSON(), func(name string, arg ...string) error {
+	bondApplier := func(name string, arg ...string) error {
 		return exec.Command(name, arg...).Run()
-	}, upstreamDetectorInstance.SetBondReconciler, logrusBondLogger{mainLogger})
+	}
+	applyBondConfig(bondConfigJSON(), bondApplier, upstreamDetectorInstance.SetBondReconciler, logrusBondLogger{mainLogger})
+	startBondHealthScheduler(bondConfigJSON(), bondApplier, logrusBondLogger{mainLogger})
 
 	go func() {
 		err := upstreamDetectorInstance.Start()
@@ -930,6 +932,8 @@ func initUpstreamManager() {
 	go func() {
 		upstreamManager.Start(context.Background())
 	}()
+
+	startVendorIEEmitter(configManager, sharedConnector, vendorIEEmitInterval)
 
 	mainLogger.Info("Upstream WiFi manager initialized")
 }
