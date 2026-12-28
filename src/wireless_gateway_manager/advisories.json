@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "updated": "2026-12-14",
+  "note": "OUI identifies the vendor prefix, not the firmware, the model, or the driver version. Every row here is a heuristic hint, deliberately low-confidence: it says that devices from this vendor commonly ship the named closed driver on stock firmware, so an operator should check the model and the firmware before treating the AP as affected. It never asserts that a particular AP is exploitable. A vendor OUI match on a router already running OpenWrt is a false positive by construction, which is why AssessRisk suppresses hints for TollGate peers.",
+  "advisories": [
+    {
+      "id": "mt-wifi-2026-12",
+      "vendor": "GL.iNet",
+      "likely_driver": "mt_wifi",
+      "affected_versions": "mt_wifi 7.6.x on stock GL.iNet firmware (tested against 7.6.7.1)",
+      "fixed_versions": "partial fixes in 7.6.7.3 source; no examined 7.6.x firmware image fixes the authentication-bypass or key-recovery issues",
+      "advisory_url": "https://seclists.org/oss-sec/2026/q4/1132",
+      "openwrt_url": "https://openwrt.org/toh/start",
+      "ouis": ["94:83:C4"],
+      "confidence": "low",
+      "source": "IEEE OUI registry"
+    },
+    {
+      "id": "mt-wifi-2026-12",
+      "vendor": "TP-Link",
+      "likely_driver": "mt_wifi",
+      "affected_versions": "mt_wifi 7.6.x on stock firmware for MediaTek-based models",
+      "fixed_versions": "varies by model; check the vendor advisory before assuming a fix shipped",
+      "advisory_url": "https://seclists.org/oss-sec/2026/q4/1132",
+      "openwrt_url": "https://openwrt.org/toh/start",
+      "ouis": ["50:C7:BF"],
+      "confidence": "low",
+      "source": "IEEE OUI registry"
+    },
+    {
+      "id": "mt-wifi-2026-12",
+      "vendor": "Xiaomi",
+      "likely_driver": "mt_wifi",
+      "affected_versions": "mt_wifi 7.6.x on stock firmware for MediaTek-based models",
+      "fixed_versions": "varies by model; check the vendor advisory before assuming a fix shipped",
+      "advisory_url": "https://seclists.org/oss-sec/2026/q4/1132",
+      "openwrt_url": "https://openwrt.org/toh/start",
+      "ouis": ["64:09:80"],
+      "confidence": "low",
+      "source": "IEEE OUI registry"
+    },
+    {
+      "id": "mt-wifi-2026-12",
+      "vendor": "MediaTek",
+      "likely_driver": "mt_wifi",
+      "affected_versions": "mt_wifi 7.6.x on stock firmware",
+      "fixed_versions": "partial fixes in 7.6.7.3 source; OpenWrt's mt76 replaces the driver entirely",
+      "advisory_url": "https://seclists.org/oss-sec/2026/q4/1132",
+      "openwrt_url": "https://openwrt.org/toh/start",
+      "ouis": ["00:0C:43"],
+      "confidence": "low",
+      "source": "IEEE OUI registry"
+    }
+  ]
+}

@@ -100,6 +100,12 @@ type NetworkInfo struct {
 	OpenNetwork bool
 	MintURL     string
 	Pubkey      []byte
+	// FirmwareRisk is an operator-facing advisory hint derived from the BSSID's
+	// vendor prefix (firmware_risk.go). It is a likelihood, never a verdict, and
+	// it is nil for TollGate peers. Nothing on the selection, pricing or money
+	// path reads it: it exists so an operator can look at the AP they are
+	// about to depend on.
+	FirmwareRisk *FirmwareRisk
 }
 
 type TollGateAdvertisement struct {

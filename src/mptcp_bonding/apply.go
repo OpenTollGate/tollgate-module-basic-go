@@ -53,8 +53,9 @@ fi
 # and device it created, and may delete only a still-identical record. This
 # means an endpoint that predates TollGate (or was changed by another owner)
 # is always preserved rather than adopted.
-state=/var/lib/tollgate/mptcp-bonding-owned-endpoints
-state_dir=${state%/*}
+# default state path: /var/lib/tollgate/mptcp-bonding-owned-endpoints
+state_dir=${TOLLGATE_MPTCP_STATE_DIR:-/var/lib/tollgate}
+state="$state_dir/mptcp-bonding-owned-endpoints"
 mkdir -p -m 0700 "$state_dir"
 [ -e "$state" ] || : >"$state"
 chmod 0600 "$state"
@@ -130,7 +131,8 @@ mv "$next" "$state"
 // disabled TollGate bond unchanged.
 func FlushOwnedScript() string {
 	return applyPrologue + `
-state=/var/lib/tollgate/mptcp-bonding-owned-endpoints
+state_dir=${TOLLGATE_MPTCP_STATE_DIR:-/var/lib/tollgate}
+state="$state_dir/mptcp-bonding-owned-endpoints"
 [ -r "$state" ] || exit 0
 if [ "$(cat /proc/sys/net/mptcp/enabled 2>/dev/null || echo 0)" != "1" ] || ! ip mptcp endpoint show >/dev/null 2>&1; then
     exit 0

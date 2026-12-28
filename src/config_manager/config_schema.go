@@ -22,10 +22,24 @@ type FieldSchema struct {
 	// treat an empty incoming value as "unchanged" rather than "clear". The
 	// board renders it as a password input and never prefills it.
 	Secret bool `json:"secret,omitempty"`
+	// ReadTier makes the read boundary explicit for every schema consumer:
+	// public = returned to any signed caller (with secrets redacted),
+	// owner_only = maintainer-only, write_only = value is never returned.
+	ReadTier string `json:"read_tier"`
+	// ConfirmationRequired marks a write that carries monetary or irreversible
+	// side effects even after schema validation.
+	ConfirmationRequired bool `json:"confirmation_required"`
+	// Destructive marks a field whose change can remove existing configuration
+	// or connectivity. No current config field is classified destructive.
+	Destructive bool `json:"destructive"`
+	// RuntimeApply states how a persisted value reaches runtime: live (the
+	// service/CLI applies it without restart) or restart (daemon restart or an
+	// explicit operator apply is required).
+	RuntimeApply string `json:"runtime_apply"`
 }
 
 func GetConfigSchema() []FieldSchema {
-	return []FieldSchema{
+	schema := []FieldSchema{
 		{
 			Name: "ConfigVersion", JSONKey: "config_version", Type: "string",
 			Description: "Configuration file version", Default: "v0.0.11", Required: true, Editable: false,
@@ -353,6 +367,15 @@ func GetConfigSchema() []FieldSchema {
 			},
 		},
 		{
+			Name: "Publishing", JSONKey: "publishing", Type: "object",
+			Description: "Optional coarse aggregate publication. Disabled by default; never includes exact location, user traffic, credentials, or topology disclosure.", Required: false, Editable: true,
+			Children: []FieldSchema{
+				{Name: "Enabled", JSONKey: "enabled", Type: "bool", Description: "Enable optional coarse aggregate publishing (default false)", Default: false, Required: false, Editable: true},
+				{Name: "Endpoint", JSONKey: "endpoint", Type: "string", Description: "HTTPS endpoint receiving coarse aggregate payloads (empty = disabled/unconfigured)", Default: "", Required: false, Editable: true},
+				{Name: "IntervalSeconds", JSONKey: "interval_seconds", Type: "int", Description: "Minimum seconds between aggregate publications", Default: 300, Required: false, Editable: true, Min: 60, Max: 86400},
+			},
+		},
+		{
 			Name: "MaintainerNpub", JSONKey: "maintainer_npub", Type: "string",
 			Description: "The maintainer's Nostr public key (bech32 npub1…). Authorizes CVM control-plane write tools and is the discovery key the maintainer dashboard subscribes to, so one npub finds every tollgate it owns. Empty = unclaimed: the router still serves customers but cannot be managed remotely and appears in no fleet view.",
 			Default:     "", Required: false, Editable: true,
@@ -362,6 +385,7 @@ func GetConfigSchema() []FieldSchema {
 			MaxLength: 80,
 		},
 	}
+	return annotateFieldCapabilities(schema, "")
 }
 
 func GetIdentitiesSchema() []FieldSchema {

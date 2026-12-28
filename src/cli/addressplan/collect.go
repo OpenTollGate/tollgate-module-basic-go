@@ -25,6 +25,8 @@ func Collect() Plan {
 		UCITollgate: commandRunner("uci", "-q", "show", "tollgate"),
 		IPAddr:      commandRunner("ip", "-4", "-o", "addr", "show"),
 		IPRoute:     commandRunner("ip", "route", "show", "default"),
+		IP6Addr:     commandRunner("ip", "-6", "-o", "addr", "show"),
+		IP6Route:    commandRunner("ip", "-6", "route", "show", "default"),
 	}
 	return Build(raw)
 }

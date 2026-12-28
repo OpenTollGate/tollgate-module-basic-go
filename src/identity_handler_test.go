@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -29,6 +30,8 @@ func TestHandleIdentityDerive_OK(t *testing.T) {
 	require.NoError(t, json.NewDecoder(rec.Body).Decode(&d))
 	assert.Contains(t, d.Npub, "npub1")
 	assert.NotEmpty(t, d.IPv4)
+	assert.NotEmpty(t, d.FIPSIPv6, "GET /identity must expose the derived FIPS address")
+	assert.Equal(t, byte(0xfd), net.ParseIP(d.FIPSIPv6).To16()[0])
 	require.Len(t, d.MACs, len(identity.StandardInterfaces))
 	for _, iface := range identity.StandardInterfaces {
 		m, ok := d.MACs[iface]
