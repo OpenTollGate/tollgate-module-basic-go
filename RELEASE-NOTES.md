@@ -47,6 +47,16 @@ and SHA-256, configuration/mints used, and pass/fail evidence for:
 
 - This is an alpha-channel prerelease. Manual hardware validation is incomplete
   at the time of publication.
+- Known conformance red, tracked in #1237: the `swap-replay-rejected-ladder`
+  scenario does not settle a payment after a dropped swap response followed by
+  a duplicate-output rejection from a NUT-19-blind mint. No fresh derivation is
+  exposed (`no-output-reuse` passes), but `service-or-refund` fails. This is a
+  pre-existing wallet resume-wiring gap, not introduced by this alpha.
+- Installer-contract known-reds for #911 remain asserted on OpenWrt 25.12:
+  apk-tools completes the transaction despite the failing preinst, so
+  `contract:preinst-refuses-empty-root` and the resulting
+  `contract:no-provisional-marker` are red in the live lane. The other
+  installer checks pass; no check is relaxed.
 - `tests/contract/check-build-contract.py` still reports an existing
   carrier-coverage drift: `scripts/check-dangling-replace.sh` does not name
   `tollgate-cvm`/`tollgate-wrt`, and `scripts/release-check.sh` does not name
