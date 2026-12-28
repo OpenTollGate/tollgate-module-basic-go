@@ -846,8 +846,31 @@ func EnsureDefaultConfig(filePath string) (*Config, error) {
 	if profitShareErr != nil {
 		return &config, SaveConfig(filePath, &config)
 	}
+	// A legacy/current-version config may omit transport intent fields (for
+	// example wallet-backend-only upgrades). Populate only absent fields with
+	// safe failover defaults, validate, and persist atomically before use.
+	transportMigrated := false
+	if config.TransportMode == "" {
+		config.TransportMode = defaultConfig.TransportMode
+		transportMigrated = true
+	}
+	if config.FIPSUnderlay == "" {
+		config.FIPSUnderlay = defaultConfig.FIPSUnderlay
+		transportMigrated = true
+	}
+	if config.FIPSScope == "" {
+		config.FIPSScope = defaultConfig.FIPSScope
+		transportMigrated = true
+	}
+	if config.MeshUnderlay == "" {
+		config.MeshUnderlay = defaultConfig.MeshUnderlay
+		transportMigrated = true
+	}
 	if err := ValidateNetworkIntent(config); err != nil {
 		return nil, fmt.Errorf("invalid network configuration: %w", err)
+	}
+	if transportMigrated {
+		return &config, SaveConfig(filePath, &config)
 	}
 
 	return &config, nil
