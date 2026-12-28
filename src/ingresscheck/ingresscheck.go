@@ -254,10 +254,18 @@ func isGlobalIP(ip net.IP) bool {
 		return true
 	}
 
-	// IPv6. Only global unicast (2000::/3) can be routed on the public
-	// internet; everything else — ULA, link-local, documentation, multicast,
-	// mapped/compatible forms, NAT64, 6to4 — cannot.
+	// IPv6. Only the global-unicast range 2000::/3 can carry traffic on the
+	// public internet, and Go's IsGlobalUnicast is NOT that range: it is also
+	// true for the discard prefix (100::/64), Teredo (2001::/32), NAT64,
+	// IPv4-translated (::ffff:0:0/96), ORCHID and unallocated space (5f00::/8).
+	// Enforcing 2000::/3 as the base rule is what keeps the special cases below
+	// from having to be enumerated one by one — and a comment claiming the rule
+	// while the code applies a weaker one is exactly how the earlier rounds'
+	// misses got in.
 	if len(ip) != net.IPv6len || !ip.IsGlobalUnicast() {
+		return false
+	}
+	if !inGlobalUnicastRange(ip) {
 		return false
 	}
 	if isIPv6Documentation(ip) {
@@ -269,31 +277,34 @@ func isGlobalIP(ip net.IP) bool {
 	return true
 }
 
-// isIPv6NonRoutablePrefix rejects the IPv6 prefixes that are formally unicast
-// (so Go's IsGlobalUnicast is true) but can never carry traffic to this router:
-// the deprecated IPv4-compatible form, both NAT64 prefixes, and 6to4 — the last
-// only when it wraps a non-global IPv4 address, which is the case that would
-// otherwise report a private address as publicly reachable.
+// inGlobalUnicastRange reports whether ip is inside 2000::/3, the only IPv6
+// range allocated for global unicast. Everything outside it — including the
+// ranges Go still calls global unicast — can never carry inbound traffic from
+// the public internet.
+func inGlobalUnicastRange(ip net.IP) bool {
+	v6 := ip.To16()
+	if v6 == nil {
+		return false
+	}
+	return v6[0]&0xe0 == 0x20
+}
+
+// isIPv6NonRoutablePrefix rejects the prefixes INSIDE 2000::/3 that are
+// formally global unicast (so Go's IsGlobalUnicast is true) but can never carry
+// traffic to this router: Teredo, benchmarking, ORCHID/ORCHIDv2, the RFC 9637
+// documentation prefix, and 6to4 — the last only when it wraps a non-global
+// IPv4 address, which is the case that would otherwise report a private address
+// as publicly reachable.
 func isIPv6NonRoutablePrefix(ip net.IP) bool {
 	v6 := ip.To16()
 	if v6 == nil {
 		return false
 	}
 	switch {
-	case v6[0] == 0 && v6[1] == 0 && v6[2] == 0 && v6[3] == 0 &&
-		v6[4] == 0 && v6[5] == 0 && v6[6] == 0 && v6[7] == 0 &&
-		v6[8] == 0 && v6[9] == 0 && v6[10] == 0 && v6[11] == 0:
-		// ::/96 IPv4-compatible (deprecated). Note this is the whole /96, and
-		// the last four bytes are the embedded IPv4 address: ::1.2.3.4 is the
-		// deprecated form of 1.2.3.4, not something near ::1 (which Go parses
-		// as the 16-byte loopback and rejects earlier as IsLoopback).
-		return true
-	case v6[0] == 0x00 && v6[1] == 0x64 && v6[2] == 0xff && v6[3] == 0x9b &&
-		v6[4] == 0x00 && v6[5] == 0x00 && v6[6] == 0x00 && v6[7] == 0x00 &&
-		v6[8] == 0x00 && v6[9] == 0x00 && v6[10] == 0x00 && v6[11] == 0x00: // 64:ff9b::/96 NAT64
-		return true
-	case v6[0] == 0x00 && v6[1] == 0x64 && v6[2] == 0xff && v6[3] == 0x9b &&
-		v6[4] == 0x00 && v6[5] == 0x01: // 64:ff9b:1::/48 RFC 8215 local-use NAT64
+	case v6[0] == 0x20 && v6[1] == 0x01 && v6[2] == 0x00 && v6[3] == 0x00:
+		// 2001::/32 — Teredo (RFC 4380). A Teredo address encodes a host
+		// behind IPv4 NAT, so direct inbound is precisely what it cannot
+		// receive; reporting it as reachable is the worst kind of wrong.
 		return true
 	case v6[0] == 0x20 && v6[1] == 0x02: // 2002::/16 6to4
 		// 6to4 embeds an IPv4 address in bytes 2..5. If that address is not

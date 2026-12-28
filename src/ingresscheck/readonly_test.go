@@ -203,6 +203,30 @@ func f() { _, _ = http.Get("http://x") }`},
 		{"net.LookupIP", `package p
 import "net"
 func f() { _, _ = net.LookupIP("x") }`},
+		// The belt's exclusive territory. The receiver here is a locally
+		// declared type, NOT an import, so no import-path rule can see it and
+		// only isDangerousSelectorName can refuse it. Without these three the
+		// belt was unexercised: deleting "Dial", "LookupIPAddr" or "Command"
+		// from it left this harness green, because every other net case is
+		// already caught by the import braces.
+		{"belt-only: local type with Dial", `package p
+type conn struct{}
+func (conn) Dial(network, addr string) (int, error) { return 0, nil }
+func f(c conn) { _, _ = c.Dial("tcp", "x:1") }`},
+		{"belt-only: local type with LookupIPAddr", `package p
+type r struct{}
+func (r) LookupIPAddr(ctx int, host string) (int, error) { return 0, nil }
+func f(x r) { _, _ = x.LookupIPAddr(1, "x") }`},
+		{"belt-only: local type with Command", `package p
+type runner struct{}
+func (runner) Command(name string) int { return 0 }
+func f(x runner) { _ = x.Command("nft") }`},
+		// The import rule's exclusive territory: a function from a forbidden
+		// package whose NAME the belt does not carry, so only the resolved
+		// import path can refuse it.
+		{"import-rule-only: os/exec.LookPath", `package p
+import "os/exec"
+func f() { _, _ = exec.LookPath("nft") }`},
 	}
 
 	for _, tc := range planted {
@@ -235,36 +259,41 @@ func fenceRefuses(t *testing.T, src string) bool {
 // exactly the silent-wrong answer this package exists to avoid.
 func TestNonRoutableRangesAreNotGlobal(t *testing.T) {
 	nonGlobal := []string{
-		"192.0.2.5",           // TEST-NET-1 (documentation)
-		"198.51.100.7",        // TEST-NET-2 (documentation)
-		"203.0.113.9",         // TEST-NET-3 (documentation)
-		"2001:db8::1",         // documentation v6 (2001:db8::/32)
-		"192.0.0.1",           // IETF protocol assignments
-		"192.88.99.1",         // 6to4 relay anycast (deprecated)
-		"100.64.3.9",          // RFC 6598 carrier-grade NAT
-		"10.0.0.1",            // RFC 1918
-		"172.16.0.1",          // RFC 1918
-		"192.168.1.1",         // RFC 1918
-		"fd00::1",             // ULA
-		"fe80::1",             // link-local
-		"127.0.0.1",           // loopback
-		"169.254.10.1",        // link-local v4
-		"0.0.0.0",             // unspecified
-		"0.1.2.3",             // 0.0.0.0/8 — "this network", never routable
-		"0.0.0.1",             // 0.0.0.0/8
-		"::1.2.3.4",           // deprecated IPv4-compatible form (IANA reserved)
-		"64:ff9b::1.2.3.4",    // NAT64 well-known prefix, not publicly routable
-		"64:ff9b:1::c0a8:101", // RFC 8215 local-use NAT64
-		"2002:c0a8:0101::1",   // 6to4 wrapping 192.168.1.1 — carries no traffic
-		"3fff::1",             // RFC 9637 IPv6 documentation prefix (3fff::/20)
-		"3fff:0fff:ffff::1",   // still inside 3fff::/20
-		"2001:2::1",           // 2001:2::/48 benchmarking
-		"2001:10::1",          // 2001:10::/28 ORCHID (deprecated)
-		"2001:20::1",          // 2001:20::/28 ORCHIDv2
-		"224.0.0.1",           // multicast
-		"::ffff:203.0.113.9",  // v4-mapped form of a documentation range
-		"::ffff:192.168.1.1",  // v4-mapped form of a private range
-		"::ffff:0.1.2.3",      // v4-mapped form of 0.0.0.0/8
+		"192.0.2.5",                          // TEST-NET-1 (documentation)
+		"198.51.100.7",                       // TEST-NET-2 (documentation)
+		"203.0.113.9",                        // TEST-NET-3 (documentation)
+		"2001:db8::1",                        // documentation v6 (2001:db8::/32)
+		"192.0.0.1",                          // IETF protocol assignments
+		"192.88.99.1",                        // 6to4 relay anycast (deprecated)
+		"100.64.3.9",                         // RFC 6598 carrier-grade NAT
+		"10.0.0.1",                           // RFC 1918
+		"172.16.0.1",                         // RFC 1918
+		"192.168.1.1",                        // RFC 1918
+		"fd00::1",                            // ULA
+		"fe80::1",                            // link-local
+		"127.0.0.1",                          // loopback
+		"169.254.10.1",                       // link-local v4
+		"0.0.0.0",                            // unspecified
+		"0.1.2.3",                            // 0.0.0.0/8 — "this network", never routable
+		"0.0.0.1",                            // 0.0.0.0/8
+		"::1.2.3.4",                          // deprecated IPv4-compatible form (IANA reserved)
+		"64:ff9b::1.2.3.4",                   // NAT64 well-known prefix, not publicly routable
+		"64:ff9b:1::c0a8:101",                // RFC 8215 local-use NAT64
+		"2002:c0a8:0101::1",                  // 6to4 wrapping 192.168.1.1 — carries no traffic
+		"100::abcd:1234:abcd:1234",           // 100::/64 discard-only (RFC 6666)
+		"2001::1",                            // 2001::/32 Teredo — encodes a host behind IPv4 NAT
+		"2001:0:4136:e378:8000:63:eeef:7dad", // Teredo, full form
+		"::ffff:0:1.2.3.4",                   // ::ffff:0:0/96 IPv4-translated; To4() is nil here
+		"5f00::1",                            // unallocated — IsGlobalUnicast is true, nothing routes it
+		"3fff::1",                            // RFC 9637 IPv6 documentation prefix (3fff::/20)
+		"3fff:0fff:ffff::1",                  // still inside 3fff::/20
+		"2001:2::1",                          // 2001:2::/48 benchmarking
+		"2001:10::1",                         // 2001:10::/28 ORCHID (deprecated)
+		"2001:20::1",                         // 2001:20::/28 ORCHIDv2
+		"224.0.0.1",                          // multicast
+		"::ffff:203.0.113.9",                 // v4-mapped form of a documentation range
+		"::ffff:192.168.1.1",                 // v4-mapped form of a private range
+		"::ffff:0.1.2.3",                     // v4-mapped form of 0.0.0.0/8
 	}
 	for _, ip := range nonGlobal {
 		if isGlobal(ip) {
