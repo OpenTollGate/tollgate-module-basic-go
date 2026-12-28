@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/OpenTollGate/tollgate-module-basic-go/providercredit"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/config_manager"
@@ -95,6 +96,7 @@ type providerInvoiceResponse struct {
 	// needs reconciling by hand: the grant was interrupted or failed after the
 	// point of no return.
 	OperatorAction bool   `json:"operator_action,omitempty"`
+	Reason         string `json:"reason,omitempty"`
 	Error          string `json:"error,omitempty"`
 	Code           string `json:"code,omitempty"`
 	RetryAfter     int    `json:"retry_after,omitempty"`
@@ -170,6 +172,10 @@ func providerCreditConfig(cfg config_manager.ProviderTopupConfig) providercredit
 	}
 }
 
+func providerPollIntervalSeconds(cfg config_manager.ProviderTopupConfig) int {
+	return int(providerCreditConfig(cfg).PollInterval() / time.Second)
+}
+
 // merchantGranter adapts the merchant provider to providercredit.Granter. It is
 // the same seam `/ln-invoice` uses for RequestLightningInvoice: resolve the
 // merchant through the provider on every call, so a merchant swap (a wallet
@@ -200,7 +206,9 @@ var buildProviderCreditManager = func(cfg config_manager.ProviderTopupConfig) (*
 	if err != nil {
 		return nil, err
 	}
-	return providercredit.New(pc, provider, store, merchantGranter{})
+	return providercredit.NewWithProviderFactory(pc, provider, store, merchantGranter{}, func(next providercredit.Config) (providercredit.Provider, error) {
+		return providercredit.NewHTTPProvider(next)
+	})
 }
 
 // providerCreditManager lazily holds the constructed Manager. One mutex covers
@@ -217,7 +225,10 @@ var providerCreditManager struct {
 // getProviderCreditManager returns the Manager for an enabled feature,
 // constructing it on first use. A construction failure is remembered: retrying
 // it on every poll would re-open files and re-log the same failure at the
-// poll's cadence.
+// poll's cadence. The cached Manager does NOT pin money/timing configuration:
+// each request passes one live snapshot to RequestInvoiceWithConfig or
+// PollWithConfig, and provider-facing edits rebuild the wire client under the
+// Manager's operation lock.
 func getProviderCreditManager(cfg config_manager.ProviderTopupConfig) (*providercredit.Manager, error) {
 	providerCreditManager.mu.Lock()
 	defer providerCreditManager.mu.Unlock()
@@ -239,9 +250,9 @@ func getProviderCreditManager(cfg config_manager.ProviderTopupConfig) (*provider
 	return m, nil
 }
 
-// resetProviderCreditManager drops the cached construction. It exists for tests
-// (and for an operator-facing "config changed" path in a later wave); nothing
-// in the request path calls it.
+// resetProviderCreditManager drops the cached construction. It exists for tests;
+// runtime config edits do not need it because every operation pins the live
+// section explicitly.
 func resetProviderCreditManager() {
 	providerCreditManager.mu.Lock()
 	defer providerCreditManager.mu.Unlock()
@@ -311,7 +322,7 @@ func handleProviderInvoicePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	invoice, err := manager.RequestInvoice(r.Context(), macAddress, amountMicroUSD)
+	invoice, err := manager.RequestInvoiceWithConfig(r.Context(), providerCreditConfig(cfg), macAddress, amountMicroUSD)
 	if err != nil {
 		switch {
 		case errors.Is(err, providercredit.ErrAmountOutOfRange):
@@ -319,7 +330,7 @@ func handleProviderInvoicePost(w http.ResponseWriter, r *http.Request) {
 				"Amount out of range for this TollGate.", 0)
 		case errors.Is(err, providercredit.ErrInvoiceOpen):
 			writeProviderRefusal(w, http.StatusConflict, codeProviderInvoiceOpen,
-				"A provider invoice is already open for this TollGate — pay it or let it expire before starting another.", 30)
+				"A provider invoice is already open for this TollGate — pay it or let it expire before starting another.", providerPollIntervalSeconds(cfg))
 		case errors.Is(err, providercredit.ErrProviderUnavailable):
 			// Static text only: the wrapped error names no credential and no
 			// provider body, and it must not reach the wire regardless.
@@ -408,7 +419,7 @@ func handleProviderInvoiceGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	outcome, err := manager.Poll(r.Context(), invoiceID)
+	outcome, err := manager.PollWithConfig(r.Context(), providerCreditConfig(cfg), invoiceID)
 	if err != nil {
 		// A provider that does not answer changes nothing: the record stays where
 		// it was and the poll is retried. Never a 500 — the customer's screen must
@@ -417,17 +428,20 @@ func handleProviderInvoiceGet(w http.ResponseWriter, r *http.Request) {
 			mainLogger.WithError(err).WithField("invoice", invoiceID).
 				Warn("Provider credit: the provider did not answer a status poll")
 			writeProviderRefusal(w, http.StatusServiceUnavailable, codeProviderUnavailable,
-				"The provider did not answer — please retry in a minute.", 5)
+				"The provider did not answer — please retry shortly.", providerPollIntervalSeconds(cfg))
 			return
 		}
 		mainLogger.WithError(err).WithField("invoice", invoiceID).
 			Warn("Provider credit: the poll could not advance this invoice")
 		writeProviderRefusal(w, http.StatusBadGateway, codeProviderUnavailable,
-			"The provider could not be checked — please retry in a minute.", 5)
+			"The provider could not be checked — please retry shortly.", providerPollIntervalSeconds(cfg))
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
+	if outcome.RetryAfterSeconds > 0 {
+		w.Header().Set("Retry-After", providerRetryAfterHeader(outcome.RetryAfterSeconds))
+	}
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(providerInvoiceResponse{
 		Status:         1,
@@ -437,5 +451,7 @@ func handleProviderInvoiceGet(w http.ResponseWriter, r *http.Request) {
 		Allotment:      outcome.AllotmentBytes,
 		Metric:         outcome.Metric,
 		OperatorAction: outcome.OperatorAction,
+		Reason:         outcome.Reason,
+		RetryAfter:     outcome.RetryAfterSeconds,
 	})
 }

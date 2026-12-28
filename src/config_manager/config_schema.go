@@ -399,8 +399,8 @@ func GetConfigSchema() []FieldSchema {
 				{Name: "PricePerMBMicroUSD", JSONKey: "price_per_mb_micro_usd", Type: "uint64", Description: "Price per decimal megabyte in micro-USD (1 USD = 1000000). No default: an enabled config must state it.", Default: uint64(0), Required: false, Editable: true},
 				{Name: "MinAmountMicroUSD", JSONKey: "min_amount_micro_usd", Type: "uint64", Description: "Smallest accepted payment in micro-USD", Default: uint64(50000), Required: false, Editable: true},
 				{Name: "MaxAmountMicroUSD", JSONKey: "max_amount_micro_usd", Type: "uint64", Description: "Largest accepted payment in micro-USD", Default: uint64(20000000), Required: false, Editable: true},
-				{Name: "PollIntervalSeconds", JSONKey: "poll_interval_seconds", Type: "int", Description: "Seconds between provider status polls", Default: 5, Required: false, Editable: true, Min: 1, Max: 300},
-				{Name: "CreditWaitSeconds", JSONKey: "credit_wait_seconds", Type: "int", Description: "Seconds a settled-but-uncredited payment is kept waiting before it is reported", Default: 180, Required: false, Editable: true, Min: 1, Max: 3600},
+				{Name: "PollIntervalSeconds", JSONKey: "poll_interval_seconds", Type: "int", Description: "Seconds a client should wait between provider status polls; returned as Retry-After while an invoice is open", Default: 5, Required: false, Editable: true, Min: 1, Max: 300},
+				{Name: "CreditWaitSeconds", JSONKey: "credit_wait_seconds", Type: "int", Description: "Seconds a settled-but-uncredited payment waits before credit_unresolved requires operator action; never grants on status alone", Default: 180, Required: false, Editable: true, Min: 1, Max: 3600},
 			},
 		},
 		{

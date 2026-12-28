@@ -36,8 +36,35 @@ type Config struct {
 	HTTPTimeoutSeconds int `json:"http_timeout_seconds,omitempty"`
 }
 
-// DefaultHTTPTimeout bounds provider calls when the config does not say.
-const DefaultHTTPTimeout = 20 * time.Second
+const (
+	// DefaultHTTPTimeout bounds provider calls when the config does not say.
+	DefaultHTTPTimeout = 20 * time.Second
+	// DefaultPollInterval is the retry hint returned while an invoice is open.
+	// The HTTP client, not a hidden goroutine, drives polling; this value makes
+	// poll_interval_seconds an observable part of that contract.
+	DefaultPollInterval = 5 * time.Second
+	// DefaultCreditWait bounds how long credit_pending can remain open before
+	// it becomes credit_unresolved for operator reconciliation.
+	DefaultCreditWait = 180 * time.Second
+)
+
+// PollInterval returns the configured status-poll hint, or the safe default for
+// a legacy/zero value.
+func (c Config) PollInterval() time.Duration {
+	if c.PollIntervalSeconds > 0 {
+		return time.Duration(c.PollIntervalSeconds) * time.Second
+	}
+	return DefaultPollInterval
+}
+
+// CreditWait returns the configured bounded wait for provider credit, or the
+// safe default for a legacy/zero value.
+func (c Config) CreditWait() time.Duration {
+	if c.CreditWaitSeconds > 0 {
+		return time.Duration(c.CreditWaitSeconds) * time.Second
+	}
+	return DefaultCreditWait
+}
 
 // Validate refuses a configuration this feature cannot operate safely with.
 // Every message is fixed text: no value from the config (which can name a

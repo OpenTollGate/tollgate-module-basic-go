@@ -89,6 +89,12 @@ alone, and it never treats an unknown status string as success — an
 unrecognised state is normalised to *not paid*, because the failure mode of
 guessing wrong is free internet.
 
+`credit_pending` is a *paid* record. It is therefore never rewritten to
+`expired` as though no money had arrived. After `credit_wait_seconds` it becomes
+`grant_failed` with reason `credit_unresolved`: terminal, surfaced as an
+operator action with the invoice id, and never retried automatically because the
+grant is additive.
+
 ## 5. Exactly-once granting (the fund-safety contract)
 
 Per `AGENTS.md`, this is a distributed state machine and must state its point
@@ -101,9 +107,41 @@ of no return, its durable state, its recovery behaviour and its compensation.
 | **Durable before the grant** | The record is advanced to `granting` **before** `GrantAllotment` is called. |
 | **Crash between those two** | A recovered `granting` record is reconciled to `grant_failed` / `unresolved_grant` and grants **zero** times. It is never retried, because `AddAllotment` is additive and a retry is a free session. |
 | **Crash after the grant** | Record is `granted`; further polls are no-ops that return the recorded allotment. |
-| **Provider paid, credit never lands** | `credit_pending`, bounded wait, then operator action with the invoice id quoted. The customer is not charged twice and the router does not invent a grant. |
-| **Invoice expired** | Record retained for audit; a new invoice is permitted. An expired-but-paid record cannot hold the single-flight slot forever. |
+| **Provider paid, credit never lands** | `credit_pending` waits `credit_wait_seconds`, then becomes `grant_failed` / `credit_unresolved` with an operator action and the invoice id quoted. It is not expired, deleted, or re-granted. |
+| **Invoice expired** | Record retained for audit; a new invoice is permitted. A record already known to be paid cannot become `expired`. |
 | **Duplicate submission** | Single-flight: while a record is `created` or `credit_pending`, a second `RequestInvoice` is refused with `provider-invoice-open`. |
+| **Owner abandoned an unpaid invoice** | Expiry is durable in `expires_at`. After expiry plus a two-minute reconciliation grace, the next request or poll reads provider status and balance before releasing the slot. Provider failure or an unknown status leaves the record open rather than guessing. |
+| **Owner abandoned a paid invoice** | `credit_wait_seconds` is independent of the invoice's provider expiry. A later request reconciles it, grants the recorded MAC only if both payment events hold, or surfaces `credit_unresolved`. |
+
+The HTTP client remains the poller; there is no hidden background goroutine.
+`poll_interval_seconds` is returned as the `Retry-After` header and JSON
+`retry_after` value for an open invoice and retryable provider failure. The two
+timing knobs are also live configuration: every HTTP operation passes one
+`provider_topup` snapshot into the Manager under its operation lock, so bounds,
+price, provider endpoints and timing cannot come from different config
+versions. Provider-facing edits rebuild the wire client. Moving `state_file` is
+refused until restart rather than splitting payment history across journals.
+
+### 5.1 Retention is archival, never eviction of an obligation
+
+The active snapshot stays bounded at 512 records. On reaching that bound, the
+oldest `granted` and `expired` records are written to a new immutable,
+individually bounded archive segment and fsynced **before** they are removed
+from the active snapshot. A crash can leave a record in both places, never in
+neither. Archive segments are not given a second total record ceiling; physical
+storage exhaustion fails closed rather than deleting history.
+
+`created`, `credit_pending`, `granting` and `grant_failed` (including
+`credit_unresolved`) records are never archived or evicted to make room for a
+sale. If all 512 active records carry one of those obligations, creation still
+refuses and requires operator reconciliation. That is intentional fail-closed
+behaviour, not routine terminal-history growth.
+
+Archiving does not weaken exactly-once semantics. A durable archive ID index is
+rebuilt on open, archived records remain readable through `Store.Get`, and
+`Create` refuses an invoice ID found in either active or archived history. A
+provider cannot cause a second additive grant by reusing an old granted ID after
+it leaves the active snapshot.
 
 The `GrantAllotment` seam is deliberately the *same* post-confirmation path a
 Cashu or Lightning purchase takes — `grantSessionAccess`, which adds to the

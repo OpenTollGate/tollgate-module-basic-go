@@ -98,7 +98,7 @@ func TestTransitionTable(t *testing.T) {
 		{RecordCreditPending, RecordGranting},
 		{RecordGranting, RecordGranted},
 		{RecordGranting, RecordGrantFailed},
-		{RecordCreditPending, RecordExpired},
+		{RecordCreditPending, RecordGrantFailed}, // bounded wait -> credit_unresolved
 	}
 	for _, e := range legal {
 		if !AllowedTransition(e.from, e.to) {
@@ -115,6 +115,7 @@ func TestTransitionTable(t *testing.T) {
 		{RecordCreated, RecordGranted}, // never straight to granted
 		{RecordCreated, RecordGrantFailed},
 		{RecordCreditPending, RecordGranted},
+		{RecordCreditPending, RecordExpired}, // paid must never become unpaid/expired
 	}
 	for _, e := range illegal {
 		if AllowedTransition(e.from, e.to) {
@@ -212,6 +213,26 @@ func TestStoreEventTimeMonotonic(t *testing.T) {
 	got := eventTime(rec, created.Add(-time.Hour))
 	if !got.Equal(created) {
 		t.Fatalf("eventTime = %v, want %v", got, created)
+	}
+}
+
+func TestTimingControlsUseConfiguredValuesAndLegacyDefaults(t *testing.T) {
+	cfg := testConfig(t)
+	cfg.PollIntervalSeconds = 17
+	cfg.CreditWaitSeconds = 23
+	if got := cfg.PollInterval(); got != 17*time.Second {
+		t.Fatalf("PollInterval = %v, want 17s", got)
+	}
+	if got := cfg.CreditWait(); got != 23*time.Second {
+		t.Fatalf("CreditWait = %v, want 23s", got)
+	}
+	cfg.PollIntervalSeconds = 0
+	cfg.CreditWaitSeconds = 0
+	if got := cfg.PollInterval(); got != DefaultPollInterval {
+		t.Fatalf("zero PollInterval = %v, want default %v", got, DefaultPollInterval)
+	}
+	if got := cfg.CreditWait(); got != DefaultCreditWait {
+		t.Fatalf("zero CreditWait = %v, want default %v", got, DefaultCreditWait)
 	}
 }
 

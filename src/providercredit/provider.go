@@ -135,6 +135,11 @@ const (
 	// ReasonCreditShort marks a settled invoice whose balance delta has not
 	// landed yet.
 	ReasonCreditShort = "credit_short"
+	// ReasonCreditUnresolved marks a paid invoice whose balance delta stayed
+	// short past credit_wait_seconds. It is terminal and requires operator
+	// reconciliation; the router neither grants nor pretends the invoice was
+	// unpaid, and never retries an additive allotment automatically.
+	ReasonCreditUnresolved = "credit_unresolved"
 	// ReasonGrantError marks a grant call that returned an error.
 	ReasonGrantError = "grant_error"
 	// ReasonAllotmentRefused marks an amount that no longer converts to a

@@ -138,6 +138,12 @@ func (p *scriptedProvider) InvoiceStatus(ctx context.Context, invoiceID string) 
 	return providercredit.Status{ID: invoiceID, State: p.state}, nil
 }
 
+func (p *scriptedProvider) setState(state string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.state = state
+}
+
 // BalanceMicroUSD walks the scripted sequence: the first call is the
 // pre-payment baseline, every later call a post-settlement reading.
 func (p *scriptedProvider) BalanceMicroUSD(ctx context.Context) (uint64, error) {
@@ -598,5 +604,83 @@ func TestProviderInvoicePollFromAnotherClientIsUnknown(t *testing.T) {
 	}
 	if record.State != providercredit.RecordCreated {
 		t.Fatalf("the cross-client poll advanced the record to %q, want %q", record.State, providercredit.RecordCreated)
+	}
+}
+
+// A cached Manager must not combine the route's live bounds with its original
+// construction-time price or timing. One live snapshot drives the POST and each
+// poll, so an operator edit changes MB conversion and Retry-After together.
+func TestProviderInvoiceCachedManagerUsesLiveConfigAfterEdit(t *testing.T) {
+	useQuoteQuotaFixture(t, "192.168.7.24", "aa:bb:cc:11:22:a4")
+	useQuoteQuotaState(t)
+
+	initial := providerTestConfig(t)
+	useProviderTopupConfig(t, initial)
+
+	store, err := providercredit.OpenStore(filepath.Join(t.TempDir(), "state.json"))
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	provider := &scriptedProvider{balances: []uint64{0, 1_500_000}, state: "New"}
+	granter := &recordingGranter{}
+	manager, err := providercredit.New(providerCreditConfig(initial), provider, store, granter)
+	if err != nil {
+		t.Fatalf("providercredit.New: %v", err)
+	}
+	builder := &stubProviderCreditBuilder{built: manager}
+	builder.install(t)
+
+	// Edit only the live config after the Manager was constructed. The old
+	// behaviour still priced at 1100 and returned no configured retry hint.
+	updated := initial
+	updated.PricePerMBMicroUSD = 2200
+	updated.PollIntervalSeconds = 17
+	updated.CreditWaitSeconds = 31
+	mainConfig.ProviderTopup = updated
+
+	post := providerInvoicePost(t, "192.168.7.24", `{"amount_usd":"1.50"}`)
+	if post.Code != http.StatusOK {
+		t.Fatalf("POST status = %d, want 200 (body: %s)", post.Code, post.Body.String())
+	}
+	var created providerInvoiceResponse
+	if err := json.Unmarshal(post.Body.Bytes(), &created); err != nil {
+		t.Fatalf("POST body %q is not JSON: %v", post.Body.String(), err)
+	}
+
+	waiting := providerInvoicePoll(t, "192.168.7.24", created.Quote)
+	if waiting.Code != http.StatusOK {
+		t.Fatalf("waiting poll status = %d (body: %s)", waiting.Code, waiting.Body.String())
+	}
+	var waitingBody providerInvoiceResponse
+	if err := json.Unmarshal(waiting.Body.Bytes(), &waitingBody); err != nil {
+		t.Fatalf("waiting poll body %q is not JSON: %v", waiting.Body.String(), err)
+	}
+	if waitingBody.State != string(providercredit.RecordCreated) || waitingBody.RetryAfter != 17 {
+		t.Fatalf("waiting poll = %s, want created with retry_after=17", waiting.Body.String())
+	}
+	if got := waiting.Header().Get("Retry-After"); got != "17" {
+		t.Fatalf("Retry-After header = %q, want 17", got)
+	}
+
+	provider.setState("Settled")
+	settled := providerInvoicePoll(t, "192.168.7.24", created.Quote)
+	if settled.Code != http.StatusOK {
+		t.Fatalf("settled poll status = %d (body: %s)", settled.Code, settled.Body.String())
+	}
+	var outcome providerInvoiceResponse
+	if err := json.Unmarshal(settled.Body.Bytes(), &outcome); err != nil {
+		t.Fatalf("settled poll body %q is not JSON: %v", settled.Body.String(), err)
+	}
+	// 1_500_000 / 2200 = 681 whole MB at the EDITED price. The frozen
+	// construction-time price would incorrectly return 1363 MB.
+	if want := uint64(681 * providercredit.BytesPerMB); outcome.Allotment != want || !outcome.AccessGranted {
+		t.Fatalf("settled outcome = %+v, want granted allotment %d", outcome, want)
+	}
+	if got := granter.count(); got != 1 {
+		t.Fatalf("grant count = %d, want 1", got)
+	}
+	if got := builder.calls(); got != 1 {
+		t.Fatalf("Manager constructions = %d, want one cached instance", got)
 	}
 }
