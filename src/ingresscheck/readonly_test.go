@@ -44,6 +44,8 @@ var forbiddenImports = map[string]string{
 	"embed":                 "compiling file contents into the binary",
 	"log":                   "log.Fatal calls os.Exit, which ends the process — a diagnostic must not be able to terminate its caller",
 	"log/slog":              "the same process-exit path through a different logger",
+	"runtime":               "runtime.Goexit ends the calling goroutine's execution; a diagnostic must not be able to derail its caller",
+	"reflect":               "reflection can re-assemble a forbidden call at runtime, defeating a static fence",
 }
 
 // allowedNetFuncs is the ONLY part of "net" this package may use: the pure
@@ -152,21 +154,37 @@ func TestPackageImportsNothingThatCanWriteOrListen(t *testing.T) {
 	}
 }
 
-// isDangerousSelectorName is the belt to the import-resolution braces: the
-// method and function NAMES that mean "talk to the network or the filesystem",
-// refused wherever they appear. This is what closes the
-// net.DefaultResolver.LookupIPAddr hole, which no import-path check can see.
+// dangerousSelectorNames are the method and function NAMES that mean "talk to
+// the network, the filesystem, or the process", refused wherever they appear.
+// This is what closes the net.DefaultResolver.LookupIPAddr hole, which no
+// import-path check can see.
+//
+// A TABLE, not a switch literal, because the harness generates one planted
+// source per entry: with a switch there was nothing to iterate, so only three
+// of these were actually pinned and deleting the other ~40 left the suite
+// green (round-7 review). The table is the rule and the test is the proof.
+var dangerousSelectorNames = []string{
+	"LookupIP", "LookupIPAddr", "LookupHost", "LookupAddr", "LookupCNAME",
+	"LookupTXT", "LookupMX", "LookupNS", "LookupSRV", "LookupPort",
+	"LookupNetIP", "LookupNetIPAddr",
+	"Dial", "DialTimeout", "DialContext", "DialUDP", "DialTCP", "DialIP",
+	"Listen", "ListenUDP", "ListenTCP", "ListenIP", "ListenPacket",
+	"ResolveIPAddr", "ResolveUDPAddr", "ResolveTCPAddr",
+	"InterfaceAddrs", "Interfaces", "InterfaceByIndex", "InterfaceByName",
+	"Command", "CommandContext", "StartProcess", "OpenFile", "WriteFile",
+	"Remove", "RemoveAll", "MkdirAll", "Mkdir", "Exit",
+	// Process-level escape hatches: a diagnostic must not be able to end or
+	// derail its caller's execution, which is a different promise from "no
+	// network" but the same promise about being read-only in effect.
+	"Goexit", "Fatal", "Fatalf", "Fatalln", "Panic", "Panicf", "Panicln",
+	"ExitOnError", "Must", "MustConnect", "MustTemplate",
+}
+
 func isDangerousSelectorName(name string) bool {
-	switch name {
-	case "LookupIP", "LookupIPAddr", "LookupHost", "LookupAddr", "LookupCNAME",
-		"LookupTXT", "LookupMX", "LookupNS", "LookupSRV", "LookupPort",
-		"Dial", "DialTimeout", "DialContext", "DialUDP", "DialTCP", "DialIP",
-		"Listen", "ListenUDP", "ListenTCP", "ListenIP", "ListenPacket",
-		"ResolveIPAddr", "ResolveUDPAddr", "ResolveTCPAddr",
-		"InterfaceAddrs", "Interfaces", "InterfaceByIndex", "InterfaceByName",
-		"Command", "CommandContext", "StartProcess", "OpenFile", "WriteFile",
-		"Remove", "RemoveAll", "MkdirAll", "Mkdir", "Exit":
-		return true
+	for _, n := range dangerousSelectorNames {
+		if name == n {
+			return true
+		}
 	}
 	return false
 }
@@ -240,6 +258,121 @@ func f() { log.Fatal("bye") }`},
 				t.Errorf("the fence ACCEPTED planted source %q — it can no longer fail, so it guards nothing", tc.name)
 			}
 		})
+	}
+}
+
+// TestEveryForbiddenImportIsPinned generates one planted source per entry in
+// forbiddenImports. Round-7 review found that only THREE of the imports were
+// actually pinned: deleting os, syscall, unsafe or log/slog left the suite
+// green, because no planted source referenced them. Generating from the table
+// itself means an entry can never again be added without its own test.
+func TestEveryForbiddenImportIsPinned(t *testing.T) {
+	if len(forbiddenImports) == 0 {
+		t.Fatal("forbiddenImports is empty; there is no fence")
+	}
+	for path := range forbiddenImports {
+		path := path
+		t.Run(path, func(t *testing.T) {
+			// A bare import with a blank identifier: the rule under test is
+			// the IMPORT, not the call, so this isolates it from the belt.
+			src := "package p\nimport _ " + strconv.Quote(path) + "\n"
+			if !fenceRefuses(t, src) {
+				t.Errorf("forbiddenImports lists %q but the fence ACCEPTS a file that imports it — deleting this entry changes nothing", path)
+			}
+		})
+	}
+}
+
+// TestEveryDangerousNameIsPinned generates one planted source per entry in
+// dangerousSelectorNames, each with a locally declared receiver so ONLY the
+// belt can refuse it. This is the direct answer to round-7's F7b: with the
+// names in a switch literal there was nothing to iterate, so ~40 of them were
+// deletable while the suite stayed green.
+func TestEveryDangerousNameIsPinned(t *testing.T) {
+	if len(dangerousSelectorNames) == 0 {
+		t.Fatal("dangerousSelectorNames is empty; there is no belt")
+	}
+	for _, name := range dangerousSelectorNames {
+		name := name
+		t.Run(name, func(t *testing.T) {
+			src := "package p\ntype rec struct{}\nfunc (rec) " + name + "() int { return 0 }\nfunc f(x rec) { _ = x." + name + "() }\n"
+			if !fenceRefuses(t, src) {
+				t.Errorf("dangerousSelectorNames lists %q but the fence ACCEPTS a call to it on a local receiver — deleting this entry changes nothing", name)
+			}
+		})
+	}
+}
+
+// TestFenceTablesHaveNoDuplicates is a small guard against the failure mode a
+// generated harness invites: a duplicated entry makes the list look complete
+// while one of the copies is dead weight, and a duplicate in the belt hides
+// that a name was meant to be there twice for two different reasons.
+func TestFenceTablesHaveNoDuplicates(t *testing.T) {
+	seen := map[string]bool{}
+	for _, n := range dangerousSelectorNames {
+		if seen[n] {
+			t.Errorf("dangerousSelectorNames lists %q twice", n)
+		}
+		seen[n] = true
+	}
+}
+
+// expectedFenceTables pins the CONTENT of the rule tables, independently of the
+// tables themselves.
+//
+// This is the missing piece that a generated harness cannot supply: deleting an
+// entry from a table also deletes its generated test, so the suite stays green
+// and the deletion is invisible. I proved that myself after writing the
+// generated harness — removing "Remove" from the belt, or "os"/"unsafe" from
+// the imports, reported ok. A rule whose only test is generated from the rule
+// is not tested at all.
+//
+// So the expectations live here, as a literal list. Any deletion or accidental
+// renaming reddens this test. Adding a new entry is a deliberate edit to two
+// places, which is the friction a security rule should have.
+var expectedFenceTables = struct {
+	imports   []string
+	belt      []string
+	dotImport bool
+}{
+	imports: []string{
+		"os", "io/ioutil", "os/exec", "syscall", "os/signal",
+		"path/filepath", "database/sql", "golang.org/x/sys/unix",
+		"net/http", "net/http/httptest", "net/rpc", "plugin",
+		"unsafe", "embed", "log", "log/slog", "runtime", "reflect",
+	},
+	belt: []string{
+		"LookupIP", "LookupIPAddr", "LookupHost", "LookupAddr", "LookupCNAME",
+		"LookupTXT", "LookupMX", "LookupNS", "LookupSRV", "LookupPort",
+		"LookupNetIP", "LookupNetIPAddr",
+		"Dial", "DialTimeout", "DialContext", "DialUDP", "DialTCP", "DialIP",
+		"Listen", "ListenUDP", "ListenTCP", "ListenIP", "ListenPacket",
+		"ResolveIPAddr", "ResolveUDPAddr", "ResolveTCPAddr",
+		"InterfaceAddrs", "Interfaces", "InterfaceByIndex", "InterfaceByName",
+		"Command", "CommandContext", "StartProcess", "OpenFile", "WriteFile",
+		"Remove", "RemoveAll", "MkdirAll", "Mkdir", "Exit",
+		"Goexit", "Fatal", "Fatalf", "Fatalln", "Panic", "Panicf", "Panicln",
+		"ExitOnError", "Must", "MustConnect", "MustTemplate",
+	},
+	dotImport: true,
+}
+
+func TestFenceTablesMatchThePinnedExpectation(t *testing.T) {
+	for _, want := range expectedFenceTables.imports {
+		if _, ok := forbiddenImports[want]; !ok {
+			t.Errorf("the pinned expectation lists import %q, but forbiddenImports no longer contains it — a rule was deleted and its generated test went with it", want)
+		}
+	}
+	if len(forbiddenImports) != len(expectedFenceTables.imports) {
+		t.Errorf("forbiddenImports has %d entries, the pinned expectation has %d — if you added a rule, add it to expectedFenceTables too so it cannot be silently removed later", len(forbiddenImports), len(expectedFenceTables.imports))
+	}
+	for _, want := range expectedFenceTables.belt {
+		if !isDangerousSelectorName(want) {
+			t.Errorf("the pinned expectation lists belt name %q, but the belt no longer refuses it — a rule was deleted and its generated test went with it", want)
+		}
+	}
+	if len(dangerousSelectorNames) != len(expectedFenceTables.belt) {
+		t.Errorf("the belt has %d names, the pinned expectation has %d — if you added a rule, add it to expectedFenceTables too so it cannot be silently removed later", len(dangerousSelectorNames), len(expectedFenceTables.belt))
 	}
 }
 
@@ -356,6 +489,11 @@ func TestNonRoutableRangesAreNotGlobal(t *testing.T) {
 		"1.1.1.1",
 		"2606:4700:4700::1111",
 		"2001:4860:4860::8888",
+		// 6to4 wrapping a GENUINELY global IPv4 address is routable, and the
+		// other direction is a fixture too: without it, making 6to4
+		// unconditionally non-global leaves the suite green.
+		"2002:0808:0808::1",
+		"3fff:1000::1", // just past the documentation prefix
 		// 192.0.0.9/32 (PCP anycast) and 192.0.0.10/32 (TURN anycast) are the
 		// two exceptions inside 192.0.0.0/24: IANA lists both as globally
 		// reachable. They are never a plausible WAN address, which is exactly
