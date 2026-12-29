@@ -44,6 +44,7 @@ type CLIServer struct {
 	upstreamManager  *wireless_gateway_manager.UpstreamManager
 	peeringProvider  PeeringStatusProvider
 	updateProvider   UpdateStatusProvider
+	ingressProvider  IngressStatusProvider
 	startTime        time.Time
 	listener         net.Listener
 	// running is read by the accept loop (another goroutine) and written
@@ -272,6 +273,8 @@ func (s *CLIServer) processCommand(msg CLIMessage) CLIResponse {
 		return s.handleStatusCommand(msg.Args, msg.Flags)
 	case "version":
 		return s.handleVersionCommand(msg.Flags)
+	case "ingress":
+		return s.handleIngressCommand(msg.Args, msg.Flags)
 	case "config":
 		return s.handleConfigCommand(msg.Args, msg.Flags)
 	case "health":

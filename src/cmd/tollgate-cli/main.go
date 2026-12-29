@@ -429,6 +429,24 @@ avoid.`,
 	},
 }
 
+var ingressCmd = &cobra.Command{
+	Use:   "ingress",
+	Short: "Report whether this router is reachable from the public internet",
+	Long: `Report the router's public-reachability classification.
+
+This is a REPORT, not a configuration surface: it does not enable a port
+forward, write any configuration, issue a certificate, or probe the network.
+It answers one question — can a public name pointed at this router actually be
+reached — and names the reason when the answer is no (carrier-grade NAT, no
+global address, inbound blocked, or simply not verified yet).
+
+Only a completed external probe that actually reached the router is reported
+as reachable.`,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return sendCommandAndDisplay("ingress", []string{"status"}, nil)
+	},
+}
+
 var versionCmd = &cobra.Command{
 	Use:   "version",
 	Short: "Show version information",
@@ -736,7 +754,7 @@ func init() {
 	networkCmd.AddCommand(privateCmd, networkAddressPlanCmd)
 	upstreamCmd.AddCommand(upstreamScanCmd, upstreamConnectCmd, upstreamListCmd, upstreamRemoveCmd, upstreamKnownCmd, upstreamStatusCmd, upstreamDisconnectCmd)
 	configCmd.AddCommand(configGetCmd, configSetCmd, configApplyCmd, configSchemaCmd, configTransportStatusCmd, configSaveCmd, configSaveIdentitiesCmd)
-	rootCmd.AddCommand(walletCmd, networkCmd, upstreamCmd, statusCmd, versionCmd, startCmd, stopCmd, restartCmd, logsCmd, configCmd, healthCmd)
+	rootCmd.AddCommand(walletCmd, networkCmd, upstreamCmd, statusCmd, versionCmd, ingressCmd, startCmd, stopCmd, restartCmd, logsCmd, configCmd, healthCmd)
 	rootCmd.AddCommand(genManCmd)
 }
 
