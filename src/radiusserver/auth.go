@@ -349,8 +349,5 @@ func (a *Authenticator) respond(req *Packet, code byte, secret []byte, replyMess
 		}
 		resp.SetUint32(AttrSessionTimeout, uint32(remaining))
 	}
-	if err := resp.SignResponse(req.Authenticator, secret); err != nil {
-		return nil, err
-	}
-	return resp, nil
+	return signedResponse(code, req.Identifier, req.Authenticator, secret, resp.Attributes)
 }

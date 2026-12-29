@@ -28,17 +28,21 @@ const (
 
 // Attribute types this layer reads or writes (RFC 2865 §5).
 const (
-	AttrUserName         = 1
-	AttrUserPassword     = 2
-	AttrNASIPAddress     = 4
-	AttrNASPort          = 5
-	AttrServiceType      = 6
-	AttrReplyMessage     = 18
-	AttrSessionTimeout   = 27
-	AttrCallingStationID = 31
-	AttrNASIdentifier    = 32
-	AttrAcctStatusType   = 40
-	AttrAcctSessionID    = 44
+	AttrUserName           = 1
+	AttrUserPassword       = 2
+	AttrNASIPAddress       = 4
+	AttrNASPort            = 5
+	AttrServiceType        = 6
+	AttrReplyMessage       = 18
+	AttrSessionTimeout     = 27
+	AttrCallingStationID   = 31
+	AttrNASIdentifier      = 32
+	AttrAcctStatusType     = 40
+	AttrAcctInputOctets    = 42
+	AttrAcctOutputOctets   = 43
+	AttrAcctSessionID      = 44
+	AttrAcctSessionTime    = 46
+	AttrAcctTerminateCause = 49
 )
 
 // Wire-format limits.
@@ -197,6 +201,18 @@ func (p *Packet) SignResponse(requestAuth [16]byte, secret []byte) error {
 	copy(sum[:], h.Sum(nil))
 	p.Authenticator = sum
 	return nil
+}
+
+// signedResponse builds a reply carrying attrs and signs it against the
+// request's authenticator. It is the one place a reply is signed, so every
+// responder (auth and accounting) surfaces an unencodable reply the same way
+// instead of silently returning an unsigned packet.
+func signedResponse(code, identifier byte, requestAuth [16]byte, secret []byte, attrs []Attribute) (*Packet, error) {
+	resp := &Packet{Code: code, Identifier: identifier, Attributes: attrs}
+	if err := resp.SignResponse(requestAuth, secret); err != nil {
+		return nil, err
+	}
+	return resp, nil
 }
 
 // HideUserPassword hides a PAP password per RFC 2865 §5.2:
