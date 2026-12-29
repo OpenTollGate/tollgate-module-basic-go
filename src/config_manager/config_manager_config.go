@@ -131,6 +131,18 @@ type Config struct {
 	// default and never carries location, credentials, user traffic, or
 	// per-router topology.
 	Publishing PublishingConfig `json:"publishing,omitempty"`
+	// Ingress is the operator's DECLARED publish intent: the one local service
+	// this router would like to expose, and how. Disabled by default, and the
+	// section is NOT omitempty so defaults_parity_test.go walks it.
+	//
+	// Nothing in this package acts on it. The module emits the intent and shows
+	// state; rendering and provisioning belong to the siblings that own them —
+	// conwrt writes the `ddns-scripts` uci section and the `config redirect`
+	// forward, OpenTollGate/tollgate-ingress owns the provider/DNS/certificate
+	// path and the external probe. One writer per uci section, and this module
+	// is not an ACME client. See
+	// docs/architecture/public-ingress-decision.md and ingress_intent.go.
+	Ingress IngressConfig `json:"ingress"`
 }
 
 // PublishingConfig is optional coarse aggregate publication intent.
@@ -755,6 +767,25 @@ func NewDefaultConfig() *Config {
 			Endpoint:        "",
 			IntervalSeconds: 300,
 		},
+		// Ingress is OPT-IN and disabled by default. Every field is written out
+		// (the section carries no omitempty) so defaults_parity_test.go walks
+		// the whole subtree and a future default cannot drift from the schema
+		// unnoticed. A router that never opts in publishes nothing.
+		Ingress: IngressConfig{
+			Enabled: false,
+			Service: IngressServiceConfig{
+				Hostname:        "",
+				Provider:        "",
+				UpdateURL:       "",
+				WANInterface:    "",
+				IPVersion:       "",
+				Protocol:        "",
+				ExternalPort:    0,
+				InternalAddress: "",
+				InternalPort:    0,
+				TLS:             "",
+			},
+		},
 	}
 }
 
@@ -968,6 +999,12 @@ func migrateConfig(config *Config, defaults *Config) {
 	// The transport fields are defaults-only intent. Legacy configurations did
 	// not choose an overlay or carrier, so migration records failover/direct/
 	// disabled/none explicitly and never activates a network layer.
+	//
+	// ingress is deliberately ABSENT from this list. A legacy config has no
+	// ingress key, so it unmarshals to the disabled zero value and stays
+	// disabled; an upgrade can therefore never enable a publish. Populating the
+	// section here would be worse than useless — it would record a declaration
+	// the operator never made.
 	if config.TransportMode == "" {
 		config.TransportMode = defaults.TransportMode
 	}

@@ -27,6 +27,11 @@ var liveAppliedFields = map[string]bool{
 var confirmationFields = map[string]bool{
 	"closing_mint_migration.auto_migrate": true,
 	"mining.enabled":                      true,
+	// Declaring a public ingress is a connectivity change of the same class:
+	// the router's own control surfaces and a LAN service become reachable from
+	// the WAN. The module only emits the intent, but the write that declares it
+	// still deserves an explicit operator confirmation.
+	"ingress.enabled": true,
 }
 
 // annotateFieldCapabilities fills explicit, fail-closed capability metadata for
