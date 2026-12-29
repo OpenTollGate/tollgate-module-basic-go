@@ -2,9 +2,9 @@ name: Test
 
 on:
   push:
-    branches: [main, master, develop]
+    branches: [main, master, develop, ai-experimental-slop]
   pull_request:
-    branches: [main, master, develop]
+    branches: [main, master, develop, ai-experimental-slop]
   # Ad-hoc re-run path for the push-only jobs below (spec-quote):
   # "Re-run ad hoc via workflow_dispatch" in that job's comment is only
   # honest because this trigger exists.
