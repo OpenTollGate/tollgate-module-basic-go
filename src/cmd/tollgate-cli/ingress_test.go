@@ -22,10 +22,13 @@ func redirectIngressPaths(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	old := ingressExternalPath
+	oldConfig := ingressConfigPath
 	ingressExternalPath = filepath.Join(root, "ingress-external.json")
+	ingressConfigPath = filepath.Join(root, "config.json")
 	oldJSON := jsonOutput
 	t.Cleanup(func() {
 		ingressExternalPath = old
+		ingressConfigPath = oldConfig
 		jsonOutput = oldJSON
 	})
 	return root
