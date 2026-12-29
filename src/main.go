@@ -709,6 +709,10 @@ func bootSequence(addr string, construct merchantConstructor) error {
 
 	initUpstreamDetector()
 	initMining()
+	// The opt-in RADIUS responder. Started after the merchant is installed
+	// because its money path IS the merchant's; a disabled config opens no
+	// port, and a startup failure is logged, not fatal (plan item B5, D5).
+	maybeStartRadiusServer(configManager.GetConfig().Radius)
 	startPublishingScheduler(configManager)
 
 	apiStartup.markReady()

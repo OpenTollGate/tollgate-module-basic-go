@@ -53,3 +53,39 @@ func (m *Merchant) GrantRadiusCredit(macAddress, mintURL, tokenUnit, reference s
 		PaidThroughUnix: sessionPaidThroughUnix(session),
 	}, nil
 }
+
+// RedeemRadiusToken redeems a Cashu token for the opt-in RADIUS responder
+// (plan item B5) and returns the amount received. It is the RADIUS-path
+// counterpart of the portal's PurchaseSession receive: the same wallet, the
+// same replay source of truth (the wallet's spent-token rejection), and the
+// same #639 in-flight guard, so two concurrent Access-Requests carrying one
+// note cannot both reach the mint before either swap settles.
+//
+// It grants nothing. Granting is GrantRadiusCredit's job, and the RADIUS
+// handler calls that only after this returns an amount — so a failed decode
+// or a spent note moves no money and opens no gate.
+//
+// The token itself is never logged; the in-flight guard keys on the same
+// salted fingerprint reference the portal path uses.
+func (m *Merchant) RedeemRadiusToken(cashuToken string) (uint64, error) {
+	if m == nil || m.tollwallet == nil {
+		return 0, fmt.Errorf("radius redeem: wallet not initialized")
+	}
+	parsedToken, err := m.tollwallet.DecodeToken(cashuToken)
+	if err != nil {
+		return 0, fmt.Errorf("radius redeem: decode token: %w", err)
+	}
+	defer parsedToken.Close()
+
+	reference := receiveReference(parsedToken)
+	if !m.beginReceive(reference) {
+		return 0, fmt.Errorf("radius redeem: this note is already being redeemed")
+	}
+	defer m.endReceive(reference)
+
+	amount, err := m.tollwallet.Receive(parsedToken)
+	if err != nil {
+		return 0, fmt.Errorf("radius redeem: %w", err)
+	}
+	return amount, nil
+}
