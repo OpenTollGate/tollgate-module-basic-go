@@ -114,9 +114,23 @@ fi
 # carrier (build-sdk-package.sh) missing the CVM daemon the authority
 # already declared. Runs when any authority or carrier moves; downstream
 # feeds consume the contract from the release tarball.
-if git diff --cached --name-only | grep -qE '^packaging/(Makefile|build-inputs\.json|build-contract\.json)$|^scripts/gen-build-contract\.sh|^src/.*/go\.mod$|^packaging/.*\.sh$|^scripts/.*\.sh$'; then
+# The same leg fences the release lanes (workflows and the shard generator):
+# a lane that stages one contract binary must stage them all.
+if git diff --cached --name-only | grep -qE '^packaging/(Makefile|build-inputs\.json|build-contract\.json)$|^scripts/gen-build-contract\.sh|^src/.*/go\.mod$|^packaging/.*\.sh$|^scripts/.*\.sh$|^(\.github|\.ngit/act)/workflows/.*\.yml$|^tests/contract/check-build-contract\.py$'; then
     echo "🔍 Checking the build contract (regeneration + carrier coverage)..."
     python3 tests/contract/check-build-contract.py
+fi
+
+# The ngit release shards are rendered from packaging/ngit-release-matrix.json
+# by scripts/ngit-gen-shards.py, and their steps read the manifest with jq.
+# A stale shard, or a template reading a key the manifest dropped — the apk
+# shards read .openwrt_sdk.release / .openwrt_sdk.targets until 2026-12-27
+# and died at digest resolution, with --check green — is caught here, at
+# commit time, instead of in a release run. Runs when anything that can
+# change a shard or the keys it reads moves.
+if git diff --cached --name-only | grep -qE '^\.ngit/|^scripts/ngit-gen-shards\.py$|^packaging/ngit-release-matrix\.json$|^packaging/build-inputs\.json$'; then
+    echo "🔍 Checking the ngit release shards (regeneration + manifest lookups)..."
+    python3 tests/contract/check-ngit-shards.py
 fi
 
 # The SDK-Go fence, at commit time. The fast/reproducible lane is the
@@ -126,21 +140,33 @@ fi
 # 1.26.8 -> 1.26.9 with no release tag). Runs on every commit: drift
 # comes from the world, not from the diff. Real drift blocks (cure:
 # scripts/sdk-go-version.sh update + the intentional .go.version bump,
-# docs/reproducible-builds.md "SDK Go alignment"); an unreachable feed
-# only warns — a hook must never block on network (repro-check.yml
-# re-runs this exact fence on every push/PR where network is
-# guaranteed). TG_SKIP_SDK_GO_AUDIT=1 skips.
+# docs/reproducible-builds.md "SDK Go alignment"). The audit has more
+# than one network source (the feed branches, the released feed, and
+# go.dev/dl for the tarball digest), and it reports an unreachable one as
+# `DRIFT ... live=<unreachable>`. Such a line is a warning only when it is
+# the ONLY kind of drift: a DRIFT line whose live side did answer is real
+# drift, and is never waved through because a different host was down. A
+# non-zero exit that names neither is a broken audit (jq, a malformed
+# manifest) and cannot pass. A hook must never block on network alone:
+# CI (repro-check) re-runs this exact fence where network is guaranteed
+# and every unreachable source is a failure there. TG_SKIP_SDK_GO_AUDIT=1 skips.
 if [ -z "${TG_SKIP_SDK_GO_AUDIT:-}" ]; then
-    echo "🔍 Auditing the SDK Go pin against the live OpenWrt feeds..."
+    echo "🔍 Auditing the SDK Go pin against the live OpenWrt feeds and go.dev/dl..."
     if ! audit_out="$(scripts/sdk-go-version.sh check 2>&1)"; then
-        if printf '%s\n' "$audit_out" | grep -q '<unreachable>'; then
-            echo "⚠️  OpenWrt feeds unreachable — fence skipped here; CI (repro-check) will run it."
-        else
-            echo "❌ SDK Go pin drifted from the live OpenWrt feeds:"
-            printf '%s\n' "$audit_out"
+        printf '%s\n' "$audit_out"
+        real_drift="$(printf '%s\n' "$audit_out" | grep '^DRIFT ' | grep -v 'live=<unreachable>$' || true)"
+        if [ -n "$real_drift" ]; then
             echo ""
+            echo "❌ SDK Go pin drifted from the live sources (the DRIFT lines above):"
             echo "Cure: scripts/sdk-go-version.sh update, plus the intentional .go.version"
             echo "bump (docs/reproducible-builds.md) — or TG_SKIP_SDK_GO_AUDIT=1 to skip here."
+            exit 1
+        elif printf '%s\n' "$audit_out" | grep -q 'live=<unreachable>$'; then
+            echo "⚠️  A pin source was unreachable (the <unreachable> line above) and nothing else drifted —"
+            echo "   fence deferred here; CI (repro-check) runs it."
+        else
+            echo "❌ SDK Go audit failed without a verdict (no DRIFT, nothing unreachable):"
+            printf '%s\n' "$audit_out" | tail -5
             exit 1
         fi
     fi

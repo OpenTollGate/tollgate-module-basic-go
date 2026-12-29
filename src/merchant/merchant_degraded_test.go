@@ -3,6 +3,7 @@ package merchant
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1177,10 +1178,49 @@ func TestKickstart_Integration_UpgradeSwapsMerchantViaProvider(t *testing.T) {
 	}
 }
 
+// The mint URLs in these two tests are deliberately unreachable, and
+// deliberately un-resolvable *without a DNS lookup*: a closed loopback port
+// fails with ECONNREFUSED immediately. A name like "https://mint1.test" would
+// instead depend on the host resolver answering NXDOMAIN — where it does not
+// (a resolver that silently drops the query), gonuts' unbounded HTTP GET sits
+// in net.dnsPacketRoundTrip and the whole package test binary hits its
+// deadline. These tests assert BoltDB lock release, not the wallet's
+// tolerance of an unreachable mint; the offline behaviour has its own
+// coverage in offline_wallet_integration_test.go.
+const (
+	unreachableMintOne = "http://127.0.0.1:1"
+	unreachableMintTwo = "http://127.0.0.1:2"
+)
+
+// assertNoDNSMintURL is a fence over the rule above: the BoltDB tests must not
+// go back to a hostname that requires a resolver answer. It fails on a URL
+// whose host is not a literal IP, because such a URL reintroduces a dependency
+// on NXDOMAIN arriving promptly — which is exactly the environment-dependent
+// hang, not a property of the code under test.
+func assertNoDNSMintURL(t *testing.T, rawURL string) {
+	t.Helper()
+	host := rawURL
+	if i := strings.Index(host, "://"); i >= 0 {
+		host = host[i+3:]
+	}
+	host = strings.TrimSuffix(host, "/")
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	if net.ParseIP(host) == nil {
+		t.Fatalf("mint URL %q needs a DNS lookup; the BoltDB lock tests must use a "+
+			"literal loopback IP so they cannot hang on a resolver that does not "+
+			"answer NXDOMAIN", rawURL)
+	}
+}
+
 func TestE2E_BoltDBLock_ReleasedOnShutdown(t *testing.T) {
+	assertNoDNSMintURL(t, unreachableMintOne)
+	assertNoDNSMintURL(t, unreachableMintTwo)
+
 	testDir := t.TempDir()
 
-	wallet1, err := tollwallet.New(testDir, []string{"https://mint1.test"}, false)
+	wallet1, err := tollwallet.New(testDir, []string{unreachableMintOne}, false)
 	if err != nil {
 		t.Fatalf("first wallet open failed: %v", err)
 	}
@@ -1189,7 +1229,7 @@ func TestE2E_BoltDBLock_ReleasedOnShutdown(t *testing.T) {
 		t.Fatalf("wallet1.Shutdown() failed: %v", err)
 	}
 
-	wallet2, err := tollwallet.New(testDir, []string{"https://mint2.test"}, false)
+	wallet2, err := tollwallet.New(testDir, []string{unreachableMintTwo}, false)
 	if err != nil {
 		t.Fatalf("expected wallet open to SUCCEED after Shutdown released lock: %v", err)
 	}
@@ -1199,9 +1239,12 @@ func TestE2E_BoltDBLock_ReleasedOnShutdown(t *testing.T) {
 }
 
 func TestE2E_BoltDBLock_DegradedShutdownThenReopen(t *testing.T) {
+	assertNoDNSMintURL(t, unreachableMintOne)
+	assertNoDNSMintURL(t, unreachableMintTwo)
+
 	testDir := t.TempDir()
 
-	_, err := tollwallet.New(testDir, []string{"https://mint1.test"}, false)
+	_, err := tollwallet.New(testDir, []string{unreachableMintOne}, false)
 	if err != nil {
 		t.Fatalf("initial wallet seed creation failed: %v", err)
 	}
@@ -1232,7 +1275,7 @@ func TestE2E_BoltDBLock_DegradedShutdownThenReopen(t *testing.T) {
 	}
 	t.Log("degraded wallet shut down, BoltDB lock released")
 
-	_, err = tollwallet.New(testDir, []string{"https://mint2.test"}, false)
+	_, err = tollwallet.New(testDir, []string{unreachableMintTwo}, false)
 	if err != nil {
 		t.Fatalf("failed to re-open wallet after degraded shutdown (BoltDB lock should be released): %v", err)
 	}

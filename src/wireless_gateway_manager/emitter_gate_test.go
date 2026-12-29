@@ -36,7 +36,10 @@ func TestVendorElementProcessor_DisabledWritesNothing(t *testing.T) {
 // An enabled processor writes, so the gate is not simply "never writes".
 func TestVendorElementProcessor_EnabledWrites(t *testing.T) {
 	f := &fakeUbus{listOut: "hostapd.phy0-ap0\n"}
-	p := &VendorElementProcessor{connector: &Connector{runUbus: f.run}}
+	p := &VendorElementProcessor{connector: &Connector{
+		runUbus: f.run,
+		runUCI:  func(args ...string) (string, error) { return testGuestWirelessUCI, nil },
+	}}
 
 	if err := p.SetLocalAPVendorElements(map[string]string{"tollgate": "dd06212121"}); err != nil {
 		t.Fatalf("set: %v", err)
@@ -52,7 +55,10 @@ func TestSetLocalAPVendorElements_PayloadIsDeterministic(t *testing.T) {
 	mk := func() string {
 		f := &fakeUbus{listOut: "hostapd.phy0-ap0\n"}
 		p := &VendorElementProcessor{
-			connector: &Connector{runUbus: f.run},
+			connector: &Connector{
+				runUbus: f.run,
+				runUCI:  func(args ...string) (string, error) { return testGuestWirelessUCI, nil },
+			},
 			foreignElements: map[string]string{
 				"zzz": "dd01ff", "aaa": "dd0100", "mmm": "dd0180",
 			},

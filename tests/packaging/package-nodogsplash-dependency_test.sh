@@ -62,6 +62,12 @@ for recipe in "${RECIPES[@]}"; do
         *)
             bad "$recipe: DEPENDS does not name jq (got: ${dline:-<no DEPENDS line>})" ;;
     esac
+    case "$dline" in
+        *iw-full*)
+            ok "$recipe: DEPENDS names iw-full for vendor-IE scans" ;;
+        *)
+            bad "$recipe: DEPENDS does not name iw-full (got: ${dline:-<no DEPENDS line>})" ;;
+    esac
 
     rline=$(replaces_line "$recipe")
     case "$rline" in
@@ -144,8 +150,8 @@ if [ -n "$dep_val" ] && [ -n "$rep_val" ] && \
    ( cd "$ipk_work" && tar xzf tollgate-wrt.ipk ./control.tar.gz && tar xzf control.tar.gz -O ./control > control.txt ) 2>/dev/null; then
     control=$(cat "$ipk_work/control.txt")
     case "$control" in
-        *"Depends: libc, nodogsplash, jq, ca-bundle"*)
-            ok "built .ipk control declares Depends: libc, nodogsplash, jq, ca-bundle" ;;
+        *"Depends: libc, nodogsplash, jq, ca-bundle, ip-full, iw-full"*)
+            ok "built .ipk control declares Depends: libc, nodogsplash, jq, ca-bundle, ip-full, iw-full" ;;
         *)
             bad "built .ipk control has wrong Depends (got: $(printf '%s' "$control" | grep '^Depends:' || echo '<none>'))" ;;
     esac

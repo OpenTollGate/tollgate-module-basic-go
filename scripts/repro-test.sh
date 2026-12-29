@@ -4,18 +4,27 @@
 # and require byte-identical output.
 #
 # Usage: scripts/repro-test.sh <target> [arch]
-#   target: binaries | portal | ipk | ipk-upx | apk
+#   target: binaries | portal | ipk | ipk-upx | apk | sdk-parity
 #   arch:   x86_64 (default) | aarch64_cortex-a53 | arm_cortex-a7 |
 #           mips_24kc | mipsel_24kc | aarch64_cortex-a72
+#
+# sdk-parity: the SDK lane's package (built in clean root a, exactly as the
+#             apk target builds it) must CONTAIN the binaries the normal build
+#             produces (clean root b, the binaries target) — the claim
+#             docs/reproducible-builds.md makes and nothing else proved until
+#             2026-12-27, when the SDK's rstrip/sstrip pass was found rewriting
+#             every packaged binary. Needs docker. TG_PACKAGE_FORMAT selects
+#             the SDK era: apk (default, 25.12) or ipk (24.10).
 #
 # Env:
 #   SOURCE_DATE_EPOCH  optional override; default = HEAD commit timestamp
 #   PKG_VERSION        default = tg_version (TG_VERSION > VERSION file)
-#   TG_GIT_COMMIT      optional override; default = `git rev-parse --short
-#                      HEAD` of this repository (never a placeholder, so the
-#                      stamped GitCommit matches the release lane's)
+#   TG_GIT_COMMIT      optional override; default = the first 8 chars of HEAD
+#                      (tg_git_commit; never a placeholder, so the stamped
+#                      GitCommit matches the release lane's)
 #   TG_TOOLS           dir with pinned go/node (subdirs go/ node/);
 #                      default ~/.cache/tollgate-tools
+#   TG_PACKAGE_FORMAT  sdk-parity only: apk (default) | ipk — the SDK era
 #   KEEP=1             keep the two build roots for inspection
 #
 # Heavy work is expected to run on a beefy build host (docs name ai-legion);
@@ -25,10 +34,18 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$REPO_ROOT"
 
-TARGET="${1:?usage: scripts/repro-test.sh <binaries|portal|ipk|ipk-upx|apk> [arch]}"
+TARGET="${1:?usage: scripts/repro-test.sh <binaries|portal|ipk|ipk-upx|apk|sdk-parity> [arch]}"
 ARCH="${2:-x86_64}"
 TG_TOOLS="${TG_TOOLS:-$HOME/.cache/tollgate-tools}"
 export TG_TOOLS
+# The SDK era for the sdk-parity target must be known BEFORE build-env.sh is
+# sourced: SDK_RELEASE (25.12.0 for apk, 24.10.8 for ipk) is derived from it
+# there, once, and both roots inherit the same value. The apk target keeps
+# deriving the apk era exactly as before, whatever the environment says.
+if [ "$TARGET" = sdk-parity ]; then
+    TG_PACKAGE_FORMAT="${TG_PACKAGE_FORMAT:-apk}"
+    export TG_PACKAGE_FORMAT
+fi
 
 # SOURCE_DATE_EPOCH is exported BEFORE sourcing build-env so both roots get
 # the identical epoch even though neither copy carries git history. An
@@ -59,8 +76,8 @@ export TG_ROOT
 PKG_VERSION="${PKG_VERSION:-$(tg_version)}"
 
 # GitCommit is stamped from the enclosing repository, not a placeholder: the
-# release lane stamps the same `git rev-parse --short HEAD` through the same
-# helper, so a harness build and a release build of one commit embed the same
+# release lane stamps the same first-8-char commit through the same helper
+# (tg_git_commit), so a harness build and a release build of one commit embed the same
 # commit and can produce identical bytes. TG_GIT_COMMIT still wins if set.
 # Resolved here, once, before either clean root is built, so both roots get
 # the identical value even though neither copy carries git metadata.
@@ -106,6 +123,10 @@ rm -f "$TREE_TAR"
 
 run_in_root() {
     ROOT="$1"
+    # What to build in this root: the target itself, except that sdk-parity
+    # runs two different builds — the SDK package in root a, the normal
+    # build's binaries in root b — and compares them against each other.
+    what="${2:-$TARGET}"
     (
         cd "$ROOT/tree"
         export HOME="$ROOT/home"
@@ -114,7 +135,7 @@ run_in_root() {
         export GOMODCACHE="$ROOT/home/go/pkg/mod"
         export npm_config_cache="$ROOT/home/.npm"
         export TG_STRICT_INPUTS=1
-        case "$TARGET" in
+        case "$what" in
             binaries)
                 mkdir -p out
                 LDFLAGS="$(go_ldflags "$PKG_VERSION")"
@@ -131,11 +152,16 @@ run_in_root() {
                   -trimpath -buildvcs=false -ldflags="$CLI_LDFLAGS"
                 # The CVM daemon: third contract binary (no version ldflags —
                 # its identity travels in the CEP-6 announcement pubkey).
+                # Strip-only -s -w, like its siblings: the SDK used to strip
+                # it for us (rstrip → sstrip, 12.2 → 9.1 MB on mipsel) and
+                # an SDK that no longer rewrites binaries means the recipe
+                # must do its own stripping — an unstripped daemon would
+                # ship 3 MB larger than before.
                 # T=binaries compares the full shipped set; the contract
                 # fence (check-build-contract.py) keeps this list honest.
                 CGO_ENABLED=0 GOOS=linux GOARCH=$GOARCH GOARM=${GOARM:-} GOMIPS=${GOMIPS:-} \
                   go build -C src/cmd/tollgate-cvm -o "$ROOT/out/tollgate-cvm" \
-                  -trimpath -buildvcs=false
+                  -trimpath -buildvcs=false -ldflags="-s -w"
                 ;;
             portal)
                 PORTAL_DIR="$ROOT/portal-src" OUTPUT_DIR="$ROOT/out-portal" \
@@ -155,16 +181,47 @@ run_in_root() {
                 mkdir -p "$ROOT/out"
                 cp "packaging/tollgate-wrt_${PKG_VERSION}_${ARCH}.ipk" "$ROOT/out/"
                 ;;
-            apk)
-                ARTIFACT_DIR="$ROOT/art" PACKAGE_FORMAT=apk PACKAGE_VERSION="$PKG_VERSION" \
+            apk|sdk-parity)
+                # apk: the apk era, as always. sdk-parity: the era
+                # TG_PACKAGE_FORMAT selected (SDK_RELEASE followed it when
+                # build-env.sh was sourced, so the tag and the image agree).
+                fmt=apk
+                if [ "$what" = sdk-parity ]; then fmt="$TG_PACKAGE_FORMAT"; fi
+                ARTIFACT_DIR="$ROOT/art" PACKAGE_FORMAT="$fmt" PACKAGE_VERSION="$PKG_VERSION" \
                   SDK_TAG="${SDK_TARGET}-${SDK_RELEASE}" \
                   bash scripts/build-sdk-package.sh || { tail -30 "$ROOT"/art/*/build.log; exit 1; }
                 mkdir -p "$ROOT/out"
-                find "$ROOT/art" -name 'tollgate-wrt*.apk' -exec cp {} "$ROOT/out/" \;
+                find "$ROOT/art" -name "tollgate-wrt*.${fmt}" -exec cp {} "$ROOT/out/" \;
                 ;;
-            *) echo "unknown target $TARGET" >&2; exit 2 ;;
+            *) echo "unknown target $what" >&2; exit 2 ;;
         esac
     )
+}
+
+# Unpack a built package's payload tree (sdk-parity). .ipk is tar.gz inside
+# tar.gz; an .apk is APK v3 (ADB), which no tar can read, so it is extracted
+# with the apk-tools of the SAME digest-pinned SDK image that built it — as
+# the invoking user, so the roots stay deletable by the EXIT trap.
+extract_payload() {
+    pkg="$1"
+    dest="$2"
+    mkdir -p "$dest"
+    case "$pkg" in
+        *.ipk)
+            ctl="$(mktemp -d "$BASE/payload.XXXXXX")"
+            tar xzf "$pkg" -C "$ctl"
+            tar xzf "$ctl/data.tar.gz" -C "$dest"
+            rm -rf "$ctl"
+            ;;
+        *.apk)
+            docker run --rm -u "$(id -u):$(id -g)" \
+                -v "$pkg":/pkg.apk:ro -v "$dest":/payload \
+                "$SDK_IMAGE" \
+                /builder/staging_dir/host/bin/apk extract --allow-untrusted --no-chown \
+                --destination /payload /pkg.apk >/dev/null
+            ;;
+        *) echo "extract_payload: unsupported package $pkg" >&2; return 1 ;;
+    esac
 }
 
 artifact_for() {
@@ -188,11 +245,19 @@ artifact_desc() {
     esac
 }
 
-echo "=== reproducibility test: target=$TARGET arch=$ARCH epoch=$SOURCE_DATE_EPOCH"
-echo "=== build 1/2"
-run_in_root "$BASE/a"
-echo "=== build 2/2"
-run_in_root "$BASE/b"
+if [ "$TARGET" = sdk-parity ]; then
+    echo "=== reproducibility test: target=sdk-parity arch=$ARCH era=$TG_PACKAGE_FORMAT epoch=$SOURCE_DATE_EPOCH"
+    echo "=== build 1/2 (the SDK package)"
+    run_in_root "$BASE/a" sdk-parity
+    echo "=== build 2/2 (the normal build)"
+    run_in_root "$BASE/b" binaries
+else
+    echo "=== reproducibility test: target=$TARGET arch=$ARCH epoch=$SOURCE_DATE_EPOCH"
+    echo "=== build 1/2"
+    run_in_root "$BASE/a"
+    echo "=== build 2/2"
+    run_in_root "$BASE/b"
+fi
 
 fail=0
 # Artifact pairs actually compared. REPRODUCIBLE: YES is gated on this counter
@@ -232,6 +297,59 @@ if [ "$TARGET" = portal ]; then
             echo "MISMATCH in portal tree - diffing:"
             diff -r "$BASE/a/out-portal" "$BASE/b/out-portal" | head -40 || true
             fail=1
+        fi
+    fi
+elif [ "$TARGET" = sdk-parity ]; then
+    # Root a built the SDK package; root b built the binaries. The package's
+    # payload must equal the normal build binary for binary — the whole
+    # contract set, so a package that silently stopped shipping one fails
+    # here instead of passing on the two that remain.
+    pkg="$(find "$BASE/a/out" -type f -name "tollgate-wrt*.${TG_PACKAGE_FORMAT}" 2>/dev/null | sort | head -n1)"
+    if [ -z "$pkg" ] || [ ! -s "$pkg" ]; then
+        no_artifacts "build a produced no tollgate-wrt*.${TG_PACKAGE_FORMAT} package (did the SDK build fail?)"
+    fi
+    for b in tollgate-wrt tollgate tollgate-cvm; do
+        [ -s "$BASE/b/out/$b" ] || no_artifacts "build b produced no $b (the normal build)"
+    done
+    if [ "$fail" = 0 ]; then
+        SDK_IMAGE="$(sdk_image_ref "$SDK_TARGET" "$TG_PACKAGE_FORMAT")"
+        echo "SDK package: ${pkg##*/}  (root a: $SDK_IMAGE)"
+        if ! extract_payload "$pkg" "$BASE/a/payload"; then
+            no_artifacts "the payload of ${pkg##*/} could not be extracted (.apk: docker run of $SDK_IMAGE; .ipk: tar)"
+        else
+            for b in tollgate-wrt tollgate tollgate-cvm; do
+                p="$BASE/a/payload/usr/bin/$b"
+                if [ ! -s "$p" ]; then
+                    no_artifacts "the package payload has no usr/bin/$b"
+                    continue
+                fi
+                s1="$(sha256sum "$p" | awk '{print $1}')"
+                s2="$(sha256sum "$BASE/b/out/$b" | awk '{print $1}')"
+                comparisons=$((comparisons + 1))
+                echo "BUILD 1 (in the SDK package): $b  $s1"
+                echo "BUILD 2 (normal build):        $b  $s2"
+                if [ "$s1" != "$s2" ]; then
+                    echo "MISMATCH on $b — the SDK package does not ship the normal build's bytes; diagnosing:"
+                    # Diagnostics only: cmp (1 on difference) and `go version -m`
+                    # (1 on an unreadable binary — the sstrip case) must not end
+                    # the run under pipefail before the verdict is printed.
+                    ls -l "$p" "$BASE/b/out/$b" | awk '{print "  " $5 " bytes  " $9}'
+                    cmp "$p" "$BASE/b/out/$b" 2>&1 | head -1 | sed 's/^/  /' || true
+                    if command -v go >/dev/null 2>&1; then
+                        go version -m "$p" 2>&1 | head -2 | sed 's/^/  in-package: /' || true
+                        go version -m "$BASE/b/out/$b" 2>&1 | head -2 | sed 's/^/  normal:    /' || true
+                    fi
+                    echo "  likely cause: the SDK rewrote the staged binary after Package/install (rstrip.sh runs"
+                    echo "  sstrip -z on every ELF file) — packaging/Makefile must keep RSTRIP disabled for it."
+                    fail=1
+                fi
+            done
+        # All three contract binaries must have been compared: a payload that
+        # lacked one is a failed check, never a two-out-of-three pass.
+        if [ "$comparisons" -ne 3 ]; then
+            echo "sdk-parity compared $comparisons of 3 contract binaries - refusing to report REPRODUCIBLE" >&2
+            fail=1
+        fi
         fi
     fi
 else

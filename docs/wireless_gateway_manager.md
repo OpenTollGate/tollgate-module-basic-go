@@ -76,6 +76,47 @@ tollgate upstream disconnect        # Stop peering; fall back to a known good no
 tollgate status                     # Service status (includes NetworkOK)
 ```
 
+## Firmware-risk advisory
+
+Some routers ship MediaTek's closed `mt_wifi` access-point driver instead of the
+open `mt76` one, and published driver issues are not fixed in every firmware
+image that ships it. When a scan record or a completed upstream join names an
+AP whose vendor prefix is in the shipped advisory table, TollGate adds one
+advisory line:
+
+```
+likely mt_wifi firmware on this GL.iNet AP (low), basis oui: mt_wifi 7.6.x on
+stock GL.iNet firmware — advisory https://…, OpenWrt https://…
+```
+
+Read it as a **likelihood, never a verdict**. The only input is the vendor
+prefix of the BSSID, and a prefix identifies the vendor, not the model, the
+firmware, or the driver version. A GL.iNet router that already runs OpenWrt has
+the same prefix and is not affected; that is why the hint is suppressed for
+TollGate peers, which run the OpenWrt stack the advisory names as the fix. It is
+also why the line says "likely" and reports its basis.
+
+The advisory is local and passive:
+
+- It is derived from data the scan already collected. No frames are sent, no
+  handshake is attempted, and nothing is probed over the network.
+- Nothing is published to a relay, a map, or any third party, and no inventory
+  of neighbouring APs is produced. The hint exists so an operator can judge the
+  upstream they are about to depend on or have just joined.
+- It never affects candidate selection, pricing, trust, or access. The field
+  rides along with the scan record and the join message.
+
+`tollgate upstream scan` carries the hint in its JSON as `firmware_risk` for any
+AP the table matches; `tollgate upstream connect` appends the line for the AP
+the join actually landed on.
+
+The table is [`src/wireless_gateway_manager/advisories.json`](../src/wireless_gateway_manager/advisories.json),
+embedded at build time so it works without internet access. Adding a row is a
+reviewed data change: it needs a vendor prefix in canonical `AA:BB:CC` form, the
+advisory and OpenWrt URLs, a confidence, and a `source` for the prefix→vendor
+mapping. Duplicate prefixes are refused at load time, and a contract test
+(`firmware_risk_test.go`) fails the build if a row is unusable.
+
 ## Reseller Mode
 
 When `reseller_mode` is enabled in config, the daemon automatically discovers and connects to open `TollGate-*` SSIDs alongside known fallback networks (the shipped captive SSID carries a leading `!` sort decoration, `!TollGate-*`, which the recognizer treats as optional — the bare form still matches). Non-TollGate SSIDs are only considered if a disabled STA section already exists for them.

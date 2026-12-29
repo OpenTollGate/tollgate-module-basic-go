@@ -10,7 +10,8 @@ fragments. This gate makes the discipline enforceable instead of remembered:
     * carry its own `## [vX.Y.Z]` section in CHANGELOG.md,
     * leave changelog.d/ empty of fragments (README.md is not a fragment),
     * be named in RELEASE-NOTES.md (the notes are rewritten per release).
-- A PRE-RELEASE (vX.Y.Z-rcN/-alphaN/-betaN) may cut unfolded — folding at
+- A PRE-RELEASE (vX.Y.Z-rc.N/-alpha.N/-beta.N, or legacy adjacent-number
+  spelling) may cut unfolded — folding at
   final is the documented batch shape — but the unfolded count is reported
   as a warning so the drift is visible, never silent.
 
@@ -24,7 +25,7 @@ import sys
 from pathlib import Path
 
 FINAL_RE = re.compile(r"^v\d+\.\d+\.\d+$")
-PRERELEASE_RE = re.compile(r"^v\d+\.\d+\.\d+-(rc|alpha|beta)\d+$")
+PRERELEASE_RE = re.compile(r"^v\d+\.\d+\.\d+-(rc|alpha|beta)(?:\.\d+|\d+)$")
 
 
 def fragments(root: Path) -> list[Path]:

@@ -21,8 +21,8 @@ func TestSetLocalAPVendorElements_PreservesElementsFromUCI(t *testing.T) {
 	// A pre-existing element configured in uci (e.g. an 11k/11v or mesh element).
 	const foreign = "dd0e0050f204104a0001101040"
 	c.runUCI = func(args ...string) (string, error) {
-		return "wireless.default_radio0.device='radio0'\n" +
-			"wireless.default_radio0.vendor_elements='" + foreign + "'\n", nil
+		return testGuestWirelessUCI +
+			"wireless.tollgate_2g_open.vendor_elements='" + foreign + "'\n", nil
 	}
 
 	// Production path only: construct, then write. Nothing fills foreignElements.
@@ -47,7 +47,7 @@ func TestSetLocalAPVendorElements_PreservesElementsFromUCI(t *testing.T) {
 func TestLoadConfiguredVendorElements_DoesNotCaptureOurOwn(t *testing.T) {
 	c := &Connector{runUbus: func(args ...string) (string, error) { return "hostapd.phy0-ap0\n", nil }}
 	c.runUCI = func(args ...string) (string, error) {
-		return "wireless.default_radio0.vendor_elements='dd06212121'\n", nil
+		return testGuestWirelessUCI + "wireless.tollgate_2g_open.vendor_elements='dd06212121'\n", nil
 	}
 	p := &VendorElementProcessor{connector: c}
 	p.loadConfiguredVendorElements()
@@ -84,6 +84,7 @@ func TestSetLocalAPVendorElements_PartialFailureIsReported(t *testing.T) {
 		}
 		return "", nil
 	}}
+	c.runUCI = func(args ...string) (string, error) { return testGuestWirelessUCI, nil }
 	p := &VendorElementProcessor{connector: c}
 
 	err := p.SetLocalAPVendorElements(map[string]string{"tollgate": "dd06212121"})
@@ -100,7 +101,8 @@ func TestGetLocalAPVendorElements_ReportsMergedSet(t *testing.T) {
 	f := &fakeUbus{listOut: "hostapd.phy0-ap0\n"}
 	c := &Connector{runUbus: f.run}
 	c.runUCI = func(args ...string) (string, error) {
-		return "wireless.default_radio0.vendor_elements='" + foreign + "'\n", nil
+		return testGuestWirelessUCI +
+			"wireless.tollgate_2g_open.vendor_elements='" + foreign + "'\n", nil
 	}
 	p := &VendorElementProcessor{connector: c}
 

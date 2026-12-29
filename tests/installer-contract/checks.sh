@@ -35,7 +35,10 @@ ic_section_ports() {
 # config itself.
 ic_uhttpd_sections() {
     local text="$1" listenerless="" secs sec ports detail
-    secs="$(printf '%s\n' "$text" | sed -n 's/^uhttpd\.\([^.]*\)\..*/\1/p' | sort -u)"
+    # Only instance sections (type uhttpd) can crash with "No sockets bound".
+    # Stock OpenWrt also carries uhttpd.defaults=cert (TLS defaults), which has
+    # no listeners by design and is not a uhttpd instance.
+    secs="$(printf '%s\n' "$text" | sed -n -e 's/^uhttpd\.\([^.]*\)=uhttpd$/\1/p' -e "s/^uhttpd\.\([^.]*\)='uhttpd'$/\1/p" | sort -u)"
     [ -n "$secs" ] || { echo "FAIL 'uci show uhttpd' produced no sections — cannot verify the #899 listenerless-section invariant"; return; }
     for sec in $secs; do
         ports="$(ic_section_ports "$text" "$sec" | tr '\n' ' ' | sed 's/ *$//')"

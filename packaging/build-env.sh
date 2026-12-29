@@ -37,8 +37,9 @@
 #                              when TG_REQUIRE_VERSION_CONSISTENCY=1
 #   tg_git_branch              branch of the enclosing repo; "main" when the
 #                              checkout cannot name one (detached HEAD)
-#   tg_git_commit              short HEAD of the enclosing repo; "unknown"
-#                              when there is no readable git history
+#   tg_git_commit              first 8 chars of HEAD of the enclosing repo (a
+#                              fixed width, so a git-less lane can match it);
+#                              "unknown" when there is no readable git history
 #   normalize_mtime <path>...  recursive touch to SOURCE_DATE_EPOCH
 #   tg_die <msg>               stderr + exit 1
 
@@ -195,18 +196,29 @@ tg_git_branch() {
     printf '%s' "$_branch"
 }
 
-# Short commit of the enclosing repository, recorded in
-# cli.GitCommit. "unknown" only when git cannot name one (a clean-root
-# copy). Stamping the real commit instead of a per-caller placeholder is
-# what lets the harness and the release lane build the same bytes for the
-# same checkout.
+# Commit of the enclosing repository, recorded in cli.GitCommit: the first
+# 8 characters of HEAD, at a FIXED width. "unknown" only when git cannot
+# name one (a clean-root copy). The width is part of the stamp's value: the
+# ngit build of record has no git metadata and stamps `${GITHUB_SHA:0:8}`
+# (its build id), while `git rev-parse --short` returns the shortest
+# unambiguous prefix — 7 today, longer wherever a repo grows a collision —
+# so two lanes of one commit could disagree on the same bytes for a reason
+# nobody chose. Every lane derives the stamp HERE; a git-less lane exports
+# TG_GIT_COMMIT at the same width, which go_ldflags honours.
 tg_git_commit() {
     _commit=""
     if command -v git >/dev/null 2>&1; then
-        _commit="$(git -C "$TG_ROOT" rev-parse --short HEAD 2>/dev/null || true)"
+        _commit="$(git -C "$TG_ROOT" rev-parse HEAD 2>/dev/null || true)"
     fi
+    case "$_commit" in
+        *[!0-9a-f]*) _commit="" ;;
+    esac
     [ -n "$_commit" ] || _commit=unknown
-    printf '%s' "$_commit"
+    # %.8s, not ${_commit:0:8}: substring expansion is a bashism, and this
+    # file is sourced by /bin/sh scripts (dash on Debian/Ubuntu), where
+    # `${var:0:8}` aborts with "Bad substitution" the moment the function
+    # is called. A precision on a string argument is POSIX and cuts the same.
+    printf '%.8s' "$_commit"
 }
 
 # Release version this build stamps everywhere (ldflags via go_ldflags/

@@ -82,7 +82,10 @@ ssh-keygen -R "$VM_IP" >/dev/null 2>&1 || true
 SSH_CMD=(ssh -o ConnectTimeout=15 -o StrictHostKeyChecking=accept-new "$VM_USER@$VM_IP")
 
 echo "=== [2/5] syncing working tree ==="
-git rev-parse --short HEAD > /tmp/.tollgate-head-sha.$$
+# The full HEAD: the remote shim answers `git rev-parse HEAD` with it, and
+# tg_git_commit cuts it to the fixed 8-character width every other lane
+# stamps. A short sha here would come out 7 characters wide after the cut.
+git rev-parse HEAD > /tmp/.tollgate-head-sha.$$
 # The remote tree has no .git, so SOURCE_DATE_EPOCH (normally derived from
 # git log in packaging/build-env.sh) is computed here and exported through
 # the remote shell; jq is a build-env.sh requirement the VM does not ship.
@@ -95,9 +98,13 @@ rm -f /tmp/.tollgate-head-sha.$$
 
 echo "=== [3/5] remote build (local-build-ipk.sh, verbatim) ==="
 "${SSH_CMD[@]}" "set -e
-  # git rev-parse shim: the synced tree has no .git
+  # git shim: the synced tree has no .git. It answers the two queries
+  # packaging/build-env.sh makes the way a checkout would: rev-parse HEAD
+  # with the full commit (tg_git_commit cuts the stamp), and
+  # rev-parse --abbrev-ref HEAD with HEAD, which tg_git_branch maps to
+  # \"main\" — the value every git-less lane stamps for GitBranch.
   mkdir -p /tmp/shim
-  printf '%s\n' '#!/bin/sh' 'for a in \"\$@\"; do case \"\$a\" in rev-parse) cat /tmp/tree/.head-sha; exit 0;; esac; done' 'exit 1' > /tmp/shim/git
+  printf '%s\n' '#!/bin/sh' 'case \" \$* \" in' '  *\" --abbrev-ref \"*) echo HEAD ;;' '  *\" rev-parse \"*) cat /tmp/tree/.head-sha ;;' '  *) exit 1 ;;' 'esac' > /tmp/shim/git
   chmod +x /tmp/shim/git
   sudo apt-get update -qq >/dev/null 2>&1 || true
   sudo apt-get install -y -qq jq >/dev/null 2>&1

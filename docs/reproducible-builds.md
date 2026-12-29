@@ -23,12 +23,48 @@ Bumping the toolchain is an intentional release decision: change the
 manifest, run `scripts/sdk-go-version.sh update` to refresh the feed map,
 and the parity gates will point at anything left behind.
 
+Parity is a property of a point in time. It holds while the pinned
+toolchain is the one the pinned SDK release ships. Moving the SDK pin is
+*expected* to turn `sdk-parity` and the feed audit red until the manifest
+follows the feed: that is the signal to re-align the pinned path, not a
+defect — and the gates stay red until the two produce the same bytes
+again.
+
 **Proof, not vibes:** `repro-check.yml`'s fast lane rebuilds the binaries
 in independent clean roots (identical SHA-256s required); the
 `path-parity` job (workflow_dispatch / scheduled) builds the same commit
 through BOTH paths and requires **byte-identical** binaries. If the
 shortcut path diverges, it fails loudly instead of shipping a different
-artifact than the one the SDK publishes.
+artifact than the one the SDK publishes. The SDK lane's own bytes are
+covered by `scripts/repro-test.sh sdk-parity` (below): the package must
+contain exactly the binaries the normal build produced.
+
+## The SDK ships the staged bytes (and why `RSTRIP` is off)
+
+Both SDK lanes cross-compile on the host and stage the binaries as
+`PREBUILT_*`; `packaging/Makefile` only copies them. OpenWrt, however,
+runs `$(RSTRIP)` over every package's install tree after
+`Package/install`, and `scripts/rstrip.sh` hands **every** ELF executable
+to `sstrip -z` (the `CONFIG_USE_SSTRIP` default in both pinned eras) —
+it does not exempt already-stripped files, and the only switch is the
+global `CONFIG_NO_STRIP`. Measured 2026-12-27 on `abef73c`: the staged
+binaries were byte-identical to the normal build and all nine packaged
+ones differed (e.g. `tollgate-wrt` −29,191 B and `tollgate-cvm`
+−3,174,311 B on `aarch64_cortex-a53`), and `go version -m` could not read
+a packaged binary any more (the section table is truncated away). So the
+recipe replaces `RSTRIP` with `:` for this package alone
+(`packaging/Makefile`, right after `rules.mk`): every lane that copies
+`packaging/` inherits it — `scripts/build-sdk-package.sh`, the GitHub
+and ngit jobs, downstream feeds — and dependency kmods keep their strip.
+`scripts/repro-test.sh sdk-parity` is the fence: it builds the SDK
+package in one clean root and the binaries in another and requires the
+package payload to equal them byte for byte.
+
+The SDK also assigns its **own** `SOURCE_DATE_EPOCH` (`include/version.mk`,
+the OpenWrt release's epoch), which outranks the value propagated into the
+container. Package mtimes therefore come from the pinned image — fixed per
+image, so still deterministic — but exporting a different epoch does not
+move them; only the staged-binary stamps (`BuildTime`) follow the export.
 
 # Reproducible builds
 
@@ -44,7 +80,7 @@ and how to verify a build yourself.
 | TollGate source commit | the git commit being built (`SOURCE_DATE_EPOCH` derives from it) |
 | Captive portal commit | `packaging/build-inputs.json` → `.portal.commit` (an immutable SHA; floating refs are rejected) |
 | `SOURCE_DATE_EPOCH` | default = TollGate HEAD commit timestamp (`git log -1 --format=%ct HEAD`); export to override (e.g. to reproduce a historical release) |
-| Go toolchain | `.go.version` (exact patch, e.g. `1.26.8`) + verified tarball sha256. Must equal the official golang of the pinned SDK release's packages feed — see "SDK Go alignment" below |
+| Go toolchain | `.go.version` (exact patch, e.g. `1.26.12`) + verified tarball sha256. Must equal the official golang of the pinned SDK release's packages feed — see "SDK Go alignment" below |
 | Node | `.node.version` (the portal's declared engine, e.g. `22.17.0`) + sha256 |
 | npm | `.npm.version` (bundled with the pinned Node; verified at build time) |
 | UPX (compressed builds) | `.upx.version` + tarball sha256, fetched by `scripts/fetch-upx.sh` |
@@ -57,6 +93,16 @@ and how to verify a build yourself.
 
 `packaging/build-inputs.json` is the manifest a third party needs (plus the
 two source repos at the recorded commits) to rebuild a release later.
+
+The commit stamp (`cli.GitCommit`) is the **first 8 characters of HEAD, at
+a fixed width** (`tg_git_commit` in `packaging/build-env.sh`). The ngit
+build of record has no git metadata and stamps `${GITHUB_SHA:0:8}`;
+`git rev-parse --short` returns 7 today and more wherever the object
+database grows a collision, so a width chosen per lane would let two builds
+of one commit differ for a reason nobody chose. Every lane takes its ldflags
+from `go_ldflags` / `cli_ldflags`; until 2026-12-27 the ngit stage-1 lane
+hand-rolled its own (an 8-char commit, no `GitBranch`), so the build of
+record could never equal the harness build of the same commit.
 
 ## How `SOURCE_DATE_EPOCH` is chosen
 
@@ -124,8 +170,10 @@ SDK_TAG=x86-64-25.12.0 PACKAGE_FORMAT=apk ARTIFACT_DIR=/tmp/art \
 
 ```sh
 make reproducibility-test T=binaries ARCH=x86_64   # or run scripts/repro-test.sh directly
-# targets: binaries | portal | ipk | ipk-upx | apk
+# targets: binaries | portal | ipk | ipk-upx | apk | sdk-parity
 # arch:    x86_64 (default) | aarch64_cortex-a53 | arm_cortex-a7 | mips_24kc | mipsel_24kc | aarch64_cortex-a72
+# sdk-parity: TG_PACKAGE_FORMAT=apk|ipk selects the SDK era (default apk); needs docker
+TG_PACKAGE_FORMAT=ipk make reproducibility-test T=sdk-parity ARCH=mipsel_24kc
 ```
 
 The test creates **two genuinely independent clean roots** (fresh tree
@@ -151,6 +199,15 @@ yield the *same number* of artifacts, the portal tree must be non-empty
 before it is hashed, and at least one real comparison must have happened
 before the all-clear is printed (the run reports how many artifact pairs it
 compared).
+
+`sdk-parity` is the one target whose two roots build *different* things:
+clean root a builds the OpenWrt SDK package (the same way `apk` does; the
+era follows `TG_PACKAGE_FORMAT`, `apk` by default), clean root b builds
+the binaries. It unpacks the package (`.apk` with the apk-tools of the
+same digest-pinned image, `.ipk` with tar) and requires each of the three
+payload binaries to equal the normal build's, byte for byte — three
+comparisons, or the run fails closed. This is the fence for the defect
+above: `apk` and `ipk` only ever proved the SDK lane agrees with itself.
 
 ## Variance testing (reprotest)
 
@@ -286,9 +343,9 @@ feed the digest-pinned SDK image resolves against. `build-inputs.json`
 records that mapping:
 
 - `.openwrt_sdk.go_per_release` — official golang per release line
-  (23.05 → 1.21.13, 24.10 → 1.23.12, 25.12 → 1.26.8 at the time of
-  writing), maintained by `scripts/sdk-go-version.sh update` from the live
-  feed branches.
+  (23.05 → 1.21.13, 24.10 → 1.23.12, 25.12 → 1.26.12 at the time of
+  writing, 2026-12-27), maintained by `scripts/sdk-go-version.sh update`
+  from the live feed branches.
 - `.go.version` — the toolchain this repository builds with; it must equal
   the released feed's golang of the pinned `.openwrt_sdk.release`.
 
@@ -296,11 +353,22 @@ records that mapping:
 sources and exits non-zero on drift:
 
 ```sh
+make audit-feeds                         # = scripts/sdk-go-version.sh check
 scripts/sdk-go-version.sh print 24.10    # official golang on a feed branch
 scripts/sdk-go-version.sh released       # golang in the pinned release's feed
 scripts/sdk-go-version.sh check          # audit the manifest (CI-able)
 scripts/sdk-go-version.sh update         # refresh go_per_release only
 ```
+
+`check` (and so `make audit-feeds`) prints both sides of every pin and
+exits 1 on drift: each `go_per_release` entry against its feed branch
+(`openwrt-<series>`, read from `lang/golang/golang-values.mk` and
+`lang/golang/golang<major.minor>/Makefile`), the pinned `.go.version`
+against the released feed of the pinned SDK release, and the pinned
+tarball URL and sha256 against go.dev/dl's own listing. Read-only,
+anonymous HTTPS; no credentials. It runs in the pre-commit hook, in both
+repro-check lanes on every push, and in the `feeds` job of
+`repro-check.yml` on a weekly schedule and on demand.
 
 Why it matters for the two build paths: the SDK lane cross-compiles the
 binaries on the host with the pinned Go and stages them into the SDK for
@@ -342,10 +410,14 @@ feed's build matrix and the fast lane's cross-compile consume it instead of
 re-listing arches), the language minimum (max `go` directive across every
 `src/**/go.mod`, glob-discovered), the toolchain pin and the portal commit. `scripts/gen-build-contract.sh` is its single
 writer — the committed file is generated, never hand-edited — and
-`tests/contract/check-build-contract.py` fences it two ways: the
-generator must reproduce the committed bytes, and every carrier that
+`tests/contract/check-build-contract.py` fences it three ways: the
+generator must reproduce the committed bytes, every shell carrier that
 builds Go binaries must ship the whole set (content-discovered carriers,
-explicit `# contract-exempt:` markers with reasons for harnesses).
+explicit `# contract-exempt:` markers with reasons for harnesses), and
+every release lane — each workflow step and generator template, in the
+GitHub and ngit workflows alike — that stages one contract binary must
+stage all of them (until 2026-12-27 each staged two of three: the SDK
+lanes died at `package/compile`, the `.ipk` lanes shipped no daemon).
 
 Why a generated file at all: the binary set used to live in three carrier
 scripts plus two downstream feed repos, and the fifth copy is where

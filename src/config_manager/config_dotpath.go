@@ -1,6 +1,7 @@
 package config_manager
 
 import (
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"strconv"
@@ -49,10 +50,21 @@ func SetDotPath(cm *ConfigManager, key, value string) error {
 		}
 		return SaveIdentities(cm.IdentitiesFilePath, identities)
 	default:
-		err := setFieldReflect(reflect.ValueOf(cfg).Elem(), parts, value)
+		// Validate a prospective copy before saving. Relationship rules (such as
+		// udp_over_bond requiring mptcp_fips) span fields and cannot be expressed
+		// by one FieldSchema enum check. A rejected write leaves both memory and
+		// the durable config untouched.
+		candidate, err := cloneConfig(cfg)
 		if err != nil {
 			return err
 		}
+		if err := setFieldReflect(reflect.ValueOf(candidate).Elem(), parts, value); err != nil {
+			return err
+		}
+		if err := ValidateNetworkIntent(*candidate); err != nil {
+			return fmt.Errorf("invalid network configuration: %w", err)
+		}
+		*cfg = *candidate
 		return SaveConfig(cm.ConfigFilePath, cfg)
 	}
 }
@@ -62,6 +74,18 @@ func SetDotPath(cm *ConfigManager, key, value string) error {
 // replaces the whole file and therefore never went through the per-key checks
 // SetDotPath applies: an enum field written that way used to be stored
 // unvalidated, and a bad value in one of them is a router that stops answering.
+func cloneConfig(in *Config) (*Config, error) {
+	data, err := json.Marshal(in)
+	if err != nil {
+		return nil, fmt.Errorf("clone config: %w", err)
+	}
+	var out Config
+	if err := json.Unmarshal(data, &out); err != nil {
+		return nil, fmt.Errorf("clone config: %w", err)
+	}
+	return &out, nil
+}
+
 func ValidateValue(key, value string) error {
 	return validateAgainstSchema(key, value)
 }

@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/OpenTollGate/tollgate-module-basic-go/mining"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/cli"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/config_manager"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/identity"
@@ -30,6 +31,7 @@ import (
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/utils"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/valve"
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/wireless_gateway_manager"
+	"github.com/OpenTollGate/tollgate-module-basic-go/updatecheck"
 	"github.com/nbd-wtf/go-nostr"
 	"github.com/sirupsen/logrus"
 	"golang.org/x/time/rate"
@@ -456,6 +458,17 @@ var (
 
 var cliServer *cli.CLIServer
 
+// updateChecker is the daemon's single release-channel checker. It is set once
+// during startup and read by the CLI seam through updateStatusAdapter. Nothing
+// else may construct one: two checkers would double the feed polling for no
+// benefit and could report two different answers.
+var updateChecker *updatecheck.Checker
+
+// miningBackend is the optional, opt-in proof-of-work tariff / ehash
+// settlement backend. It is nil when mining was never started; a disabled
+// config still installs a no-op backend so nil is only a boot failure guard.
+var miningBackend mining.Backend
+
 // The money path. See startup_gate.go for why it is bound before the
 // mint-dependent construction, and bootSequence for the order.
 var (
@@ -711,6 +724,8 @@ func bootSequence(addr string, construct merchantConstructor) error {
 	installMerchant(merchantInstance)
 
 	initUpstreamDetector()
+	initMining()
+	startPublishingScheduler(configManager)
 
 	apiStartup.markReady()
 	return nil
@@ -820,6 +835,63 @@ func bondConfigJSON() []byte {
 	return blob
 }
 
+// miningCreditSink adapts the merchant's configured metric (bytes or
+// milliseconds) to the mining package's SessionCreditor seam. It resolves the
+// merchant per call so a degraded -> full upgrade becomes usable without
+// restarting the mining listener.
+type miningCreditSink struct{}
+
+func (miningCreditSink) CreditSession(macAddress string, bytes, millis uint64) error {
+	if merchantProvider == nil {
+		return errors.New("merchant provider not initialized")
+	}
+	m := merchantProvider.inner.GetMerchant()
+	if m == nil {
+		return errors.New("merchant not available")
+	}
+	creditor, ok := m.(interface {
+		GrantMiningCredit(macAddress string, bytes, millis uint64) error
+	})
+	if !ok {
+		return errors.New("merchant does not support mining credit")
+	}
+	return creditor.GrantMiningCredit(macAddress, bytes, millis)
+}
+
+// initMining starts the opt-in mining backend when config.mining.enabled is
+// true. A disabled config (the default) starts a no-op backend. An enabled
+// config that fails validation or cannot bind/connect is logged and leaves the
+// rest of TollGate fully running: mining is an optional tariff, never a
+// startup dependency.
+func initMining() {
+	if configManager == nil {
+		return
+	}
+	cfg := configManager.GetConfig()
+	if cfg == nil {
+		return
+	}
+	backend, err := mining.NewBackend(cfg.Mining, mining.Options{
+		Creditor: miningCreditSink{},
+		Resolver: mining.DefaultMACResolver,
+	})
+	if err != nil {
+		mainLogger.WithError(err).Error("Mining configuration invalid; mining backend not started")
+		return
+	}
+	if err := backend.Start(context.Background()); err != nil {
+		mainLogger.WithError(err).Error("Failed to start mining backend; continuing without mining")
+		return
+	}
+	miningBackend = backend
+	if cfg.Mining.Enabled {
+		mainLogger.WithFields(logrus.Fields{
+			"backend": cfg.Mining.Backend,
+			"port":    cfg.Mining.ListenPort,
+		}).Info("Mining backend started")
+	}
+}
+
 func initUpstreamDetector() {
 	upstreamDetectorInstance, err := upstream_detector.NewUpstreamDetector(configManager)
 	if err != nil {
@@ -840,9 +912,11 @@ func initUpstreamDetector() {
 	// disable (section absent or enabled=false) flushes any kernel endpoints
 	// a previous enabled boot left behind (#974: disable used to leave
 	// orphans). A malformed section changes nothing and is logged loudly.
-	applyBondConfig(bondConfigJSON(), func(name string, arg ...string) error {
+	bondApplier := func(name string, arg ...string) error {
 		return exec.Command(name, arg...).Run()
-	}, upstreamDetectorInstance.SetBondReconciler, logrusBondLogger{mainLogger})
+	}
+	applyBondConfig(bondConfigJSON(), bondApplier, upstreamDetectorInstance.SetBondReconciler, logrusBondLogger{mainLogger})
+	startBondHealthScheduler(bondConfigJSON(), bondApplier, logrusBondLogger{mainLogger})
 
 	go func() {
 		err := upstreamDetectorInstance.Start()
@@ -882,6 +956,8 @@ func initUpstreamManager() {
 	go func() {
 		upstreamManager.Start(context.Background())
 	}()
+
+	startVendorIEEmitter(configManager, sharedConnector, vendorIEEmitInterval)
 
 	mainLogger.Info("Upstream WiFi manager initialized")
 }
@@ -933,6 +1009,13 @@ func (a peeringStatusAdapter) PeeringStatus() []cli.PeeringSession {
 func initCLIServer() {
 	cliServer = cli.NewCLIServer(configManager, merchantProvider.inner, sharedConnector, sharedScanner, upstreamManager)
 
+	// Start the update checker before the socket is bound, so the very first
+	// `tollgate version` a customer or the board makes already has a cached
+	// answer to report. The checker never blocks startup: Start() returns
+	// immediately and the first fetch runs in the background after
+	// InitialDelay.
+	startUpdateChecker()
+
 	err := cliServer.Start()
 	if err != nil {
 		mainLogger.WithError(err).Error("Failed to start CLI server")
@@ -940,6 +1023,40 @@ func initCLIServer() {
 	}
 
 	mainLogger.Info("CLI server initialized and listening on Unix socket")
+}
+
+// startUpdateChecker wires the release-channel checker to the daemon and the
+// CLI seam. It is deliberately separate from initCLIServer's socket work so a
+// failure here can never keep the operator's socket from coming up.
+//
+// The checker is READ-ONLY by construction: it fetches a feed, compares, and
+// caches the answer in memory. It never installs, upgrades, restarts or
+// persists anything, which is what keeps it outside the fund-safety and
+// crash-consistency rules that govern everything else in this daemon.
+func startUpdateChecker() {
+	checker := updatecheck.NewChecker(updatecheck.Options{
+		// The installed version is read through the same accessor the version
+		// command reports, so the two can never disagree about what is running.
+		Current: func() string { return cli.Version },
+		// The channel is read per check rather than captured, so switching it in
+		// settings takes effect on the next tick without a daemon restart.
+		Channel: func() string {
+			if configManager == nil || configManager.GetConfig() == nil {
+				return updatecheck.ChannelStable
+			}
+			return configManager.GetConfig().UpdateChannel()
+		},
+		Fetch: func(ctx context.Context, channel string) (string, error) {
+			return updatecheck.NewFetcher(nil, "").LatestReleaseTag(ctx, channel)
+		},
+		InitialDelay: updatecheck.DefaultInitialDelay,
+	})
+
+	updateChecker = checker
+	if cliServer != nil {
+		cliServer.SetUpdateStatusProvider(updateStatusAdapter{checker: checker})
+	}
+	checker.Start(context.Background())
 }
 
 // Lookup sources for getMacAddress, as package-level vars rather than string
@@ -2068,6 +2185,17 @@ func registerAPIHandlers(mux *http.ServeMux) {
 		CorsMiddleware(handleWANHealth)(w, r)
 	})
 
+	// Privacy-safe mining counters (fixed labels only; no client/worker data).
+	// Available read-only on the local API even when mining is disabled (zeros).
+	mux.HandleFunc("/mining-metrics", func(w http.ResponseWriter, r *http.Request) {
+		mining.MetricsHandler(func() mining.Stats {
+			if miningBackend == nil {
+				return mining.Stats{}
+			}
+			return miningBackend.Stats()
+		}).ServeHTTP(w, r)
+	})
+
 	registerIdentityRoutes(mux)
 }
 
@@ -2183,6 +2311,11 @@ func installShutdownHandler() {
 	go func() {
 		sig := <-signals
 		mainLogger.WithField("signal", sig.String()).Info("Stopping: draining the ndsctl invocations that are in flight, so a restart does not end a child that was about to answer")
+		if miningBackend != nil {
+			if err := miningBackend.Stop(); err != nil {
+				mainLogger.WithError(err).Warn("Stopping mining backend failed")
+			}
+		}
 		valve.Stop()
 		mainLogger.WithField("signal", sig.String()).Info("Stopped")
 		os.Exit(0)

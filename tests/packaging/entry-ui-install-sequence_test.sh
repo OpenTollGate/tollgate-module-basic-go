@@ -231,6 +231,35 @@ chmod +x "$TMP/bin/hexdump"
 
 export PATH="$TMP/bin:$PATH"
 
+# ------------------------------------------------- fake nft/nds renderers
+# #784 made the setup call its renderers at ABSOLUTE paths
+# (/usr/local/bin/tollgate-{nds-preauth,nft-interfaces}-render); a PATH
+# stub cannot intercept those, so the sandbox sed chain below rewrites
+# them here like every other live path. No-op stubs: the scenarios assert
+# uhttpd/config state, not the rendered nft fragments (#1171).
+RENDERERS="tollgate-nds-preauth-render tollgate-nft-interfaces-render"
+# Fence-the-fence, comparing BOTH sides (#1172 review follow-up): every
+# absolute renderer path the 99 actually calls must (a) be declared here
+# and (b) have a sed rewrite below — a new renderer added to the script
+# without a sandbox rewrite would run the HOST binary (or fail not-found)
+# inside every scenario. Drift in either direction refuses the run.
+RAW99="packaging/files/etc/uci-defaults/99-tollgate-setup"
+for r in $(grep -o '/usr/local/bin/tollgate-[a-z-]*-render' "$RAW99" | sed 's|.*/||' | sort -u); do
+    case " $RENDERERS " in
+        *" $r "*) ;;
+        *) echo "FENCE: the 99 calls renderer $r but the harness does not declare/stub it" >&2; exit 1 ;;
+    esac
+    grep -q -- "|/usr/local/bin/$r|" "$0" \
+        || { echo "FENCE: renderer $r is declared but has no sandbox rewrite" >&2; exit 1; }
+done
+for r in tollgate-nds-preauth-render tollgate-nft-interfaces-render; do
+    cat > "$TMP/bin/$r" <<SHIM
+#!/bin/sh
+exit 0
+SHIM
+    chmod +x "$TMP/bin/$r"
+done
+
 # ------------------------------------------------------ sandboxed live paths
 FLAG="$TMP/tollgate-setup-done"
 LOGFILE="$TMP/setup.log"
@@ -278,7 +307,6 @@ export TOLLGATE_CLI
 # mapping harness pins), and the version placeholder pinned for determinism.
 SCRIPT99="$TMP/99-tollgate-setup"
 sed -e "s|^SETUP_FLAG=\"/etc/tollgate-setup-done\"\$|SETUP_FLAG=\"$FLAG\"|" \
-    -e "s|^LOGFILE=.*tollgate-setup\.log.*$|LOGFILE=$LOGFILE|" \
     -e "s|^UHTTPD_INIT=\"/etc/init\.d/uhttpd\"\$|UHTTPD_INIT=\"$UHTTPD_INIT\"|" \
     -e "s|^NDS_INIT=\"/etc/init\.d/nodogsplash\"\$|NDS_INIT=\"$NDS_INIT\"|" \
     -e "s|^TOLLGATE_CLI=\"/usr/bin/tollgate\"\$|TOLLGATE_CLI=\"$TOLLGATE_CLI\"|" \
@@ -290,11 +318,14 @@ sed -e "s|^SETUP_FLAG=\"/etc/tollgate-setup-done\"\$|SETUP_FLAG=\"$FLAG\"|" \
     -e "s|/etc/profile|$TMP/profile|g" \
     -e "s|/etc/config/nodogsplash|$TMP/config/nodogsplash|g" \
     -e "s|/etc/tollgate/brand|$TMP/etc/tollgate/brand|g" \
+    -e "s|/usr/local/bin/tollgate-nds-preauth-render|$TMP/bin/tollgate-nds-preauth-render|g" \
+    -e "s|/usr/local/bin/tollgate-nft-interfaces-render|$TMP/bin/tollgate-nft-interfaces-render|g" \
     packaging/files/etc/uci-defaults/99-tollgate-setup > "$SCRIPT99"
 sed -i "s|^SETUP_VERSION=\"__TOLLGATE_VERSION__\"\$|SETUP_VERSION=\"$FAKE_VERSION\"|" "$SCRIPT99"
 if grep -q "^SETUP_FLAG=\"$FLAG\"\$" "$SCRIPT99" &&
    grep -q "^SETUP_VERSION=\"$FAKE_VERSION\"\$" "$SCRIPT99" &&
-   grep -q "^UHTTPD_INIT=\"$UHTTPD_INIT\"\$" "$SCRIPT99"; then
+   grep -q "^UHTTPD_INIT=\"$UHTTPD_INIT\"\$" "$SCRIPT99" &&
+   grep -q 'LOGFILE="$LOGFILE" sh "$SCRIPT99"' "$0"; then
     ok "harness redirected the live paths in the copied 99"
 else
     bad "could not redirect the live paths in the copied 99 — the run would touch the host"
@@ -451,7 +482,7 @@ assert_mapping() { # assert_mapping <label> <board|luci> [refused]
 
 uhttpd_lines() { grep -E '^uhttpd\.' "$UCI_STATE" 2>/dev/null | sort; }
 
-run_99()  { : > "$LOGFILE"; sh "$SCRIPT99" > "$TMP/99.out" 2> "$TMP/99.err"; }
+run_99()  { : > "$LOGFILE"; LOGFILE="$LOGFILE" sh "$SCRIPT99" > "$TMP/99.out" 2> "$TMP/99.err"; }
 run_99_env() { : > "$LOGFILE"; TOLLGATE_PORTAL_ETC="$TMP/etc/tollgate" LOGFILE="$LOGFILE" BRAND="${BRAND:-}" sh "$SCRIPT99" > "$TMP/99.out" 2> "$TMP/99.err"; }
 uhttpd_value() { grep -E "^uhttpd\.$1=" "$UCI_STATE" 2>/dev/null | head -1 | cut -d= -f2- | tr -d "'"; }
 run_999() { sh "$NINETYNINE" > "$TMP/999.out" 2> "$TMP/999.err"; }

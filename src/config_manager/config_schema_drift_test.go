@@ -310,6 +310,15 @@ func TestConfigGetSchemaConsistency(t *testing.T) {
 }
 
 func getTestValueForType(field FieldSchema) string {
+	// These two fields have intentional cross-field constraints. The generic
+	// dot-path walk exercises one independent field at a time, so use their
+	// safe defaults here; transport_config_test.go covers the non-default
+	// compositions as valid atomic configurations.
+	if field.JSONKey == "fips_underlay" || field.JSONKey == "mesh_underlay" {
+		if value, ok := field.Default.(string); ok {
+			return value
+		}
+	}
 	if len(field.Enum) > 0 {
 		for _, e := range field.Enum {
 			defStr, _ := field.Default.(string)

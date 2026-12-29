@@ -60,7 +60,7 @@
   "access_granted_subtitle": "您現在擁有 {{purchased}} 的網路存取權限。您的連線處於活動狀態。",
   "access_duration_label": "已購買存取權限",
   "view_balance": "💰 看餘額",
-  "balance_link_hint": "您可以隨時查看剩餘的網路餘額。",
+  "balance_link_hint": "收藏此頁面，稍後查看您的剩餘網路餘額：{{url}}",
   "session_expired_title": "會議結束",
   "session_expired_message": "您的網路存取權限已過期。您可以在這裡購買更多時間 - 無需斷開連接。",
   "session_expired_buy_more": "爭取更多時間",
@@ -170,5 +170,8 @@
   "LN008_label": "Mint 忙碌中",
   "LN008_message": "所選 Mint 目前忙碌中。請幾秒後再試。",
   "LN009_label": "已達到請求上限",
-  "LN009_message": "此 TollGate 目前忙碌中。請幾秒後再試。"
+  "LN009_message": "此 TollGate 目前忙碌中。請幾秒後再試。",
+  "LN010_label": "Mint 即將關閉",
+  "LN010_message": "所選 Mint 即將關閉，無法建立發票。請選擇其他 Mint。",
+  "operator_identity": "由 c08r4d0r 營運——這是所有 TollGate 營運者的共享化名。cobrador 在西班牙語和葡萄牙語中意為「收費員」。"
 }

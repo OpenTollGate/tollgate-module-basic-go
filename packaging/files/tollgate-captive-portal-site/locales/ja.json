@@ -60,7 +60,7 @@
   "access_granted_subtitle": "これで、{{purchased}} のインターネット アクセスが可能になりました。接続はアクティブです。",
   "access_duration_label": "購入したアクセス",
   "view_balance": "💰 残高を表示",
-  "balance_link_hint": "インターネット残高はいつでも確認できます。",
+  "balance_link_hint": "残りのインターネット残高を後で確認するには、このページをブックマークしてください：{{url}}",
   "session_expired_title": "セッションが終了しました",
   "session_expired_message": "インターネット アクセスの有効期限が切れました。ここでさらに時間を稼ぐことができます。接続を切断する必要はありません。",
   "session_expired_buy_more": "もっと時間を稼ぎます",
@@ -170,5 +170,8 @@
   "LN008_label": "ミントが混雑しています",
   "LN008_message": "選択したミントは現在混雑しています。数秒後にもう一度お試しください。",
   "LN009_label": "リクエスト上限に達しました",
-  "LN009_message": "このTollGateは現在混雑しています。数秒後にもう一度お試しください。"
+  "LN009_message": "このTollGateは現在混雑しています。数秒後にもう一度お試しください。",
+  "LN010_label": "ミントは終了予定です",
+  "LN010_message": "選択したミントは終了予定のため請求書を作成できません。別のミントを選択してください。",
+  "operator_identity": "c08r4d0r が運営 — TollGate オペレーター共通のペンネームです。cobrador はスペイン語とポルトガル語で「料金徴収人」を意味します。"
 }

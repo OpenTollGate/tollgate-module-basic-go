@@ -28,9 +28,9 @@
 # PROFILES (ldflags semantics, mirroring packaging/build-env.sh):
 #   service — go_ldflags: cli.Version/GitCommit/BuildTime + GitBranch
 #   cli     — cli_ldflags: the service set + main.version (separate module)
-#   cvm     — NONE: the daemon's build identity travels in its CEP-6
-#             announcement pubkey; a stamped string would be a second,
-#             drifting source of identity.
+#   cvm     — strip-only: -s -w, no -X stamps (the daemon's build identity
+#             travels in its CEP-6 announcement pubkey; a stamped string
+#             would be a second, drifting source of identity)
 #
 # Usage: scripts/gen-build-contract.sh [--out <path>]
 #   Default output: packaging/build-contract.json (relative to repo root).

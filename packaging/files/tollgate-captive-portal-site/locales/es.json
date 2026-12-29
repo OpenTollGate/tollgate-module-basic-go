@@ -60,7 +60,7 @@
   "access_granted_subtitle": "Ahora tienes {{purchased}} de acceso a Internet. Tu conexión está activa.",
   "access_duration_label": "Acceso comprado",
   "view_balance": "💰 Ver saldo",
-  "balance_link_hint": "Puede consultar su saldo restante de Internet en cualquier momento.",
+  "balance_link_hint": "Guarda esta página como marcador para consultar tu saldo de internet más tarde: {{url}}",
   "session_expired_title": "Sesión finalizada",
   "session_expired_message": "Su acceso a Internet ha caducado. Puedes ganar más tiempo aquí mismo, sin necesidad de desconectarte.",
   "session_expired_buy_more": "Compra más tiempo",
@@ -170,5 +170,8 @@
   "LN008_label": "La mint está ocupada",
   "LN008_message": "La mint seleccionada está ocupada ahora mismo. Reintenta en unos segundos.",
   "LN009_label": "Límite de solicitudes alcanzado",
-  "LN009_message": "Este TollGate está ocupado ahora mismo. Reintenta en unos segundos."
+  "LN009_message": "Este TollGate está ocupado ahora mismo. Reintenta en unos segundos.",
+  "LN010_label": "La mint está cerrando",
+  "LN010_message": "La mint seleccionada está cerrando y no puede crear facturas. Elige otra mint.",
+  "operator_identity": "Operado por un c08r4d0r — un seudónimo compartido por los operadores de TollGate. De «cobrador», español y portugués para «cobrador de peajes»."
 }

@@ -281,6 +281,76 @@ type VendorElementProcessor struct {
 	applied map[string]string
 }
 
+// parseWirelessSections parses `uci show wireless` output into section->option
+// maps. The section type is stored under the reserved __type key.
+func parseWirelessSections(out string) map[string]map[string]string {
+	sections := make(map[string]map[string]string)
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "wireless.") {
+			continue
+		}
+		rest := strings.TrimPrefix(line, "wireless.")
+		eq := strings.IndexByte(rest, '=')
+		if eq < 0 {
+			continue
+		}
+		lhs := rest[:eq]
+		val := strings.Trim(strings.TrimSpace(rest[eq+1:]), "'\"")
+		section, option := lhs, "__type"
+		if dot := strings.IndexByte(lhs, '.'); dot >= 0 {
+			section, option = lhs[:dot], lhs[dot+1:]
+		}
+		if sections[section] == nil {
+			sections[section] = make(map[string]string)
+		}
+		sections[section][option] = val
+	}
+	return sections
+}
+
+// guestAPPolicy returns the UCI ifnames, section names, and SSIDs of guest APs.
+// Private-network APs and non-AP interfaces are deliberately excluded; an
+// unreadable wireless config yields an empty policy so the emitter writes
+// nothing rather than falling back to "all hostapd interfaces".
+func guestAPPolicy(sections map[string]map[string]string) (ifnames, names, ssids map[string]bool) {
+	ifnames = make(map[string]bool)
+	names = make(map[string]bool)
+	ssids = make(map[string]bool)
+	for name, opts := range sections {
+		if opts["__type"] != "wifi-iface" || strings.ToLower(opts["mode"]) != "ap" {
+			continue
+		}
+		if strings.HasPrefix(strings.ToLower(name), "private_") {
+			continue
+		}
+		network := strings.ToLower(strings.TrimSpace(opts["network"]))
+		if network == "private" || strings.Contains(network, "private") {
+			continue
+		}
+		if opts["disabled"] == "1" {
+			continue
+		}
+		names[name] = true
+		if ifname := strings.TrimSpace(opts["ifname"]); ifname != "" {
+			ifnames[ifname] = true
+		}
+		if ssid := opts["ssid"]; ssid != "" {
+			ssids[ssid] = true
+		}
+	}
+	return ifnames, names, ssids
+}
+
+func (v *VendorElementProcessor) wirelessSections() map[string]map[string]string {
+	out, err := v.connector.ExecuteUCI("show", "wireless")
+	if err != nil {
+		logger.WithError(err).Debug("wireless: uci show wireless failed; guest AP policy unavailable")
+		return nil
+	}
+	return parseWirelessSections(out)
+}
+
 // loadConfiguredVendorElements makes a best-effort attempt to learn the vendor
 // elements already configured on this router, so a write can preserve them.
 //
@@ -294,34 +364,23 @@ func (v *VendorElementProcessor) loadConfiguredVendorElements() {
 	}
 	v.foreignElements = make(map[string]string)
 
-	out, err := v.connector.ExecuteUCI("show", "wireless")
-	if err != nil {
-		logger.WithError(err).Debug("loadConfiguredVendorElements: uci show wireless failed; " +
-			"cannot preserve pre-existing vendor elements")
-		return
-	}
-	for _, line := range strings.Split(out, "\n") {
-		line = strings.TrimSpace(line)
-		// e.g. wireless.default_radio0.vendor_elements='dd0e...'
-		idx := strings.Index(line, ".vendor_elements=")
-		if idx < 0 {
-			continue
-		}
-		section := line[:idx]
-		val := strings.Trim(strings.TrimSpace(line[idx+len(".vendor_elements="):]), "'\"")
+	sections := v.wirelessSections()
+	_, guestSections, _ := guestAPPolicy(sections)
+	for section := range guestSections {
+		val := strings.TrimSpace(sections[section]["vendor_elements"])
 		if val == "" {
 			continue
 		}
 		// Key by uci section so a re-read is idempotent.
 		key := "uci:" + section
 		// Do not re-capture an element we are ourselves responsible for.
-		if strings.Contains(val, tollgateOUI) {
+		if strings.Contains(strings.ToLower(val), tollgateOUI) {
 			continue
 		}
 		v.foreignElements[key] = val
 	}
 	logger.WithField("count", len(v.foreignElements)).
-		Debug("loadConfiguredVendorElements: captured pre-existing vendor elements")
+		Debug("loadConfiguredVendorElements: captured pre-existing guest vendor elements")
 }
 
 // SetLocalAPVendorElements pushes the given elements to every hostapd
@@ -353,17 +412,35 @@ func (v *VendorElementProcessor) SetLocalAPVendorElements(elements map[string]st
 		return fmt.Errorf("ubus list failed, cannot determine hostapd interfaces: %w", err)
 	}
 
+	guestIfnames, guestSections, guestSSIDs := guestAPPolicy(v.wirelessSections())
 	var hostapdIfaces []string
 	for _, line := range strings.Split(output, "\n") {
 		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "hostapd.") {
+		if !strings.HasPrefix(line, "hostapd.") {
+			continue
+		}
+		suffix := strings.TrimPrefix(line, "hostapd.")
+		include := guestIfnames[suffix] || guestSections[suffix]
+		if !include && len(guestSSIDs) > 0 {
+			if statusOut, statusErr := v.connector.ExecuteUbus("call", line, "get_status"); statusErr == nil {
+				var status struct {
+					SSID string `json:"ssid"`
+				}
+				if json.Unmarshal([]byte(statusOut), &status) == nil && guestSSIDs[status.SSID] {
+					include = true
+				}
+			}
+		}
+		if include {
 			hostapdIfaces = append(hostapdIfaces, line)
 		}
 	}
 
 	if len(hostapdIfaces) == 0 {
 		// A router with its radio down is a legitimate state, not a failure.
-		logger.Warn("SetLocalAPVendorElements: no hostapd interfaces found")
+		// If hostapd exists but no guest AP can be identified, fail closed: do
+		// not touch private or unknown AP interfaces.
+		logger.Warn("SetLocalAPVendorElements: no guest hostapd interfaces matched; not writing")
 		return nil
 	}
 

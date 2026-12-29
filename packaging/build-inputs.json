@@ -2,11 +2,11 @@
   "schema": 1,
   "comment": "Immutable build inputs for reproducible tollgate-wrt artifacts. Every byte-affecting external input is pinned here. Update intentionally (see docs/reproducible-builds.md); never point portal.commit at a floating ref.",
   "go": {
-    "version": "1.26.10",
+    "version": "1.26.12",
     "comment": "The toolchain that compiles the shipped binaries. SOURCE OF TRUTH: the official golang of the pinned OpenWrt SDK release's packages feed (see .openwrt_sdk.go_per_release) \u2014 the feed defines it, so our binaries are reproducible against the SDK's own toolchain; never a minor of our own choosing (#448). scripts/sdk-go-version.sh check enforces it against the live feeds; update re-derives it.",
     "tarball_linux_amd64": {
-      "url": "https://go.dev/dl/go1.26.10.linux-amd64.tar.gz",
-      "sha256": "ccfe7ae822d2c2f41f4fe7c956199967a4dac22d0ee0d2b2bfdb440aab3b20c5"
+      "url": "https://go.dev/dl/go1.26.12.linux-amd64.tar.gz",
+      "sha256": "625e6b3f7170876645a980a9c5813c1bba8b3182ba2d06f002b8dcbb599b9f1f"
     }
   },
   "gonuts": {
@@ -16,7 +16,7 @@
   },
   "cdk_go": {
     "repo": "https://github.com/cashubtc/cdk-go",
-    "version": "v0.18.3",
+    "version": "v0.18.8",
     "comment": "The upstream Cashu CDK Go module every carrier pins IDENTICALLY (the post-#1190 state; main's v0.17.3/v0.18.1 split across carriers is exactly the drift this key exists to end). tests/contract/check-cdkgo-pin.py enumerates carriers by glob (never a hand list), REFUSES any replace of the module path (a fork replace voids the pin \u2014 #1149), and fails on any disagreement with this value; scripts/bump-cdkgo.sh rewrites manifest and every carrier together. Before a release is cut, release-check verifies this is upstream's latest stable tag."
   },
   "node": {
@@ -39,7 +39,7 @@
   },
   "portal": {
     "repo": "https://github.com/OpenTollGate/tollgate-captive-portal-site.git",
-    "commit": "2cdf8332fcd3dfa303353ed20f0b6292c62b8a72"
+    "commit": "405d46bfd6227f723f6a020ac2b851bf2bf0c0c5"
   },
   "nodogsplash": {
     "comment": "The captive-portal daemon the module gates the network THROUGH. A RUNTIME dependency, not a byte of ours: we ship no part of it, we ship a DEPENDS on it (packaging/Makefile) and the SDK/feed resolves which one that is. Until this pin existed nothing in the repo named the version, so a feed bump silently changed what we ship. SOURCE OF TRUTH: the OpenWrt feed branch of each era (openwrt/routing, branch openwrt-<series>), which is what the era's digest-pinned SDK compiles against and what a router installs from. tests/contract/check-nodogsplash-pin.py audits this block three ways (offline identity, live feed, resolved artifact) and REFUSES on mismatch; it never edits, because bumping the daemon is a decision with its own risk, not a refresh.",
@@ -79,7 +79,7 @@
       "_comment": "Official Go toolchain of each OpenWrt release line, as shipped by that line's openwrt/packages feed (branch openwrt-<series>). scripts/sdk-go-version.sh check|update audits these against the live feed; the pinned .go.version must match the entry of the pinned .release's series. In-SDK Go builds on 23.05/24.10 additionally require the tree's language minimum (generated into packaging/build-contract.json, go.minimum \u2014 1.26.0 today) to be <= these versions, so only 25.x qualifies.",
       "23.05": "1.21.13",
       "24.10": "1.23.12",
-      "25.12": "1.26.10"
+      "25.12": "1.26.12"
     },
     "releases": {
       "apk": {

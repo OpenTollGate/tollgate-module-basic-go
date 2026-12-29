@@ -60,7 +60,7 @@
   "access_granted_subtitle": "Sie haben jetzt {{purchased}} Internetzugang. Ihre Verbindung ist aktiv.",
   "access_duration_label": "Zugang erworben",
   "view_balance": "💰 Kontostand anzeigen",
-  "balance_link_hint": "Sie können Ihr verbleibendes Internetguthaben jederzeit überprüfen.",
+  "balance_link_hint": "Lesezeichen Sie diese Seite, um Ihr verbleibendes Internetguthaben später zu prüfen: {{url}}",
   "session_expired_title": "Sitzung beendet",
   "session_expired_message": "Ihr Internetzugang ist abgelaufen. Hier können Sie mehr Zeit gewinnen – ohne dass Sie die Verbindung trennen müssen.",
   "session_expired_buy_more": "Kaufen Sie mehr Zeit",
@@ -170,5 +170,8 @@
   "LN008_label": "Mint ist ausgelastet",
   "LN008_message": "Die ausgewählte Mint ist gerade ausgelastet. Bitte versuchen Sie es in einigen Sekunden erneut.",
   "LN009_label": "Anfragelimit erreicht",
-  "LN009_message": "Dieses TollGate ist gerade ausgelastet. Bitte versuchen Sie es in einigen Sekunden erneut."
+  "LN009_message": "Dieses TollGate ist gerade ausgelastet. Bitte versuchen Sie es in einigen Sekunden erneut.",
+  "LN010_label": "Mint wird eingestellt",
+  "LN010_message": "Die ausgewählte Mint wird eingestellt und kann keine Rechnungen erstellen. Bitte wählen Sie eine andere Mint.",
+  "operator_identity": "Betrieben von einem c08r4d0r — einem gemeinsamen Pseudonym für TollGate-Betreiber. Von „cobrador“, Spanisch und Portugiesisch für „Maut-/Gebühreneinnehmer“."
 }

@@ -179,7 +179,10 @@ jobs:
         shell: bash
         run: |
           : ${GITHUB_OUTPUT:=/tmp/github_output}
-          echo "short=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
+          # The first 8 characters of HEAD — tg_git_commit's fixed width and
+          # the ngit lane's build-id width (GITHUB_SHA:0:8) — so branch
+          # package versions and build ids read the same on both lanes.
+          echo "short=$(git rev-parse HEAD | cut -c1-8)" >> $GITHUB_OUTPUT
 
       - id: build-id
         shell: bash
@@ -358,6 +361,18 @@ jobs:
             GOOS=linux GOARCH=$goarch GOARM=${goarm:-} GOMIPS=${gomips:-} \
               go build -C src/cmd/tollgate-cli -o "$GITHUB_WORKSPACE/bin/$key/tollgate" \
               -trimpath -buildvcs=false -ldflags="$CLI_LDFLAGS"
+
+            # The CVM daemon: third contract binary (no version ldflags — its
+            # identity travels in its CEP-6 announcement pubkey). Strip-only
+            # -s -w like its siblings. packaging/Makefile refuses to package
+            # without PREBUILT_CVM, assert-artifact-contents.sh expects
+            # usr/bin/tollgate-cvm, and the contract fence
+            # (tests/contract/check-build-contract.py) counts this stanza:
+            # until 2026-12-27 every release lane compiled and staged two
+            # binaries and died at package/compile.
+            GOOS=linux GOARCH=$goarch GOARM=${goarm:-} GOMIPS=${gomips:-} \
+              go build -C src/cmd/tollgate-cvm -o "$GITHUB_WORKSPACE/bin/$key/tollgate-cvm" \
+              -trimpath -buildvcs=false -ldflags="-s -w"
 
             ls -lh "bin/$key/"
 
@@ -617,6 +632,12 @@ jobs:
           PAYLOAD=$(mktemp -d)
           install -D -m 0755 bin/tollgate-wrt "$PAYLOAD/usr/bin/tollgate-wrt"
           install -D -m 0755 bin/tollgate     "$PAYLOAD/usr/bin/tollgate"
+          # The CVM daemon and its init script: the third contract binary
+          # (packaging/Makefile PREBUILT_CVM; local-build-ipk.sh installs
+          # both). An .ipk assembled by hand ships exactly what it installs,
+          # and until 2026-12-27 this lane shipped no daemon at all.
+          install -D -m 0755 bin/tollgate-cvm "$PAYLOAD/usr/bin/tollgate-cvm"
+          install -D -m 0755 packaging/files/etc/init.d/tollgate-cvm "$PAYLOAD/etc/init.d/tollgate-cvm"
 
           install -D -m 0755 packaging/files/etc/init.d/tollgate-wrt                         "$PAYLOAD/etc/init.d/tollgate-wrt"
           install -D -m 0755 packaging/files/etc/uci-defaults/90-tollgate-captive-portal-symlink "$PAYLOAD/etc/uci-defaults/90-tollgate-captive-portal-symlink"
@@ -669,7 +690,7 @@ jobs:
             ARCH="${{ matrix.architecture }}" \
             MAINTAINER="TollGate <tollgate@tollgate.me>" \
             LICENSE="GPL-3.0-only" \
-            DEPENDS="libc, nodogsplash, jq, ca-bundle, ip-full" \
+            DEPENDS="libc, nodogsplash, jq, ca-bundle, ip-full, iw-full" \
             PROVIDES="nodogsplash-files" \
             REPLACES="base-files" \
             DESCRIPTION="TollGate Basic Module for OpenWrt" \
@@ -912,6 +933,10 @@ jobs:
           cp src-checkout/LICENSE "$STAGE/LICENSE"
           install -m 0755 bin/tollgate-wrt "$STAGE/tollgate-wrt"
           install -m 0755 bin/tollgate     "$STAGE/tollgate"
+          # The SDK Makefile's Build/Prepare refuses to package without the
+          # third PREBUILT_* binary (tollgate-cvm); staging two of three is
+          # what killed this lane at package/compile until 2026-12-27.
+          install -m 0755 bin/tollgate-cvm "$STAGE/tollgate-cvm"
 
       - name: Normalize staged mtimes to SOURCE_DATE_EPOCH
         # apk package metadata is sensitive to staged file mtimes; pin them

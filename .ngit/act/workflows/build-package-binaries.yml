@@ -211,32 +211,35 @@ jobs:
           TG_REQUIRE_VERSION_CONSISTENCY: "1"
         run: |
           set -euo pipefail
-          # From the source commit (#383): two builds of one commit must
-          # embed the same BuildTime, or the published bytes can never be
-          # reproduced.
-          BUILD_TIME=$(date -u -d "@$SOURCE_DATE_EPOCH" '+%Y-%m-%d %H:%M:%S UTC')
-          GIT_COMMIT="${GITHUB_SHA:0:8}"
-          LDFLAGS="-s -w \
-            -X 'github.com/OpenTollGate/tollgate-module-basic-go/src/cli.Version=$PACKAGE_VERSION' \
-            -X 'github.com/OpenTollGate/tollgate-module-basic-go/src/cli.GitCommit=$GIT_COMMIT' \
-            -X 'github.com/OpenTollGate/tollgate-module-basic-go/src/cli.BuildTime=$BUILD_TIME'"
-          # The CLI is a separate module that does not link src/cli, so its
-          # version rides main.version (same composition as cli_ldflags in
-          # packaging/build-env.sh — kept inline here because this lane's
-          # ldflags stay hand-maintained per the two-lane split). Without it
-          # the fence below would rightly fail: an unstamped CLI embeds no
-          # version at all.
-          CLI_LDFLAGS="$LDFLAGS \
-            -X 'main.version=$PACKAGE_VERSION'"
-
+          # ONE flag recipe for every lane (#448, #941): packaging/build-env.sh
+          # owns the ldflags (Version, GitCommit, BuildTime, GitBranch) and
+          # SOURCE_DATE_EPOCH — the same helpers scripts/repro-test.sh,
+          # scripts/build-sdk-package.sh and the GitHub compile job call. This
+          # lane used to hand-roll them (an 8-char commit and NO GitBranch
+          # stamp), so the build of record could never equal the harness build
+          # of the same commit: measured 2026-12-27 on abef73c, tollgate-wrt
+          # arm64 55fba1505457cd1e (this lane's old shape) vs a0ee3de9bb366293
+          # (canonical). The act checkout carries no git metadata, so the
+          # commit stamp is exported from GITHUB_SHA at tg_git_commit's fixed
+          # width; SOURCE_DATE_EPOCH comes from the job env (#383).
+          TG_ROOT="$PWD"
+          export TG_ROOT
+          TG_GIT_COMMIT="${GITHUB_SHA:0:8}"
+          export TG_GIT_COMMIT
           # #941 fence support: the post-build assert lives in
           # packaging/build-env.sh — the same helpers the packaging legs
           # reach through scripts/fetch-upx.sh. TG_ROOT matters: build-env.sh
           # cannot infer the repository from $0 in a workflow step script.
-          TG_ROOT="$PWD"
-          export TG_ROOT
           # shellcheck source=packaging/build-env.sh
           . "$PWD/packaging/build-env.sh"
+          LDFLAGS="$(go_ldflags "$PACKAGE_VERSION")"
+          # The CLI is a separate module that does not link src/cli, so its
+          # version rides main.version — cli_ldflags appends exactly that to
+          # the service set. Without it the fence below would rightly fail:
+          # an unstamped CLI embeds no version at all.
+          CLI_LDFLAGS="$(cli_ldflags "$PACKAGE_VERSION")"
+          echo "LDFLAGS: $LDFLAGS"
+          echo "CLI_LDFLAGS: $CLI_LDFLAGS"
 
           TARGETS='[
             {"key":"arm64","goarch":"arm64"},
@@ -262,6 +265,16 @@ jobs:
             GOOS=linux GOARCH=$goarch GOARM=${goarm:-} GOMIPS=${gomips:-} \
               go build -C src/cmd/tollgate-cli -o "$PWD/bin/$key/tollgate" \
               -trimpath -ldflags="$CLI_LDFLAGS"
+
+            # The CVM daemon: third contract binary, carried in the same
+            # per-arch tarball the shards stage from. Strip-only -s -w like
+            # its siblings (no -X stamps: its identity is its CEP-6 pubkey).
+            # The SDK Makefile refuses to package without PREBUILT_CVM, so
+            # until this stanza existed (2026-12-27) every shard's package
+            # step died at package/compile; the contract fence counts it.
+            GOOS=linux GOARCH=$goarch GOARM=${goarm:-} GOMIPS=${gomips:-} \
+              go build -C src/cmd/tollgate-cvm -o "$PWD/bin/$key/tollgate-cvm" \
+              -trimpath -ldflags="-s -w"
 
             ls -lh "bin/$key/"
 

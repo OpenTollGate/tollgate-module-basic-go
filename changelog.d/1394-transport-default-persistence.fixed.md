@@ -1,0 +1,1 @@
+- Fixed persistence of safe transport defaults in current-version configs that omit the fields. Duplicate default population prevented the migration save path from running, so `transport_mode=failover`, `fips_underlay=direct`, `fips_scope=disabled`, and `mesh_underlay=none` were only applied in memory ([#1394](https://github.com/OpenTollGate/tollgate-module-basic-go/pull/1394)).

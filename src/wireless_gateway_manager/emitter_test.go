@@ -48,8 +48,24 @@ func (f *fakeUbus) setCall() string {
 	return out
 }
 
+const testGuestWirelessUCI = "wireless.tollgate_2g_open='wifi-iface'\n" +
+	"wireless.tollgate_2g_open.mode='ap'\n" +
+	"wireless.tollgate_2g_open.network='lan'\n" +
+	"wireless.tollgate_2g_open.ssid='!TollGate-TEST'\n" +
+	"wireless.tollgate_2g_open.ifname='phy0-ap0'\n" +
+	"wireless.tollgate_5g_open='wifi-iface'\n" +
+	"wireless.tollgate_5g_open.mode='ap'\n" +
+	"wireless.tollgate_5g_open.network='lan'\n" +
+	"wireless.tollgate_5g_open.ssid='!TollGate-TEST'\n" +
+	"wireless.tollgate_5g_open.ifname='phy1-ap0'\n"
+
 func newTestProcessor(f *fakeUbus) *VendorElementProcessor {
-	return &VendorElementProcessor{connector: &Connector{runUbus: f.run}}
+	return &VendorElementProcessor{connector: &Connector{
+		runUbus: f.run,
+		runUCI: func(args ...string) (string, error) {
+			return testGuestWirelessUCI, nil
+		},
+	}}
 }
 
 // TestGetLocalAPVendorElements_RoundTripsWhatWasSet is the core RED test: the

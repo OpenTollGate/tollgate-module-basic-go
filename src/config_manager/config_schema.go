@@ -22,10 +22,24 @@ type FieldSchema struct {
 	// treat an empty incoming value as "unchanged" rather than "clear". The
 	// board renders it as a password input and never prefills it.
 	Secret bool `json:"secret,omitempty"`
+	// ReadTier makes the read boundary explicit for every schema consumer:
+	// public = returned to any signed caller (with secrets redacted),
+	// owner_only = maintainer-only, write_only = value is never returned.
+	ReadTier string `json:"read_tier"`
+	// ConfirmationRequired marks a write that carries monetary or irreversible
+	// side effects even after schema validation.
+	ConfirmationRequired bool `json:"confirmation_required"`
+	// Destructive marks a field whose change can remove existing configuration
+	// or connectivity. No current config field is classified destructive.
+	Destructive bool `json:"destructive"`
+	// RuntimeApply states how a persisted value reaches runtime: live (the
+	// service/CLI applies it without restart) or restart (daemon restart or an
+	// explicit operator apply is required).
+	RuntimeApply string `json:"runtime_apply"`
 }
 
 func GetConfigSchema() []FieldSchema {
-	return []FieldSchema{
+	schema := []FieldSchema{
 		{
 			Name: "ConfigVersion", JSONKey: "config_version", Type: "string",
 			Description: "Configuration file version", Default: "v0.0.11", Required: true, Editable: false,
@@ -98,6 +112,13 @@ func GetConfigSchema() []FieldSchema {
 			},
 		},
 		{
+			Name: "Update", JSONKey: "update", Type: "object",
+			Description: "Release channel this router follows", Required: true, Editable: true,
+			Children: []FieldSchema{
+				{Name: "Channel", JSONKey: "channel", Type: "string", Description: "Release channel to follow: stable = tagged releases only; alpha = newest pre-release (pre/alpha/beta/rc) on the channel", Default: "stable", Required: true, Editable: true, Enum: []string{"stable", "alpha"}},
+			},
+		},
+		{
 			Name: "UpstreamDetector", JSONKey: "upstream_detector", Type: "object",
 			Description: "Upstream gateway detector configuration", Required: true, Editable: true,
 			Children: []FieldSchema{
@@ -158,7 +179,7 @@ func GetConfigSchema() []FieldSchema {
 				{Name: "PostSwitchWaitSeconds", JSONKey: "post_switch_wait_seconds", Type: "int", Description: "Seconds to wait after a switch before scoring", Default: 5, Required: true, Editable: true, Min: 1, Max: 60},
 				{Name: "DHCPTimeoutSeconds", JSONKey: "dhcp_timeout_seconds", Type: "int", Description: "Timeout for DHCP after connecting to a network", Default: 180, Required: true, Editable: true, Min: 10, Max: 600},
 				{Name: "ManualPauseSeconds", JSONKey: "manual_pause_seconds", Type: "int", Description: "Seconds to pause scanning after manual intervention", Default: 120, Required: true, Editable: true, Min: 10, Max: 600},
-				{Name: "VendorIEDiscovery", JSONKey: "vendor_ie_discovery", Type: "bool", Description: "Discover nearby TollGate peers through the 802.11 vendor IE. On by default; turn it off to opt out.", Default: true, Required: false, Editable: true},
+				{Name: "VendorIEDiscovery", JSONKey: "vendor_ie_discovery", Type: "bool", Description: "Discover nearby TollGate peers through unsigned 802.11 vendor IEs. Disabled by default; enable to opt in. Signed advertisements remain authoritative.", Default: false, Required: false, Editable: true},
 			},
 		},
 		{
@@ -206,6 +227,30 @@ func GetConfigSchema() []FieldSchema {
 			Description: "Which UI answers the router's entry ports (:8080 over HTTP and :443 over HTTPS). board = the TollGate board answers https://<hostname>.lan/ and LuCI moves to :8090/:8443 (the default); luci = LuCI answers the entry pair and the board stays on :8090/:8443, the mapping shipped before 0.6.0. The two packages that write the listeners are released separately, so a router carrying only the first half keeps serving the legacy mapping: a value you set is recorded as-is, and the populated default is luci until the board-side writer is installed (the marker gate, #928).",
 			Default:     "board", Required: true, Editable: true,
 			Enum: []string{"board", "luci"},
+		},
+		{
+			Name: "TransportMode", JSONKey: "transport_mode", Type: "string",
+			Description: "Desired transport composition. failover is the safe default; effective mode is computed from capability probes and is never silently persisted.",
+			Default:     TransportModeFailover, Required: true, Editable: true,
+			Enum: []string{TransportModeFailover, TransportModeMPTCP, TransportModeFIPS, TransportModeMPTCPFIPS},
+		},
+		{
+			Name: "FIPSUnderlay", JSONKey: "fips_underlay", Type: "string",
+			Description: "FIPS UDP underlay. direct keeps the direct-IP fallback; udp_over_bond is valid only with mptcp_fips and remains capability-gated.",
+			Default:     FIPSUnderlayDirect, Required: true, Editable: true,
+			Enum: []string{FIPSUnderlayDirect, FIPSUnderlayUDPOverBond},
+		},
+		{
+			Name: "FIPSScope", JSONKey: "fips_scope", Type: "string",
+			Description: "Whether FIPS overlay intent is disabled or enabled. FIPS owns overlay identity, encryption, peer selection, and routing; it does not turn MPTCP into mesh routing.",
+			Default:     FIPSScopeDisabled, Required: true, Editable: true,
+			Enum: []string{FIPSScopeDisabled, FIPSScopeOverlay},
+		},
+		{
+			Name: "MeshUnderlay", JSONKey: "mesh_underlay", Type: "string",
+			Description: "Optional lab-only physical underlay for FIPS modes. It never carries the captive portal at L2 and is not a substitute for FIPS overlay routing.",
+			Default:     MeshUnderlayNone, Required: true, Editable: true,
+			Enum: []string{MeshUnderlayNone, MeshUnderlay80211s},
 		},
 		{
 			Name: "MultiWAN", JSONKey: "multi_wan", Type: "object", Description: "Optional multi-uplink policy intent; omission leaves existing behavior unchanged. Validation and derivation do not apply router configuration.", Editable: true,
@@ -266,12 +311,56 @@ func GetConfigSchema() []FieldSchema {
 						{Name: "Address", JSONKey: "address", Type: "string", Description: "Address to advertise (optional; learned at runtime if empty)", Required: false, Editable: true},
 					},
 				},
+				{Name: "Transport", JSONKey: "transport", Type: "string", Description: "Bond far-end shape. proxy-terminated is NAT-safe; advertised-address requires the peer to reach advertised uplink addresses.", Default: "advertised-address", Required: false, Editable: true, Enum: []string{"advertised-address", "proxy-terminated"}},
 				{Name: "Subflows", JSONKey: "subflows", Type: "int", Description: "Subflow ceiling; must cover the uplink count", Default: 8, Required: false, Editable: true, Min: 1, Max: 64},
 				{Name: "SteeringCIDR", JSONKey: "steering_cidr", Type: "string", Description: "Client networks whose traffic is steered over the bond", Default: "", Required: false, Editable: true},
 				{Name: "SocksPort", JSONKey: "socks_port", Type: "int", Description: "Local SOCKS port", Default: 1081, Required: false, Editable: true, Min: 1, Max: 65535},
 				{Name: "TproxyPort", JSONKey: "tproxy_port", Type: "int", Description: "Transparent proxy port", Default: 1082, Required: false, Editable: true, Min: 1, Max: 65535},
 				{Name: "FwMark", JSONKey: "fwmark", Type: "string", Description: "Firewall mark for policy routing", Default: "0x1", Required: false, Editable: true},
 				{Name: "FwMarkTable", JSONKey: "fwmark_table", Type: "int", Description: "Routing table for marked traffic", Default: 100, Required: false, Editable: true, Min: 1, Max: 9999},
+			},
+		},
+		{
+			Name: "Mining", JSONKey: "mining", Type: "object",
+			Description: "Optional opt-in proof-of-work tariff / ehash settlement layer. Disabled by default and independent of the base TollGate path: mining.enabled=false changes nothing. Stratum V1 is the pure-Go proxy with local share accounting (no mint, no bearer token); Stratum V2 delegates to an external SV2/ehash translator + CDK wallet sidecar. Secrets stay outside the repo (pool_password is write-only).",
+			Required:    false, Editable: true,
+			Children: []FieldSchema{
+				{Name: "Enabled", JSONKey: "enabled", Type: "bool", Description: "Enable the opt-in mining backend (default false)", Default: false, Required: false, Editable: true},
+				{Name: "Backend", JSONKey: "backend", Type: "string", Description: "Mining backend: stratum_v1 = pure-Go Stratum V1 proxy + local share tariff; stratum_v2 = external Stratum V2 ehash translator + CDK wallet sidecar", Default: "stratum_v1", Required: false, Editable: true, Enum: []string{"stratum_v1", "stratum_v2"}},
+				{Name: "PoolMode", JSONKey: "pool_mode", Type: "string", Description: "Operator-selected upstream payout model. shared, pplns, and solo are labels only: choose an explicit endpoint and worker separately; custom is for another documented pool mode.", Default: "custom", Required: false, Editable: true, Enum: []string{"custom", "shared", "pplns", "solo"}},
+				{Name: "ListenPort", JSONKey: "listen_port", Type: "int", Description: "TCP port the local Stratum proxy/sidecar bridge listens on (default 3333)", Default: 3333, Required: false, Editable: true, Min: 1, Max: 65535},
+				{Name: "UpstreamPool", JSONKey: "upstream_pool", Type: "string", Description: "Upstream Stratum V1 pool host:port (plaintext/local proxy endpoint; credentials stay in pool_password/OpenBao)", Default: "", Required: false, Editable: true},
+				{Name: "PoolWorker", JSONKey: "pool_worker", Type: "string", Description: "Upstream pool worker name (for example router.default; no password)", Default: "", Required: false, Editable: true},
+				{Name: "PoolPassword", JSONKey: "pool_password", Type: "string", Description: "Upstream pool password (sensitive; write-only, injected at deploy time)", Default: "", Required: false, Editable: true, Secret: true},
+				{
+					Name: "StratumV1", JSONKey: "stratum_v1", Type: "object",
+					Description: "Stratum V1 proxy and local-session credit tariff", Required: false, Editable: true,
+					Children: []FieldSchema{
+						{Name: "CreditBytesPerDifficulty", JSONKey: "credit_bytes_per_difficulty", Type: "uint64", Description: "Bytes credited per unit of accepted share difficulty (0 disables byte credit)", Default: uint64(0), Required: false, Editable: true, Min: uint64(0)},
+						{Name: "CreditMillisPerDifficulty", JSONKey: "credit_millis_per_difficulty", Type: "uint64", Description: "Milliseconds credited per unit of accepted share difficulty (0 disables time credit)", Default: uint64(0), Required: false, Editable: true, Min: uint64(0)},
+						{Name: "MinShareDifficulty", JSONKey: "min_share_difficulty", Type: "float64", Description: "Minimum pool difficulty a share must carry before it earns credit", Default: 1.0, Required: false, Editable: true, Min: 0.0, Max: 1e9},
+						{Name: "MaxSessionCreditBytes", JSONKey: "max_session_credit_bytes", Type: "uint64", Description: "Maximum cumulative bytes credited per client MAC (0 = no local cap)", Default: uint64(0), Required: false, Editable: true, Min: uint64(0)},
+						{Name: "MaxSessionCreditMillis", JSONKey: "max_session_credit_millis", Type: "uint64", Description: "Maximum cumulative milliseconds credited per client MAC (0 = no local cap)", Default: uint64(0), Required: false, Editable: true, Min: uint64(0)},
+						{Name: "AllowPreauthStratum", JSONKey: "allow_preauth_stratum", Type: "bool", Description: "Open only the configured Stratum proxy port in NDS's pre-auth allow-list so unpaid clients can earn a throttled session by submitting shares (all other pre-auth traffic stays gated)", Default: false, Required: false, Editable: true},
+						{Name: "ValidateShares", JSONKey: "validate_shares", Type: "bool", Description: "Locally validate the share header hash against the tracked job/difficulty before crediting a pool-accepted submit", Default: true, Required: false, Editable: true},
+					},
+				},
+				{
+					Name: "StratumV2", JSONKey: "stratum_v2", Type: "object",
+					Description: "Stratum V2 ehash / CDK sidecar bridge configuration (no keys here)", Required: false, Editable: true,
+					Children: []FieldSchema{
+						{Name: "EhashMintURL", JSONKey: "ehash_mint_url", Type: "string", Description: "Ehash-capable Cashu mint URL accepted by the sidecar (never a mint secret)", Default: "", Required: false, Editable: true},
+						{Name: "MintKeysetID", JSONKey: "mint_keyset_id", Type: "string", Description: "Optional ehash mint keyset id to pin", Default: "", Required: false, Editable: true},
+						{Name: "Unit", JSONKey: "unit", Type: "string", Description: "Ehash token unit (for example ehash or an epoch unit)", Default: "ehash", Required: false, Editable: true},
+						{Name: "PoolNoisePubkey", JSONKey: "pool_noise_pubkey", Type: "string", Description: "Optional expected Stratum V2 pool Noise static public key", Default: "", Required: false, Editable: true},
+						{Name: "CDKSocket", JSONKey: "cdk_socket", Type: "string", Description: "AF_UNIX socket of the cdk-walletd sidecar used for ehash tokens", Default: "/var/run/cdk-walletd.sock", Required: false, Editable: true},
+						{Name: "SidecarSocket", JSONKey: "sidecar_socket", Type: "string", Description: "AF_UNIX socket of the external SV2/ehash translator sidecar", Default: "/var/run/tollgate-sv2-sidecar.sock", Required: false, Editable: true},
+						{Name: "MaxSettlementSats", JSONKey: "max_settlement_sats", Type: "uint64", Description: "Hard cap for one ehash settlement in sats. Required and enforced by the sidecar when stratum_v2 is enabled.", Default: uint64(0), Required: false, Editable: true, Min: uint64(0)},
+						{Name: "MaxDailySettlementSats", JSONKey: "max_daily_settlement_sats", Type: "uint64", Description: "Hard aggregate daily ehash settlement cap in sats. Required and enforced by the sidecar when stratum_v2 is enabled.", Default: uint64(0), Required: false, Editable: true, Min: uint64(0)},
+						{Name: "MaxFeeSats", JSONKey: "max_fee_sats", Type: "uint64", Description: "Hard maximum fee for one ehash settlement in sats. Required and enforced by the sidecar when stratum_v2 is enabled.", Default: uint64(0), Required: false, Editable: true, Min: uint64(0)},
+						{Name: "StopOnUnknown", JSONKey: "stop_on_unknown", Type: "bool", Description: "Require the sidecar to disable settlement after an ambiguous or unknown outcome; automatic retries remain forbidden.", Default: false, Required: false, Editable: true},
+					},
+				},
 			},
 		},
 		{
@@ -285,6 +374,15 @@ func GetConfigSchema() []FieldSchema {
 			},
 		},
 		{
+			Name: "Publishing", JSONKey: "publishing", Type: "object",
+			Description: "Optional coarse aggregate publication. Disabled by default; never includes exact location, user traffic, credentials, or topology disclosure.", Required: false, Editable: true,
+			Children: []FieldSchema{
+				{Name: "Enabled", JSONKey: "enabled", Type: "bool", Description: "Enable optional coarse aggregate publishing (default false)", Default: false, Required: false, Editable: true},
+				{Name: "Endpoint", JSONKey: "endpoint", Type: "string", Description: "HTTPS endpoint receiving coarse aggregate payloads (empty = disabled/unconfigured)", Default: "", Required: false, Editable: true},
+				{Name: "IntervalSeconds", JSONKey: "interval_seconds", Type: "int", Description: "Minimum seconds between aggregate publications", Default: 300, Required: false, Editable: true, Min: 60, Max: 86400},
+			},
+		},
+		{
 			Name: "MaintainerNpub", JSONKey: "maintainer_npub", Type: "string",
 			Description: "The maintainer's Nostr public key (bech32 npub1…). Authorizes CVM control-plane write tools and is the discovery key the maintainer dashboard subscribes to, so one npub finds every tollgate it owns. Empty = unclaimed: the router still serves customers but cannot be managed remotely and appears in no fleet view.",
 			Default:     "", Required: false, Editable: true,
@@ -294,6 +392,7 @@ func GetConfigSchema() []FieldSchema {
 			MaxLength: 80,
 		},
 	}
+	return annotateFieldCapabilities(schema, "")
 }
 
 func GetIdentitiesSchema() []FieldSchema {

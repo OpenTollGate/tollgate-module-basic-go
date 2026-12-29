@@ -130,7 +130,10 @@ jobs:
             SOURCE_DATE_EPOCH="$(date +%s)"
           fi
           export SOURCE_DATE_EPOCH
-          TG_GIT_COMMIT="${TG_GIT_COMMIT:-$(git -C "$GITHUB_WORKSPACE" rev-parse --short HEAD 2>/dev/null || echo "${GITHUB_SHA:0:7}")}"
+          # The first 8 characters of HEAD — tg_git_commit's fixed width — from
+          # git where the checkout has it, else from GITHUB_SHA, so a harness
+          # run here stamps the same commit as every other lane.
+          TG_GIT_COMMIT="${TG_GIT_COMMIT:-$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD 2>/dev/null | cut -c1-8 || echo "${GITHUB_SHA:0:8}")}"
           export TG_GIT_COMMIT
           echo "SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH TG_GIT_COMMIT=$TG_GIT_COMMIT"
           bash scripts/repro-test.sh binaries x86_64

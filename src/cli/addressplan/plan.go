@@ -62,6 +62,8 @@ type RawData struct {
 	UCITollgate string
 	IPAddr      string
 	IPRoute     string
+	IP6Addr     string
+	IP6Route    string
 }
 
 type uciSection struct {
@@ -118,7 +120,7 @@ func Build(raw RawData) Plan {
 
 	a.collectUCIInterfaces(netCfg)
 	a.collectReservations(tollgateCfg)
-	a.collectRuntime(raw.IPAddr, raw.IPRoute, netCfg)
+	a.collectRuntime(raw.IPAddr, raw.IPRoute, raw.IP6Addr, raw.IP6Route, netCfg)
 	a.collectDHCP(dhcpCfg, netCfg)
 	a.detect()
 	sort.SliceStable(a.conflicts, func(i, j int) bool {
@@ -429,6 +431,30 @@ func (a *analysis) collectUCIInterfaces(sections map[string]*uciSection) {
 		}
 		a.entries = append(a.entries, entry)
 		a.locals = append(a.locals, localNet{entry: entry, ip: ip, net: ipnet, ipInt: ipToUint32(ip)})
+
+		if ip6Raw := firstOpt(sec, "ip6addr"); ip6Raw != "" {
+			ip6, n6, err := net.ParseCIDR(strings.TrimSpace(strings.SplitN(ip6Raw, " ", 2)[0]))
+			if err == nil && ip6.To4() == nil {
+				ones, _ := n6.Mask.Size()
+				entry6 := Entry{
+					Label: label, Role: role, Interface: name, Device: device,
+					Address: fmt.Sprintf("%s/%d", ip6.String(), ones), CIDR: n6.String(),
+					Detail: "Router IPv6 address " + ip6.String(), Source: "uci",
+				}
+				if gw6 := net.ParseIP(firstOpt(sec, "gateway")); gw6 != nil && gw6.To4() == nil {
+					entry6.Gateway = gw6.String()
+				}
+				a.entries = append(a.entries, entry6)
+				a.locals = append(a.locals, localNet{entry: entry6, ip: ip6, net: n6})
+				if role == "lan" && name != "lan" && name != "private" && name != "guest" && !strings.HasPrefix(device, "br-") {
+					entry6.Label = "Upstream / WAN"
+					entry6.Role = "upstream"
+					a.entries[len(a.entries)-1] = entry6
+					a.locals = a.locals[:len(a.locals)-1]
+					a.upstreams = append(a.upstreams, upstreamNet{entry: entry6, ips: []net.IP{ip6}, nets: []*net.IPNet{n6}, gw: net.ParseIP(entry6.Gateway)})
+				}
+			}
+		}
 	}
 }
 
@@ -452,18 +478,23 @@ func (a *analysis) collectReservations(sections map[string]*uciSection) {
 		switch kind {
 		case "cidr":
 			_, n, err := net.ParseCIDR(raw)
-			if err != nil || n.IP.To4() == nil {
+			if err != nil {
 				pr.err = fmt.Errorf("invalid reserved CIDR %q", raw)
 			} else {
 				pr.net = n
 			}
 		case "gateway":
 			ip := net.ParseIP(raw)
-			if ip == nil || ip.To4() == nil {
+			if ip == nil {
 				pr.err = fmt.Errorf("invalid reserved gateway %q", raw)
 			} else {
-				pr.ip = ip.To4()
-				pr.net = &net.IPNet{IP: pr.ip, Mask: net.CIDRMask(32, 32)}
+				if ip4 := ip.To4(); ip4 != nil {
+					ip = ip4
+					pr.net = &net.IPNet{IP: ip, Mask: net.CIDRMask(32, 32)}
+				} else {
+					pr.net = &net.IPNet{IP: ip, Mask: net.CIDRMask(128, 128)}
+				}
+				pr.ip = ip
 			}
 		}
 		a.reservations = append(a.reservations, pr)
@@ -476,7 +507,7 @@ func (a *analysis) collectReservations(sections map[string]*uciSection) {
 	}
 }
 
-func (a *analysis) collectRuntime(ipAddrOut, routeOut string, netCfg map[string]*uciSection) {
+func (a *analysis) collectRuntime(ipAddrOut, routeOut, ip6AddrOut, ip6RouteOut string, netCfg map[string]*uciSection) {
 	// Device names owned by local (LAN/private/guest) networks must not be
 	// mistaken for upstream uplinks.
 	localDevices := map[string]bool{"lo": true}
@@ -526,22 +557,62 @@ func (a *analysis) collectRuntime(ipAddrOut, routeOut string, netCfg map[string]
 		iface := strings.TrimSuffix(fields[1], ":")
 		iface = strings.SplitN(iface, "@", 2)[0]
 		for i := 0; i < len(fields)-1; i++ {
-			if fields[i] != "inet" {
+			if fields[i] != "inet" && fields[i] != "inet6" {
 				continue
 			}
 			ip, n, err := net.ParseCIDR(fields[i+1])
-			if err != nil || ip.To4() == nil {
+			if err != nil {
+				break
+			}
+			if fields[i] == "inet6" && (ip.To4() != nil || ip.IsLinkLocalUnicast()) {
 				break
 			}
 			ones, _ := n.Mask.Size()
-			cidrStr := fmt.Sprintf("%s/%d", ip.To4().String(), ones)
+			addr := ip.String()
+			if ip4 := ip.To4(); ip4 != nil {
+				addr = ip4.String()
+				ip = ip4
+			}
+			cidrStr := fmt.Sprintf("%s/%d", addr, ones)
 			if localDevices[iface] || iface == "lo" {
 				break
 			}
 			key := iface + "|" + cidrStr
 			if !seenRuntime[key] {
 				seenRuntime[key] = true
-				runtime = append(runtime, runtimeAddr{iface: iface, ip: ip.To4(), cidr: cidrStr, net: n})
+				runtime = append(runtime, runtimeAddr{iface: iface, ip: ip, cidr: cidrStr, net: n})
+			}
+			break
+		}
+	}
+
+	// IPv6 runtime uplinks (skip link-local and local bridge devices).
+	for _, line := range strings.Split(ip6AddrOut, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 4 {
+			continue
+		}
+		iface := strings.TrimSuffix(fields[1], ":")
+		iface = strings.SplitN(iface, "@", 2)[0]
+		for i := 0; i < len(fields)-1; i++ {
+			if fields[i] != "inet6" {
+				continue
+			}
+			ip, n, err := net.ParseCIDR(fields[i+1])
+			if err != nil || ip.To4() != nil || ip.IsLinkLocalUnicast() {
+				break
+			}
+			if localDevices[iface] || iface == "lo" {
+				break
+			}
+			ones, _ := n.Mask.Size()
+			cidrStr := fmt.Sprintf("%s/%d", ip.String(), ones)
+			key := iface + "|" + cidrStr
+			if !seenRuntime[key] {
+				seenRuntime[key] = true
+				entry := Entry{Label: "Upstream / WAN", Role: "upstream", Device: iface, Address: cidrStr, CIDR: n.String(), Detail: "Runtime IPv6 uplink " + iface, Source: "runtime"}
+				a.entries = append(a.entries, entry)
+				a.upstreams = append(a.upstreams, upstreamNet{entry: entry, ips: []net.IP{ip}, nets: []*net.IPNet{n}})
 			}
 			break
 		}
@@ -810,7 +881,7 @@ func (a *analysis) detect() {
 			continue
 		}
 		for _, l := range a.locals {
-			if l.entry.Interface == p.entry.Interface {
+			if l.net == nil || l.net.IP.To4() == nil || l.entry.Interface == p.entry.Interface {
 				continue
 			}
 			if p.startInt <= ipToUint32(l.net.IP)+uint32(netSize(l.net)-1) && ipToUint32(l.net.IP) <= p.endInt {
@@ -825,6 +896,9 @@ func (a *analysis) detect() {
 		}
 		for _, u := range a.upstreams {
 			for _, un := range u.nets {
+				if un == nil || un.IP.To4() == nil {
+					continue
+				}
 				base := ipToUint32(un.IP)
 				end := base + uint32(netSize(un)-1)
 				if p.startInt <= end && base <= p.endInt {
@@ -839,7 +913,7 @@ func (a *analysis) detect() {
 			}
 		}
 		for _, r := range a.reservations {
-			if r.err != nil {
+			if r.err != nil || r.net == nil || r.net.IP.To4() == nil {
 				continue
 			}
 			switch r.res.Kind {

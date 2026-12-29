@@ -25,21 +25,8 @@ set -e
 `
 
 // ApplyScript renders the full idempotent script for this bond, or "" when the
-// bond is disabled.
-//
-// Ordering is load-bearing:
-//
-//  1. Verify MPTCP is available. If the kernel has MPTCP off, everything below
-//     fails confusingly ("mptcp: unknown command" from BusyBox ip, or a refused
-//     socket), so fail with a clear message instead.
-//  2. Set limits, so the ceilings are in place before endpoints exist. Raising
-//     the ceiling after registration would leave the first endpoints rejected.
-//  3. Register endpoints, each guarded by a delete of the same address so a
-//     re-run cannot fail on a duplicate.
-//
-// The bind password is intentionally never rendered: it belongs in the
-// transport's own configuration, and writing it into a generated script would
-// put a credential in a file with a predictable path.
+// bond is disabled. It manages only endpoints whose complete identity was
+// durably recorded by TollGate; an existing unrecorded endpoint is foreign.
 func (c *Config) ApplyScript() string {
 	if !c.Enabled {
 		return ""
@@ -47,11 +34,7 @@ func (c *Config) ApplyScript() string {
 
 	var b strings.Builder
 	b.WriteString(applyPrologue)
-
-	// 1. Preconditions, stated so a failure is diagnosable from the log.
 	b.WriteString(`
-# MPTCP must be present. BusyBox ` + "`ip`" + ` has no ` + "`mptcp`" + ` subcommand, so
-# ip-full is required; check both before touching state.
 command -v ip >/dev/null 2>&1 || { echo "mptcp_bonding: ip not found" >&2; exit 1; }
 if [ "$(cat /proc/sys/net/mptcp/enabled 2>/dev/null || echo 0)" != "1" ]; then
     echo "mptcp_bonding: MPTCP is disabled or unavailable in this kernel" >&2
@@ -62,81 +45,116 @@ if ! ip mptcp limits >/dev/null 2>&1; then
     exit 1
 fi
 `)
-
-	// 2. Limits first.
 	b.WriteString("\n# Ceilings, before any endpoint exists.\n")
 	b.WriteString(c.LimitsSetCommand())
 	b.WriteString("\n")
-
-	// 3. Endpoints.
-	//
-	// Two facts learned from the device (OpenWrt 24.10.2, kernel 6.12.94):
-	//
-	//   a. `ip mptcp endpoint delete <addr>` is INVALID: the id is mandatory
-	//      ("delete id ID [ADDRESS]"). Deleting by address silently fails, the
-	//      add then hits EEXIST (-17), and under `set -e` the apply exits 2.
-	//   b. `ip mptcp endpoint show` prints "ADDRESS id N dev IFACE", so the id
-	//      is field 3 -- field 4 is the literal string "dev".
-	//
-	// So resolve the id from the live list. Crucially, if the address is already
-	// registered with the right device we DO NOTHING: delete-then-add is not
-	// idempotent in effect even when it succeeds, because it removes the
-	// endpoint and allocates a new id, which would interrupt an in-flight
-	// subflow on every reconcile. Only a missing or wrong-device endpoint is
-	// corrected.
-	b.WriteString("\n# Uplink endpoints. Already-correct endpoints are left ALONE: removing\n")
-	b.WriteString("# and re-adding would churn the id and interrupt a live subflow.\n")
-	b.WriteString("FAILED=0\n")
+	b.WriteString(`
+# The kernel has no endpoint owner field. TollGate records the ID, address,
+# and device it created, and may delete only a still-identical record. This
+# means an endpoint that predates TollGate (or was changed by another owner)
+# is always preserved rather than adopted.
+# default state path: /var/lib/tollgate/mptcp-bonding-owned-endpoints
+state_dir=${TOLLGATE_MPTCP_STATE_DIR:-/var/lib/tollgate}
+state="$state_dir/mptcp-bonding-owned-endpoints"
+mkdir -p -m 0700 "$state_dir"
+[ -e "$state" ] || : >"$state"
+chmod 0600 "$state"
+desired=$(mktemp "${state}.desired.XXXXXX")
+next=$(mktemp "${state}.next.XXXXXX")
+trap 'rm -f "$desired" "$next"' EXIT HUP INT TERM
+`)
 	for _, cmd := range c.EndpointPlan() {
 		addr, dev, ok := endpointParts(cmd)
 		if !ok {
-			// Should not happen: EndpointPlan only emits well-formed commands.
 			continue
 		}
-		fmt.Fprintf(&b, "cur_id=$(ip mptcp endpoint show | awk -v a=\"%s\" '$1==a && $2==\"id\" {print $3}'); \\\n", addr)
-		fmt.Fprintf(&b, "  cur_dev=$(ip mptcp endpoint show | awk -v a=\"%s\" '$1==a {for(i=1;i<=NF;i++) if($i==\"dev\") print $(i+1)}'); \\\n", addr)
-		fmt.Fprintf(&b, "  if [ -n \"$cur_id\" ] && [ \"$cur_dev\" = \"%s\" ]; then :; else \\\n", dev)
-		fmt.Fprintf(&b, "    [ -n \"$cur_id\" ] && ip mptcp endpoint delete id \"$cur_id\" 2>/dev/null || true; \\\n")
-		// A failed add must be LOUD (tollgate #974: `|| true` here produced a
-		// silently unbonded router on the vlab), but one bad uplink must not
-		// block the others under `set -e` either (the device-learned reason
-		// the guard existed). Track the failure per uplink, fail the whole
-		// script at the end so the reconcile surfaces it in the log.
-		fmt.Fprintf(&b, "    if ! %s; then echo \"mptcp_bonding: endpoint add failed for %s dev %s\" >&2; FAILED=1; fi; \\\n", cmd, addr, dev)
-		fmt.Fprintf(&b, "  fi\n")
+		fmt.Fprintf(&b, "printf '%%s %%s\\n' %q %q >>\"$desired\"\n", addr, dev)
 	}
-	b.WriteString("if [ \"$FAILED\" = 1 ]; then\n")
-	b.WriteString("    echo \"mptcp_bonding: one or more endpoint adds failed\" >&2\n")
-	b.WriteString("    exit 1\n")
-	b.WriteString("fi\n")
-
-	return b.String()
-}
-
-// FlushScript renders the disable-path teardown: remove every kernel MPTCP
-// endpoint this bond may have registered. Flushing an MPTCP-less kernel is
-// definitionally done, so unlike ApplyScript the availability preconditions
-// exit 0 ("nothing to flush") rather than 1 — a stock node without MPTCP
-// must not log a warning on every boot (#974: disable left orphan endpoints).
-func FlushScript() string {
-	var b strings.Builder
-	b.WriteString(applyPrologue)
 	b.WriteString(`
-# Nothing to flush when the kernel has no MPTCP or this ip cannot speak to it.
-if [ "$(cat /proc/sys/net/mptcp/enabled 2>/dev/null || echo 0)" != "1" ] || \
-   ! ip mptcp endpoint show >/dev/null 2>&1; then
-    exit 0
+# Remove stale endpoints only if their recorded complete identity still exists.
+while IFS=' ' read -r owned_id owned_addr owned_dev; do
+    [ -n "$owned_id" ] || continue
+    if grep -Fqx "$owned_addr $owned_dev" "$desired"; then
+        continue
+    fi
+    if ip mptcp endpoint show | awk -v i="$owned_id" -v a="$owned_addr" -v d="$owned_dev" '$1==a && $2=="id" && $3==i {for(n=1;n<=NF;n++) if($n=="dev" && $(n+1)==d) found=1} END {exit !found}'; then
+        ip mptcp endpoint delete id "$owned_id" "$owned_addr"
+    fi
+done <"$state"
+: >"$next"
+FAILED=0
+`)
+	flags := "subflow"
+	if c.EffectiveTransport() == TransportAdvertisedAddress {
+		flags = "signal subflow"
+	}
+	for _, cmd := range c.EndpointPlan() {
+		addr, dev, ok := endpointParts(cmd)
+		if !ok {
+			continue
+		}
+		fmt.Fprintf(&b, `owned_id=$(awk -v a=%q -v d=%q '$2==a && $3==d {print $1; exit}' "$state")
+`, addr, dev)
+		fmt.Fprintf(&b, `if [ -n "$owned_id" ] && ip mptcp endpoint show | awk -v i="$owned_id" -v a=%q -v d=%q '$1==a && $2=="id" && $3==i {for(n=1;n<=NF;n++) if($n=="dev" && $(n+1)==d) found=1} END {exit !found}'; then
+    printf '%%s %%s %%s\n' "$owned_id" %q %q >>"$next"
+elif ip mptcp endpoint show | awk -v a=%q '$1==a {found=1} END {exit !found}'; then
+    echo "mptcp_bonding: refusing to alter foreign endpoint %s" >&2
+    FAILED=1
+else
+    if ! %s; then
+        echo "mptcp_bonding: endpoint add failed for %s dev %s" >&2
+        FAILED=1
+    else
+        new_id=$(ip mptcp endpoint show | awk -v a=%q '$1==a && $2=="id" {print $3; exit}')
+        if [ -z "$new_id" ]; then
+            echo "mptcp_bonding: could not record endpoint %s" >&2
+            FAILED=1
+        else
+            printf '%%s %%s %%s\n' "$new_id" %q %q >>"$next"
+        fi
+    fi
 fi
-ip mptcp endpoint flush
+`, addr, dev, addr, dev, addr, addr, fmt.Sprintf("ip mptcp endpoint add %s dev %s %s", addr, dev, flags), addr, dev, addr, addr, addr, dev)
+	}
+	b.WriteString(`if [ "$FAILED" = 1 ]; then
+    echo "mptcp_bonding: endpoint reconciliation failed; retaining prior ownership state" >&2
+    exit 1
+fi
+mv "$next" "$state"
 `)
 	return b.String()
 }
+
+// FlushOwnedScript removes only endpoints whose complete ID/address/device
+// identity is in TollGate's durable ownership file. It is intentionally a
+// no-op when no ownership record exists; foreign kernel endpoints survive a
+// disabled TollGate bond unchanged.
+func FlushOwnedScript() string {
+	return applyPrologue + `
+state_dir=${TOLLGATE_MPTCP_STATE_DIR:-/var/lib/tollgate}
+state="$state_dir/mptcp-bonding-owned-endpoints"
+[ -r "$state" ] || exit 0
+if [ "$(cat /proc/sys/net/mptcp/enabled 2>/dev/null || echo 0)" != "1" ] || ! ip mptcp endpoint show >/dev/null 2>&1; then
+    exit 0
+fi
+while IFS=' ' read -r owned_id owned_addr owned_dev; do
+    [ -n "$owned_id" ] || continue
+    if ip mptcp endpoint show | awk -v i="$owned_id" -v a="$owned_addr" -v d="$owned_dev" '$1==a && $2=="id" && $3==i {for(n=1;n<=NF;n++) if($n=="dev" && $(n+1)==d) found=1} END {exit !found}'; then
+        ip mptcp endpoint delete id "$owned_id" "$owned_addr"
+    fi
+done <"$state"
+rm -f "$state"
+`
+}
+
+// FlushScript is retained for compatibility. It now has ownership-safe
+// semantics; callers must never issue a kernel-wide endpoint flush.
+func FlushScript() string { return FlushOwnedScript() }
 
 // endpointParts extracts the address and device from a rendered
 // `ip mptcp endpoint add <addr> dev <dev> signal subflow` command.
 func endpointParts(cmd string) (addr, dev string, ok bool) {
 	fields := strings.Fields(cmd)
-	// ip mptcp endpoint add <addr> dev <dev> signal subflow
 	if len(fields) < 7 || fields[3] != "add" || fields[5] != "dev" {
 		return "", "", false
 	}

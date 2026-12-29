@@ -85,7 +85,7 @@ by `packaging/build-env.sh`; do not guess them.
 
 | Tool | Source |
 |---|---|
-| Go `1.26.8` | `packaging/build-inputs.json` `.go.version` |
+| Go `1.26.12` | `packaging/build-inputs.json` `.go.version` |
 | Node `22.17.0` / npm `10.9.2` | `.node.version` / `.npm.version` (portal build) |
 | jq | required by `build-env.sh` |
 | OpenWrt SDK + Docker | `.apk` package path (`scripts/build-sdk-package.sh`) |
@@ -248,7 +248,7 @@ cascades unrelated dependency drift (#1032 deliberately avoids it).
 Install the pinned Node/npm and put them under `TG_TOOLS/node/bin`, or run
 `make cold-battery` if you are only validating the Go tree.
 
-### `go … != pinned 1.26.8`
+### `go … != pinned 1.26.12`
 
 Install the pinned toolchain from `packaging/build-inputs.json`. A newer local
 Go is not a substitute for a release build.

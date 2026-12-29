@@ -75,20 +75,21 @@ already (the v0.5.0 document was still in the tree two minors later).
 
 ### Allowed version strings
 
-The suffix has to be a **single** `-alphaN`, `-betaN`, `-rcN` or
-`-preN`; `vMAJOR.MINOR.PATCH` with no suffix is the stable channel.
-Anything else publishes into the wrong channel or breaks the package
-version:
+The suffix has to be a **single** `-alpha.N` (or legacy `-alphaN`),
+`-beta.N`/`-betaN`, `-rc.N`/`-rcN`, or `-pre.N`/`-preN`; the dotted ordinal is
+normalized to the package-manager spelling (`alpha.1` → `alpha1`).
+`vMAJOR.MINOR.PATCH` with no suffix is the stable channel. Anything else
+publishes into the wrong channel or breaks the package version:
 
 - CI picks the release channel
   (`c=` tag on the NIP-94 events) by regex on the tag name:
   `^v[0-9]+\.[0-9]+\.[0-9]+-alpha` → `alpha`, `-beta` → `beta`, bare
   `vMAJOR.MINOR.PATCH` → `stable`, **everything else** → `dev`.
 - `packaging/normalize-apk-version.sh` accepts exactly
-  `^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc|pre)[0-9]*)?$` and maps
-  `-alpha` to `_alpha` for apk; anything else falls through to the
-  branch/PR fallback `0.0.0_git<height>-r0`, which is flatly wrong for
-  a release.
+  `^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc|pre)(\.[0-9]+|[0-9]*))?$`,
+  normalizes `-alpha.1` to `_alpha1` for apk, and accepts legacy adjacent
+  ordinals; anything else falls through to the branch/PR fallback
+  `0.0.0_git<height>-r0`, which is flatly wrong for a release.
 
 So a two-part suffix such as `v0.6.0-rc-alpha1` is silently wrong twice
 over: it publishes the first real alpha into the `dev` channel (already

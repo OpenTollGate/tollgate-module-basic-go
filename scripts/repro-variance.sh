@@ -45,13 +45,18 @@ if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
     [ -n "$SOURCE_DATE_EPOCH" ] || { echo "ERROR: SOURCE_DATE_EPOCH unset and no usable git history at $REPO_ROOT" >&2; exit 1; }
     export SOURCE_DATE_EPOCH
 fi
-TG_GIT_COMMIT="${TG_GIT_COMMIT:-$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || printf 'unknown\n')}"
-export TG_GIT_COMMIT
 
 TG_ROOT="$REPO_ROOT"
 export TG_ROOT
 # shellcheck source=../packaging/build-env.sh
 . "$REPO_ROOT/packaging/build-env.sh"
+
+# The commit stamp through the one derivation (tg_git_commit), an exported
+# TG_GIT_COMMIT winning — the precedence of every other lane. It used to be
+# re-derived here with `git rev-parse --short`, whose width is whatever the
+# local object database makes it.
+TG_GIT_COMMIT="${TG_GIT_COMMIT:-$(tg_git_commit)}"
+export TG_GIT_COMMIT
 
 # One version knob (#941): resolve like every other lane (TG_VERSION >
 # VERSION file) so the ARTIFACT name below matches what

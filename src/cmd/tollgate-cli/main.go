@@ -62,6 +62,12 @@ type CLIResponse struct {
 
 var jsonOutput bool
 
+// versionCheck is set by `tollgate version --check` and forwarded to the
+// daemon as flags["check"]. Without it the version command reports the CACHED
+// answer, so a monitoring poll of the socket never sends a router to the
+// internet. Only the explicit flag forces a live fetch.
+var versionCheck bool
+
 // version is set at build time via -ldflags "-X main.version=<tag>". The
 // literal is the non-release sentinel (same convention as src/cli's Version):
 // a plain `go build` must not pass itself off as a release. It feeds cobra's
@@ -426,9 +432,17 @@ avoid.`,
 var versionCmd = &cobra.Command{
 	Use:   "version",
 	Short: "Show version information",
-	Long:  "Display TollGate version and build information",
+	Long: `Display TollGate version and build information.
+
+By default the release-channel status is reported from the daemon's cache,
+so polling this command never sends the router to the internet. Pass --check
+to force a live check against the release feed.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return sendCommandAndDisplay("version", []string{}, nil)
+		var flags map[string]string
+		if versionCheck {
+			flags = map[string]string{"check": "true"}
+		}
+		return sendCommandAndDisplay("version", []string{}, flags)
 	},
 }
 
@@ -584,6 +598,15 @@ var configSchemaCmd = &cobra.Command{
 	},
 }
 
+var configTransportStatusCmd = &cobra.Command{
+	Use:   "transport-status",
+	Short: "Show desired and effective transport mode",
+	Long:  "Report whether the configured optional transport composition is feasible. This command never activates a network layer; unavailable capabilities safely fall back to failover.",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return sendCommandAndDisplay("config", []string{"transport-status"}, nil)
+	},
+}
+
 var configApplyCmd = &cobra.Command{
 	Use:   "apply",
 	Short: "Converge the router onto the settings config.json declares",
@@ -691,6 +714,12 @@ func init() {
 	logsCmd.Flags().IntP("tail", "n", 0, "Number of lines to show from the end (0 = all)")
 	logsCmd.Flags().BoolP("follow", "f", false, "Follow log output (like tail -f)")
 
+	// --check forces a live release check instead of the daemon's cached
+	// answer. Deliberately not a persistent flag: only `version` has a
+	// cached-vs-live distinction, and a router should not perform an
+	// outbound fetch because some other subcommand happened to parse it.
+	versionCmd.Flags().BoolVar(&versionCheck, "check", false, "Force a live check against the release feed (default: report the cached result)")
+
 	drainCashuCmd.Flags().BoolVarP(&drainAssumeYes, "yes", "y", false, "Assume yes; skip the interactive confirmation prompt (for automation)")
 
 	migrateClosingCmd.Flags().BoolVar(&migrateClosingFlags.dryRun, "dry-run", false, "Simulate without moving funds")
@@ -706,7 +735,7 @@ func init() {
 	privateCmd.AddCommand(privateStatusCmd, privateEnableCmd, privateDisableCmd, privateRenameCmd, privateSetPasswordCmd, privateSetEncryptionCmd, privateSetAddressCmd)
 	networkCmd.AddCommand(privateCmd, networkAddressPlanCmd)
 	upstreamCmd.AddCommand(upstreamScanCmd, upstreamConnectCmd, upstreamListCmd, upstreamRemoveCmd, upstreamKnownCmd, upstreamStatusCmd, upstreamDisconnectCmd)
-	configCmd.AddCommand(configGetCmd, configSetCmd, configApplyCmd, configSchemaCmd, configSaveCmd, configSaveIdentitiesCmd)
+	configCmd.AddCommand(configGetCmd, configSetCmd, configApplyCmd, configSchemaCmd, configTransportStatusCmd, configSaveCmd, configSaveIdentitiesCmd)
 	rootCmd.AddCommand(walletCmd, networkCmd, upstreamCmd, statusCmd, versionCmd, startCmd, stopCmd, restartCmd, logsCmd, configCmd, healthCmd)
 	rootCmd.AddCommand(genManCmd)
 }

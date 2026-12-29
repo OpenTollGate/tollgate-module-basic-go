@@ -22,23 +22,15 @@ import (
 //
 // These tests pin the corrected form so it cannot regress.
 
-func TestApplyScriptSkipsAlreadyCorrectEndpoint(t *testing.T) {
-	// The stronger guarantee, learned from the device: re-running must NOT
-	// churn the endpoint id. Delete-then-add succeeds but allocates a new id
-	// (observed 4 -> 7 -> 9 across runs), and removing an endpoint interrupts an
-	// in-flight subflow. So an already-correct endpoint must be left alone.
+func TestApplyScriptChecksCompleteOwnedEndpointIdentity(t *testing.T) {
 	c := validConfig()
-	c.Uplinks = []Uplink{
-		{Interface: "lan1", Address: "192.168.2.15"},
-		{Interface: "phy0-sta0", Address: "10.2.1.122"},
-	}
+	c.Uplinks = []Uplink{{Interface: "lan1", Address: "192.168.2.15"}, {Interface: "phy0-sta0", Address: "10.2.1.122"}}
 	s := c.ApplyScript()
-
-	if !strings.Contains(s, "cur_dev") {
-		t.Error("the script must check the endpoint's current device, not just its presence")
+	if !strings.Contains(s, `owned_id=$(awk`) || !strings.Contains(s, `-v d="lan1"`) {
+		t.Errorf("the script must match recorded endpoint ID, address, and device:\n%s", s)
 	}
-	if !strings.Contains(s, "if [ -n \"$cur_id\" ] && [ \"$cur_dev\" = ") {
-		t.Errorf("the add must be conditional on the endpoint being absent or on the wrong device:\n%s", s)
+	if !strings.Contains(s, "refusing to alter foreign endpoint") {
+		t.Errorf("the script must preserve unowned endpoints:\n%s", s)
 	}
 }
 

@@ -60,7 +60,7 @@
   "access_granted_subtitle": "您现在拥有 {{purchased}} 的互联网访问权限。您的连接处于活动状态。",
   "access_duration_label": "已购买访问权限",
   "view_balance": "💰 查看余额",
-  "balance_link_hint": "您可以随时查看剩余的互联网余额。",
+  "balance_link_hint": "收藏此页面，稍后查看您的剩余互联网余额：{{url}}",
   "session_expired_title": "会议结束",
   "session_expired_message": "您的互联网访问权限已过期。您可以在这里购买更多时间 - 无需断开连接。",
   "session_expired_buy_more": "购买更多时间",
@@ -170,5 +170,8 @@
   "LN008_label": "Mint 繁忙",
   "LN008_message": "所选 Mint 当前繁忙。请几秒后重试。",
   "LN009_label": "已达到请求上限",
-  "LN009_message": "此 TollGate 当前繁忙。请几秒后重试。"
+  "LN009_message": "此 TollGate 当前繁忙。请几秒后重试。",
+  "LN010_label": "Mint 即将关闭",
+  "LN010_message": "所选 Mint 即将关闭，无法创建发票。请选择其他 Mint。",
+  "operator_identity": "由 c08r4d0r 运营——这是所有 TollGate 运营者的共享化名。cobrador 在西班牙语和葡萄牙语中意为“收费员”。"
 }

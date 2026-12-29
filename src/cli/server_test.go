@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 	"unsafe"
@@ -96,6 +98,38 @@ func newTestCLIServer(connector wireless_gateway_manager.ConnectorInterface, sca
 		scanner:          scanner,
 		upstreamManager:  nil,
 		startTime:        time.Now(),
+	}
+}
+
+func TestCLIServer_transportStatusIsExposedAndFailsClosedWithoutProbes(t *testing.T) {
+	cm := &config_manager.ConfigManager{}
+	cfg := config_manager.NewDefaultConfig()
+	cfg.TransportMode = config_manager.TransportModeMPTCP
+	setCLIConfigField(cm, cfg)
+	s := &CLIServer{configManager: cm, startTime: time.Now()}
+
+	resp := s.handleConfigCommand([]string{"transport-status"}, nil)
+	if !resp.Success {
+		t.Fatalf("transport-status failed: %s", resp.Error)
+	}
+	status, ok := resp.Data.(config_manager.TransportStatus)
+	if !ok || status.Feasible || status.EffectiveMode != config_manager.TransportModeFailover || len(status.Reasons) == 0 {
+		t.Fatalf("transport status must fail closed without capability probes: %#v", resp.Data)
+	}
+}
+
+func TestCLIServer_wholesaleSaveRejectsImpossibleTransportComposition(t *testing.T) {
+	cm := &config_manager.ConfigManager{ConfigFilePath: filepath.Join(t.TempDir(), "config.json")}
+	stored := config_manager.NewDefaultConfig()
+	setCLIConfigField(cm, stored)
+	if err := config_manager.SaveConfig(cm.ConfigFilePath, stored); err != nil {
+		t.Fatal(err)
+	}
+	s := &CLIServer{configManager: cm, startTime: time.Now()}
+	payload := `{"config_version":"v0.0.11","log_level":"info","metric":"bytes","step_size":1,"accepted_mints":[],"profit_share":[{"factor":1,"identity":"owner"}],"transport_mode":"failover","fips_underlay":"udp_over_bond","fips_scope":"disabled","mesh_underlay":"none"}`
+	resp := s.handleConfigSave(payload)
+	if resp.Success || !strings.Contains(resp.Error, "udp_over_bond requires") {
+		t.Fatalf("impossible wholesale transport composition accepted: %#v", resp)
 	}
 }
 

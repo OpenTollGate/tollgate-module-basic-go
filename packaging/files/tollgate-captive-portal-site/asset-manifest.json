@@ -1,12 +1,12 @@
 {
   "assets": {
     "js": [
-      "assets/balance-DnBt5Jlv.js",
-      "assets/browser-ponyfill-DoyZ9CVg.js",
-      "assets/index-Cs3EF4uO.js",
-      "assets/portal-CQHkMWeL.js",
+      "assets/balance-BwZ1n3LP.js",
+      "assets/browser-ponyfill-BQ0AzE00.js",
+      "assets/index-BVkAU9Tc.js",
+      "assets/portal-CFl5nw_m.js",
       "assets/qr-scanner-worker.min-D85Z9gVD.js",
-      "assets/qr-scanner.min-CJtSOZh6.js"
+      "assets/qr-scanner.min-D6MUIorA.js"
     ],
     "css": [
       "assets/balance-Dm4CN0kg.css",
@@ -39,6 +39,7 @@
     ],
     "html": [
       "404.html",
+      "balance/index.html",
       "balance.html",
       "splash.html"
     ],

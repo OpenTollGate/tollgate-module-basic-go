@@ -74,6 +74,10 @@ CASE_TABLE='
 absent marker (first boot)|x|0|v0.6.0-alpha4|FULL|UNORDERABLE
 same version|v0.6.0-alpha4|1|v0.6.0-alpha4|VERIFY|SAME
 same version, apk spelling|0.6.0_alpha4-r0|1|v0.6.0-alpha4|VERIFY|SAME
+same version, dotted alpha ordinal|v0.7.0-alpha.1|1|v0.7.0-alpha1|VERIFY|SAME
+same version, dotted alpha ordinal against apk spelling|0.7.0_alpha1-r0|1|v0.7.0-alpha.1|VERIFY|SAME
+older dotted alpha ordinal (upgrade)|v0.7.0-alpha.1|1|v0.7.0-alpha.2|FULL|OLDER
+newer dotted alpha ordinal (roll-back)|v0.7.0-alpha.2|1|v0.7.0-alpha.1|VERIFY|NEWER
 same version, git-describe suffix|v0.6.0-alpha4-g2796d96|1|v0.6.0-alpha4|VERIFY|SAME
 same version, suffix on the shipped side|v0.6.0-alpha4|1|v0.6.0-alpha4-g2796d96|VERIFY|SAME
 older marker (upgrade)|v0.6.0-alpha4|1|v0.6.0-alpha5|FULL|OLDER

@@ -300,7 +300,11 @@ normalize_version() {
         sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^[vV]//' \
             -e 's/-g[0-9a-fA-F]\{1,\}$//' -e 's/-r[0-9]\{1,\}$//' \
             -e 's/_alpha/-alpha/' -e 's/_beta/-beta/' \
-            -e 's/_rc/-rc/' -e 's/_pre/-pre/'
+            -e 's/_rc/-rc/' -e 's/_pre/-pre/' \
+            -e 's/-alpha\.\([0-9][0-9]*\)/-alpha\1/' \
+            -e 's/-beta\.\([0-9][0-9]*\)/-beta\1/' \
+            -e 's/-rc\.\([0-9][0-9]*\)/-rc\1/' \
+            -e 's/-pre\.\([0-9][0-9]*\)/-pre\1/'
 }
 
 # version_key <normalized version> -> "MAJOR MINOR PATCH RANK PRENUM" on stdout,

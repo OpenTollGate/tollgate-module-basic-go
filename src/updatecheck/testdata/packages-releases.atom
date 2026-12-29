@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/" xml:lang="en-US">
+  <id>tag:github.com,2008:https://github.com/FreedomTechFeed/packages/releases</id>
+  <link type="text/html" rel="alternate" href="https://github.com/FreedomTechFeed/packages/releases"/>
+  <link type="application/atom+xml" rel="self" href="https://github.com/FreedomTechFeed/packages/releases.atom"/>
+  <title>Release notes from packages</title>
+  <updated>2026-10-21T01:17:07Z</updated>
+  <entry>
+    <id>tag:github.com,2008:Repository/1361523531/v0.6.0</id>
+    <updated>2026-10-21T02:06:45Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/FreedomTechFeed/packages/releases/tag/v0.6.0"/>
+    <title>v0.6.0</title>
+    <content>No content.</content>
+    <author>
+      <name>github-actions[bot]</name>
+    </author>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/in/15368?s=60&amp;v=4"/>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Repository/1361523531/v0.6.0-rc6</id>
+    <updated>2026-10-15T19:50:37Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/FreedomTechFeed/packages/releases/tag/v0.6.0-rc6"/>
+    <title>v0.6.0-rc6</title>
+    <content type="html">&lt;p&gt;TollGate v0.6.0-rc6&lt;/p&gt;
+
+&lt;p&gt;Target-qualified release asset names (Option A): every published asset is now
+&lt;br /&gt;tollgate-wrt_&amp;lt;ver&amp;gt;_&amp;lt;arch&amp;gt;-&amp;lt;target&amp;gt;.&amp;lt;ext&amp;gt; (and the offline bundle
+&lt;br /&gt;tollgate-wrt-&amp;lt;ver&amp;gt;-&amp;lt;arch&amp;gt;-&amp;lt;target&amp;gt;-offline.tar.gz). This lets mips_24kc ship
+&lt;br /&gt;BOTH ath79-generic and ath79-nand at once -- the two collided on one arch-only
+&lt;br /&gt;name, which is why the NAND row was parked.&lt;/p&gt;
+
+&lt;p&gt;Matrix widened to 8 arch/target pairs: aarch64_cortex-a53/mediatek-filogic,
+&lt;br /&gt;mips_24kc/ath79-generic, mips_24kc/ath79-nand,
+&lt;br /&gt;aarch64_cortex-a72/bcm27xx-bcm2711, arm_cortex-a7/bcm27xx-bcm2709,
+&lt;br /&gt;mipsel_24kc/mt7621, mips64_octeonplus/octeon-generic, x86_64/x86-64 -- each in
+&lt;br /&gt;apk (25.12) and ipk (24.10) form, and each apk-lane arch with a WAN-less offline
+&lt;br /&gt;bundle. aarch64_generic/armsr-armv8 stays parked (Gate K&#39;s restore-path
+&lt;br /&gt;sentinel; not a club device).&lt;/p&gt;
+
+&lt;p&gt;Combines PR &lt;a class=&quot;issue-link js-issue-link&quot; href=&quot;https://github.com/FreedomTechFeed/packages/pull/84&quot;&gt;#84&lt;/a&gt; (widening) and PR &lt;a class=&quot;issue-link js-issue-link&quot; href=&quot;https://github.com/FreedomTechFeed/packages/pull/85&quot;&gt;#85&lt;/a&gt; (target-qualified naming); ships with the
+&lt;br /&gt;installer&#39;s matching feedAssetURL(arch, target, ext) change
+&lt;br /&gt;(OpenTollGate/tollgate-installer &lt;a class=&quot;issue-link js-issue-link&quot; href=&quot;https://github.com/openwrt/packages/pull/143&quot;&gt;openwrt#143&lt;/a&gt;), without which every fresh deploy would
+&lt;br /&gt;404 on the new names.&lt;/p&gt;
+
+&lt;p&gt;Module pin unchanged at cf7cad34 (PKG_SOURCE_TAG v0.6.0-rc4). PKG_VERSION
+&lt;br /&gt;0.6.0_rc6.&lt;/p&gt;
+
+&lt;p&gt;Fixups after the first tag attempt (run 38776166350 failed 2 of 8 bundle jobs):
+&lt;br /&gt;mipsel_24kc target mt7621 -&amp;gt; ramips-mt7621 (full hyphenated target path), and
+&lt;br /&gt;arm_cortex-a7 -&amp;gt; arm_cortex-a7_neon-vfpv4 (bcm2709&#39;s actual package arch).
+&lt;br /&gt;Both rows inherited from the widening; the bundle jobs only run on the tag.&lt;/p&gt;</content>
+    <author>
+      <name>github-actions[bot]</name>
+    </author>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/in/15368?s=60&amp;v=4"/>
+  </entry>
+</feed>

@@ -30,11 +30,16 @@ if [ -z "$version" ]; then
     exit 0
 fi
 
-# Release-tag format: N.N.N optionally followed by -alpha/beta/rc/preN.
-# apk wants _alpha / _beta / _rc etc., not hyphens.
-if printf '%s' "$version" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc|pre)[0-9]*)?$'; then
+# Release-tag format: N.N.N optionally followed by -alpha.N/-alphaN (and
+# beta/rc/pre equivalents). apk wants _alpha / _beta / _rc etc., and its
+# suffix digit must be adjacent to the label, so alpha.1 becomes _alpha1.
+if printf '%s' "$version" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc|pre)(\.[0-9]+|[0-9]*))?$'; then
     normalized=$(printf '%s' "$version" \
-        | sed -e 's/-alpha/_alpha/g' \
+        | sed -e 's/-alpha\.\([0-9][0-9]*\)/_alpha\1/g' \
+              -e 's/-beta\.\([0-9][0-9]*\)/_beta\1/g'   \
+              -e 's/-pre\.\([0-9][0-9]*\)/_pre\1/g'     \
+              -e 's/-rc\.\([0-9][0-9]*\)/_rc\1/g'       \
+              -e 's/-alpha/_alpha/g' \
               -e 's/-beta/_beta/g'   \
               -e 's/-pre/_pre/g'     \
               -e 's/-rc/_rc/g')

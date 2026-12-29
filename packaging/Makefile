@@ -2,6 +2,33 @@ PKG_MAKEFILE_DIR:=$(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 
 include $(TOPDIR)/rules.mk
 
+# The SDK ships the bytes CI compiled — it never rewrites them.
+#
+# include/package-pack.mk runs $(RSTRIP) over the package's install tree right
+# after Package/install, and rules.mk points it at scripts/rstrip.sh, which
+# hands EVERY ELF executable to `sstrip -z` (CONFIG_USE_SSTRIP=y and
+# SSTRIP_DISCARD_TRAILING_ZEROES=y are the SDK defaults in both pinned eras,
+# 24.10.8 and 25.12.0). rstrip.sh's sed no longer looks at "stripped / not
+# stripped", and the only Kconfig switch is the global CONFIG_NO_STRIP.
+#
+# Measured 2026-12-27 on abef73c (Go 1.26.10): the host prebuild staged
+# byte-identical binaries, and all 9 packaged ones (3 arches x 3) differed
+# from them — aarch64_cortex-a53: tollgate-wrt -29,191 B, tollgate -32,385 B,
+# tollgate-cvm -3,174,311 B — and `go version -m` could no longer read a
+# packaged binary ("unrecognized file format": the section table is truncated
+# away). That broke the claim docs/reproducible-builds.md makes: the SDK path
+# and the normal build produce the same bytes, so the sha256 a release
+# announces is not the sha256 anyone can rebuild.
+#
+# Our binaries are cross-compiled on the host and staged as PREBUILT_*; the
+# recipe strips nothing, so the SDK must not either. The value is replaced
+# HERE, after rules.mk and before package.mk expands the rule, so it is
+# scoped to this package: every lane that copies packaging/ inherits it
+# (scripts/build-sdk-package.sh, the GitHub and ngit jobs, downstream feeds),
+# while kmods built as dependencies in the same SDK run keep their own strip.
+# Fenced with bytes by scripts/repro-test.sh's sdk-parity target.
+RSTRIP := :
+
 PKG_NAME:=tollgate-wrt
 # PACKAGE_VERSION is the release version, which CI takes from the git tag; the
 # tag must equal VERSION at the repository root (the single source of truth —
@@ -79,7 +106,7 @@ define Package/$(PKG_NAME)
 	SECTION:=net
 	CATEGORY:=Network
 	TITLE:=TollGate Basic Module
-	DEPENDS:=+nodogsplash +jq +ca-bundle +kmod-loop +kmod-fs-ext4 +e2fsprogs +losetup +ip-full
+	DEPENDS:=+nodogsplash +jq +ca-bundle +kmod-loop +kmod-fs-ext4 +e2fsprogs +losetup +ip-full +iw-full
 	PROVIDES:=nodogsplash-files
 	CONFLICTS:=
 	REPLACES:=base-files

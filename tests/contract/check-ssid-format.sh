@@ -293,6 +293,19 @@ else
     fail "open radios disagree on the SSID (${n_apis} writes, ${distinct_ssids} distinct)"
 fi
 
+# The mint's primary path is `hexdump -n 3 -e '4/1 "%02X"' /dev/urandom`
+# (99-tollgate-setup, mint_device_code — the BusyBox-safe idiom the installer
+# shares). On a host with no hexdump the function takes its documented
+# fallback, a code derived from `date +%s`: fresh devices minted in the same
+# second then share a code, and the assertion below would report "the mint is
+# not random" — a verdict about the host, not the product. Name the
+# precondition instead (2026-12-27: a Debian build root without bsdmainutils
+# failed exactly so; with hexdump present the same run mints 6/6 distinct).
+# Still a failure, never a skip: a fence that passes because it could not
+# look is decoration.
+if ! command -v hexdump >/dev/null 2>&1; then
+    fail "hexdump is missing on this host: mint_device_code takes its time-based fallback, so the mint cannot be random HERE — install hexdump (util-linux / bsdmainutils) and re-run before judging the mint"
+else
 # The code is per-device, not a constant: N fresh devices (empty stores) must
 # mint N different codes, and each must still be 4 characters of [A-Z0-9].
 generations=6
@@ -312,6 +325,7 @@ if [ "$distinct" -ge "$((generations - 1))" ]; then
     pass "${generations} fresh devices minted ${distinct} distinct codes (the mint is per-device)"
 else
     fail "${generations} fresh devices minted only ${distinct} distinct codes; the mint is not random"
+fi
 fi
 
 # The code is minted exactly ONCE per device and then reused (#605): a second

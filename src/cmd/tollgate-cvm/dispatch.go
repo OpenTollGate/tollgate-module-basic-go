@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"time"
+
+	"github.com/OpenTollGate/tollgate-module-basic-go/src/config_manager"
 )
 
 // Bridge is the seam the dispatcher talks to; SocketBridge is the production
@@ -54,6 +56,8 @@ func (d *Dispatcher) Dispatch(callerNpub string, req JSONRPCRequest) JSONRPCResp
 			tools = append(tools, map[string]interface{}{
 				"name":        tool.Name,
 				"description": tool.Description,
+				"read_policy": string(tool.ReadPolicy),
+				"write":       tool.Write,
 			})
 		}
 		return JSONRPCResponse{JSONRPC: "2.0", ID: req.ID, Result: mustMarshal(map[string]interface{}{"tools": tools})}
@@ -103,6 +107,10 @@ func (d *Dispatcher) Dispatch(callerNpub string, req JSONRPCRequest) JSONRPCResp
 			if key == "" {
 				return errResp(req.ID, ErrParams, "config_set requires key and value")
 			}
+			confirmed, _ := params.Arguments["confirm"].(bool)
+			if configFieldRequiresConfirmation(key) && !confirmed {
+				return errResp(req.ID, ErrParams, fmt.Sprintf("config_set %s requires confirm=true", key))
+			}
 			msg.Args = append(msg.Args, key, value)
 		case "private_rename":
 			ssid, _ := params.Arguments["ssid"].(string)
@@ -134,4 +142,13 @@ func mustMarshal(v interface{}) json.RawMessage {
 		return json.RawMessage(`{}`)
 	}
 	return json.RawMessage(b)
+}
+
+func configFieldRequiresConfirmation(key string) bool {
+	for _, entry := range config_manager.GetConfigSurfaceRegistry() {
+		if entry.Path == key {
+			return entry.ConfirmationRequired
+		}
+	}
+	return false
 }

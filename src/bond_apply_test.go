@@ -14,7 +14,7 @@ import (
 // text — that the script contains `ip mptcp endpoint flush` and exits 0 when
 // MPTCP is absent — which is worth having.
 //
-// But nothing pinned that the disable path CALLS it. Deleting the flush from
+// But nothing pinned that the disable path CALLS it. Deleting the owned teardown from
 // main.go's else-branch left the whole suite green (verified): FlushScript is
 // only reachable from tests, so #974's headline fix could be removed and the
 // suite would still pass. Same shape as the rest of this sweep — the library is
@@ -39,7 +39,7 @@ func (a *recordingApplier) run(name string, arg ...string) error {
 
 func (a *recordingApplier) joined() string { return strings.Join(a.scripts, "\n---\n") }
 
-// A disabled bond must flush. This is the assertion that fails if the flush
+// A disabled bond must run ownership-safe teardown. This is the assertion that fails if the owned teardown
 // call is removed from the disable path.
 func TestDisabledBondFlushesKernelEndpoints(t *testing.T) {
 	app := &recordingApplier{}
@@ -49,10 +49,10 @@ func TestDisabledBondFlushesKernelEndpoints(t *testing.T) {
 		func(upstream_detector.InterfaceEventSink) { registered = true }, &capturingLogger{})
 
 	if len(app.scripts) != 1 {
-		t.Fatalf("disable path ran %d script(s), want 1 (the flush): %q", len(app.scripts), app.joined())
+		t.Fatalf("disable path ran %d script(s), want 1 (the owned teardown): %q", len(app.scripts), app.joined())
 	}
-	if !strings.Contains(app.scripts[0], "ip mptcp endpoint flush") {
-		t.Fatalf("disable path did not run a flush script:\n%s", app.scripts[0])
+	if !strings.Contains(app.scripts[0], "mptcp-bonding-owned-endpoints") {
+		t.Fatalf("disable path did not run a ownership-safe teardown script:\n%s", app.scripts[0])
 	}
 	if registered {
 		t.Error("a disabled bond must not register a reconciler")
@@ -65,7 +65,7 @@ func TestAbsentBondSectionAlsoFlushes(t *testing.T) {
 
 	applyBondConfig([]byte(`{}`), app.run, func(upstream_detector.InterfaceEventSink) {}, &capturingLogger{})
 
-	if len(app.scripts) != 1 || !strings.Contains(app.joined(), "ip mptcp endpoint flush") {
+	if len(app.scripts) != 1 || !strings.Contains(app.joined(), "mptcp-bonding-owned-endpoints") {
 		t.Fatalf("an absent bond section must still flush (a previous boot may have enabled it); ran: %q", app.joined())
 	}
 }
@@ -89,7 +89,10 @@ func TestEnabledBondRegistersAndDoesNotFlush(t *testing.T) {
 		t.Errorf("an enabled bond must register its reconciler (logged: %v)", log.all())
 	}
 	if strings.Contains(app.joined(), "ip mptcp endpoint flush") {
-		t.Fatalf("an enabled bond must not flush its own endpoints:\n%s", app.joined())
+		t.Fatalf("an enabled bond must not flush its own or foreign endpoints:\n%s", app.joined())
+	}
+	if !strings.Contains(app.joined(), "mptcp-bonding-owned-endpoints") {
+		t.Fatalf("an enabled bond must reconcile durable owned endpoint state:\n%s", app.joined())
 	}
 }
 
@@ -126,7 +129,7 @@ func TestFailedFlushIsReported(t *testing.T) {
 	}
 }
 
-// The shell indirection is real: the flush runs via `/bin/sh -c`. Assert the
+// The shell indirection is real: the owned teardown runs via `/bin/sh -c`. Assert the
 // applier is invoked that way, so a future refactor to a direct syscall or a
 // different interpreter is a deliberate change rather than an accident.
 func TestFlushRunsThroughShell(t *testing.T) {
@@ -145,8 +148,8 @@ func TestFlushRunsThroughShell(t *testing.T) {
 	if len(sawArgs) != 2 || sawArgs[0] != "-c" {
 		t.Errorf("flush args = %q, want [-c <script>]", sawArgs)
 	}
-	if len(sawArgs) == 2 && !strings.Contains(sawArgs[1], "ip mptcp endpoint flush") {
-		t.Errorf("flush script did not reach the shell:\n%s", sawArgs[1])
+	if len(sawArgs) == 2 && !strings.Contains(sawArgs[1], "mptcp-bonding-owned-endpoints") {
+		t.Errorf("ownership-safe teardown script did not reach the shell:\n%s", sawArgs[1])
 	}
 }
 

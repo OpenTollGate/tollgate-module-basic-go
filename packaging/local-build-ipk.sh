@@ -73,7 +73,7 @@ if [ "$ACTIVE_GO" != "go$GO_VERSION" ]; then
   fi
 fi
 
-TG_GIT_COMMIT="${TG_GIT_COMMIT:-$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || printf 'unknown\n')}"
+TG_GIT_COMMIT="${TG_GIT_COMMIT:-$(tg_git_commit)}"
 export TG_GIT_COMMIT
 
 echo "=== Building Go binaries (GOOS=linux GOARCH=$GOARCH, SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH) ==="
@@ -95,10 +95,12 @@ CGO_ENABLED=0 GOOS=linux GOARCH=$GOARCH GOARM=$GOARM GOMIPS=$GOMIPS \
 
 # The CVM control-plane daemon is likewise its own module. No version
 # ldflags: its build identity travels in the CEP-6 announcement's pubkey, and
-# no caller authenticates on a version string.
+# no caller authenticates on a version string. Strip-only -s -w like its
+# siblings (the SDK lane used to strip it for us via rstrip/sstrip; with
+# RSTRIP off in packaging/Makefile every lane strips its own).
 CGO_ENABLED=0 GOOS=linux GOARCH=$GOARCH GOARM=$GOARM GOMIPS=$GOMIPS \
   "$GO_BIN" build -C src/cmd/tollgate-cvm -o "$REPO_ROOT/bin/$COMPILE_KEY/tollgate-cvm" \
-  -trimpath -buildvcs=false
+  -trimpath -buildvcs=false -ldflags="-s -w"
 
 # #941: the rc5 package shipped a binary stamped from a lagged VERSION
 # file. Assert the stamp landed before any UPX pass hides the strings.
@@ -233,7 +235,7 @@ env \
   ARCH="$ARCH" \
   MAINTAINER="TollGate <tollgate@tollgate.me>" \
   LICENSE="GPL-3.0-only" \
-  DEPENDS="libc, nodogsplash, jq, ca-bundle, ip-full" \
+  DEPENDS="libc, nodogsplash, jq, ca-bundle, ip-full, iw-full" \
   PROVIDES="nodogsplash-files" \
   REPLACES="base-files" \
   DESCRIPTION="TollGate Basic Module for OpenWrt" \

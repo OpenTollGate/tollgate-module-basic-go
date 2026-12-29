@@ -160,7 +160,13 @@ printf 'Using ARTIFACT_DIR=%s\n' "$ARTIFACT_DIR"
 printf 'Artifact subdirectory=%s\n' "$ARTIFACT_SUBDIR"
 printf 'Build log path=%s\n' "$HOST_LOG_PATH"
 
-TG_GIT_COMMIT="$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || printf 'unknown\n')"
+# The commit stamp comes from the one derivation (tg_git_commit) and an
+# exported TG_GIT_COMMIT wins — the same precedence scripts/repro-test.sh
+# and packaging/local-build-ipk.sh give it. This line used to re-run git
+# itself, which in a clean-root copy (repro-test.sh's apk and sdk-parity
+# roots) yields "unknown" and makes the SDK package's binaries differ from
+# the normal build's for a reason that is not the SDK.
+TG_GIT_COMMIT="${TG_GIT_COMMIT:-$(tg_git_commit)}"
 export TG_GIT_COMMIT
 LDFLAGS="$(go_ldflags "$PACKAGE_VERSION")"
 CLI_LDFLAGS="$(cli_ldflags "$PACKAGE_VERSION")"
@@ -181,29 +187,26 @@ printf '%s\n' 'Building target binaries locally before invoking the OpenWrt SDK.
     env CGO_ENABLED=0 GOOS=linux GOARCH="$GOARCH" GOMIPS="$GOMIPS" GOARM="$GOARM" \
         "$GO_BIN" build -o "$STAGE_DIR/tollgate" -trimpath -buildvcs=false -ldflags="$CLI_LDFLAGS"
 )
-(
-    cd "$REPO_ROOT/src/cmd/tollgate-cvm"
-    # No version ldflags: the CVM daemon's build identity travels in the
-    # CEP-6 announcement's pubkey, not a stamped string — same as the
-    # twin stanza in packaging/local-build-ipk.sh. The SDK Makefile refuses
-    # to build without PREBUILT_CVM staged (packaging/Makefile), and this
-    # script is the stager — missing it broke every apk-lane build since
-    # the CVM daemon landed (local-build-ipk.sh was never affected).
-    env CGO_ENABLED=0 GOOS=linux GOARCH="$GOARCH" GOMIPS="$GOMIPS" GOARM="$GOARM" \
-        "$GO_BIN" build -o "$STAGE_DIR/tollgate-cvm" -trimpath -buildvcs=false
-)
 
 # The CVM control-plane daemon is its own module. Build it when the pinned
 # tree carries it (main does; older tags predate it), matching the feed's
-# presence-conditional CVM stanza. No version ldflags: the daemon's identity
-# travels in its CEP-6 announcement pubkey, and packaging/Makefile stages it
-# the same way as packaging/local-build-ipk.sh.
+# presence-conditional CVM stanza — the SDK Makefile refuses to build
+# without PREBUILT_CVM staged (packaging/Makefile), and this script is the
+# stager (an earlier unconditional copy of this stanza ran twice and would
+# have failed on exactly the old tags the condition exists for). No version
+# ldflags: the daemon's identity travels in its CEP-6 announcement pubkey,
+# not a stamped string. Strip-only -s -w, as in packaging/local-build-ipk.sh
+# and scripts/repro-test.sh: the SDK no longer rewrites staged binaries
+# (RSTRIP is off in packaging/Makefile), so the ~3 MB of symbols an
+# unstripped build carries would ship as-is.
 if [ -d "$REPO_ROOT/src/cmd/tollgate-cvm" ]; then
     (
         cd "$REPO_ROOT/src/cmd/tollgate-cvm"
         env CGO_ENABLED=0 GOOS=linux GOARCH="$GOARCH" GOMIPS="$GOMIPS" GOARM="$GOARM" \
-            "$GO_BIN" build -o "$STAGE_DIR/tollgate-cvm" -trimpath -buildvcs=false .
+            "$GO_BIN" build -o "$STAGE_DIR/tollgate-cvm" -trimpath -buildvcs=false -ldflags="-s -w" .
     )
+else
+    printf '%s\n' "NOTE: no src/cmd/tollgate-cvm in this tree - staging without the CVM daemon"
 fi
 
 # #941: the rc5 package shipped a binary stamped from a lagged VERSION

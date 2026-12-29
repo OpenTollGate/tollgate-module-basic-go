@@ -67,7 +67,7 @@ the ports so netstat liveness alone would read green; the #911 shape
 (apk-tools completing the transaction — package registered, service started,
 exit 1, guidance suppressed — despite the failing preinst); mapping
 mismatches; and crash-loop log signatures. Healthy fixtures stay green, so
-the controls are not tautologies. `SELFTESTRESULT total=18 ok=18 bad=0`,
+the controls are not tautologies. `SELFTESTRESULT total=19 ok=19 bad=0`,
 exit 0.
 
 ## The rc3 contract (and the remaining known-red)
@@ -100,6 +100,9 @@ The remaining known-reds are kept asserted on purpose:
   completes the transaction (package registered, service started, exit 1,
   guidance suppressed) despite the failing preinst. The check reports the
   observed shape verbatim and goes green only when apk actually refuses.
+  The same completed transaction runs the setup script on the still-pristine
+  device, so `contract:no-provisional-marker` also remains red as the direct
+  consequence of #911; it stays asserted and is never waived.
 
 A fence that cannot fail is decoration; the reds are shipped on purpose.
 

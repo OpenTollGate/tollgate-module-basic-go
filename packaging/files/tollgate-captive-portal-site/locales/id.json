@@ -60,7 +60,7 @@
   "access_granted_subtitle": "Anda sekarang memiliki {{purchased}} akses internet. Koneksi Anda aktif.",
   "access_duration_label": "Akses dibeli",
   "view_balance": "💰 Lihat Saldo",
-  "balance_link_hint": "Anda dapat memeriksa sisa saldo internet Anda kapan saja.",
+  "balance_link_hint": "Tandai halaman ini untuk memeriksa sisa saldo internet Anda nanti: {{url}}",
   "session_expired_title": "Sesi berakhir",
   "session_expired_message": "Akses internet Anda telah kedaluwarsa. Anda dapat mengulur lebih banyak waktu di sini — tidak perlu memutuskan sambungan.",
   "session_expired_buy_more": "Beli lebih banyak waktu",
@@ -170,5 +170,8 @@
   "LN008_label": "Mint sedang sibuk",
   "LN008_message": "Mint yang dipilih sedang sibuk. Coba lagi dalam beberapa detik.",
   "LN009_label": "Batas permintaan tercapai",
-  "LN009_message": "TollGate ini sedang sibuk. Coba lagi dalam beberapa detik."
+  "LN009_message": "TollGate ini sedang sibuk. Coba lagi dalam beberapa detik.",
+  "LN010_label": "Mint sedang ditutup",
+  "LN010_message": "Mint yang dipilih sedang ditutup dan tidak dapat membuat invoice. Pilih mint lain.",
+  "operator_identity": "Dioperasikan oleh seorang c08r4d0r — pseudonim bersama untuk operator TollGate. Dari “cobrador”, bahasa Spanyol dan Portugis untuk “pemungut biaya”."
 }

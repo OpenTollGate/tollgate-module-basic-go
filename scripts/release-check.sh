@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # release-check: the one-command pre-release gate (docs/release-process.md).
+# contract-exempt: the release-gate orchestrator — the binaries it compares are built by scripts/repro-test.sh, which carries the whole set; it compiles none itself
 #
 # It orchestrates the existing gates — it must never replace or relax one:
 # every check below is the same command CI or the runbook runs, and a failure
@@ -49,7 +50,7 @@ record() { # record <label> <status: PASS|FAIL|SKIP> <detail>
 
 run_go_battery() {
     if make go-battery >"$tmpdir/go-battery.log" 2>&1; then
-        record "Go battery" PASS "19 modules, gofmt/vet/build/-race"
+        record "Go battery" PASS "20 modules, gofmt/vet/build/-race"
     else
         record "Go battery" FAIL "see $tmpdir/go-battery.log"
     fi
