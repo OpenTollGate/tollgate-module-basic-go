@@ -87,6 +87,9 @@ func LoadIdentities(filePath string) (*IdentitiesConfig, error) {
 	return &identitiesConfig, nil
 }
 
+// SaveIdentities is the low-level writer for initialization/migration or an
+// exclusively owned file. Runtime mutations must use ConfigManager.UpdateIdentities
+// so concurrent writers serialize their read-modify-save-publish transaction.
 // SaveIdentities saves identities.json durably (writeFileDurably: temp +
 // fsync + rename): identities.json carries the Nostr signing key and the
 // operator's payout Lightning addresses, and a torn write here routes the

@@ -123,28 +123,8 @@ func (s *CLIServer) handleOwnerLightningSet(address string) CLIResponse {
 	if err := validateOwnerLightningAddress(address); err != nil {
 		return CLIResponse{Success: false, Error: err.Error(), Timestamp: time.Now()}
 	}
-	identities := s.configManager.GetIdentities()
-	if identities == nil {
-		return CLIResponse{Success: false, Error: "Identities configuration is not available", Timestamp: time.Now()}
-	}
-	found := false
-	for i := range identities.PublicIdentities {
-		if identities.PublicIdentities[i].Name == "owner" {
-			identities.PublicIdentities[i].LightningAddress = address
-			found = true
-			break
-		}
-	}
-	if !found {
-		identities.PublicIdentities = append(identities.PublicIdentities, config_manager.PublicIdentity{
-			Name: "owner", LightningAddress: address,
-		})
-	}
-	if err := config_manager.SaveIdentities(s.configManager.IdentitiesFilePath, identities); err != nil {
+	if err := s.configManager.SetOwnerLightningAddress(address); err != nil {
 		return CLIResponse{Success: false, Error: fmt.Sprintf("Failed to save owner Lightning address: %v", err), Timestamp: time.Now()}
-	}
-	if err := s.configManager.ReloadIdentities(); err != nil {
-		return CLIResponse{Success: false, Error: fmt.Sprintf("Owner Lightning address saved but reload failed: %v", err), Timestamp: time.Now()}
 	}
 	return CLIResponse{Success: true, Message: "Owner Lightning address saved", Timestamp: time.Now()}
 }
@@ -490,31 +470,20 @@ func (s *CLIServer) handleIdentitiesSave(jsonStr string) CLIResponse {
 	// that payload and sends it back here must not wipe the stored keys. An
 	// incoming empty key for a known name keeps the stored one; an incoming
 	// key (new identity, or an intentional rotation) is taken as given.
-	stored := s.configManager.GetIdentities()
-	storedKeys := make(map[string]string, len(stored.OwnedIdentities))
-	for _, owned := range stored.OwnedIdentities {
-		storedKeys[owned.Name] = owned.PrivateKey
-	}
-	for i := range identities.OwnedIdentities {
-		if identities.OwnedIdentities[i].PrivateKey == "" {
-			identities.OwnedIdentities[i].PrivateKey = storedKeys[identities.OwnedIdentities[i].Name]
+	if err := s.configManager.UpdateIdentities(func(stored *config_manager.IdentitiesConfig) error {
+		storedKeys := make(map[string]string, len(stored.OwnedIdentities))
+		for _, owned := range stored.OwnedIdentities {
+			storedKeys[owned.Name] = owned.PrivateKey
 		}
-	}
-
-	if err := config_manager.SaveIdentities(s.configManager.IdentitiesFilePath, &identities); err != nil {
-		return CLIResponse{
-			Success:   false,
-			Error:     fmt.Sprintf("Failed to save identities: %v", err),
-			Timestamp: time.Now(),
+		for i := range identities.OwnedIdentities {
+			if identities.OwnedIdentities[i].PrivateKey == "" {
+				identities.OwnedIdentities[i].PrivateKey = storedKeys[identities.OwnedIdentities[i].Name]
+			}
 		}
-	}
-
-	if err := s.configManager.ReloadIdentities(); err != nil {
-		return CLIResponse{
-			Success:   false,
-			Error:     fmt.Sprintf("Identities saved but reload failed: %v", err),
-			Timestamp: time.Now(),
-		}
+		*stored = identities
+		return nil
+	}); err != nil {
+		return CLIResponse{Success: false, Error: fmt.Sprintf("Failed to save identities: %v", err), Timestamp: time.Now()}
 	}
 
 	return CLIResponse{

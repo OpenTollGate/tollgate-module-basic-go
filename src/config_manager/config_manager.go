@@ -88,6 +88,8 @@ func (cm *ConfigManager) ReloadConfig() error {
 }
 
 func (cm *ConfigManager) ReloadIdentities() error {
+	cm.mu.Lock()
+	defer cm.mu.Unlock()
 	loaded, err := LoadIdentities(cm.IdentitiesFilePath)
 	if err != nil {
 		return err
@@ -95,10 +97,49 @@ func (cm *ConfigManager) ReloadIdentities() error {
 	if loaded == nil {
 		return fmt.Errorf("identities file %s is empty or missing", cm.IdentitiesFilePath)
 	}
-	cm.mu.Lock()
 	cm.identitiesConfig = loaded
-	cm.mu.Unlock()
 	return nil
+}
+
+// UpdateIdentities serializes read-modify-save-publish with every managed
+// identity writer. The callback must not call ConfigManager methods. Failed
+// mutation or persistence leaves the published snapshot unchanged.
+func (cm *ConfigManager) UpdateIdentities(update func(*IdentitiesConfig) error) error {
+	cm.mu.Lock()
+	defer cm.mu.Unlock()
+	return cm.updateIdentitiesLocked(update)
+}
+
+func (cm *ConfigManager) updateIdentitiesLocked(update func(*IdentitiesConfig) error) error {
+	if cm.identitiesConfig == nil {
+		return fmt.Errorf("identities configuration is not available")
+	}
+	candidate := *cm.identitiesConfig
+	candidate.PublicIdentities = append([]PublicIdentity(nil), candidate.PublicIdentities...)
+	candidate.OwnedIdentities = append([]OwnedIdentity(nil), candidate.OwnedIdentities...)
+	if err := update(&candidate); err != nil {
+		return err
+	}
+	if err := SaveIdentities(cm.IdentitiesFilePath, &candidate); err != nil {
+		return err
+	}
+	cm.identitiesConfig = &candidate
+	return nil
+}
+
+// SetOwnerLightningAddress changes only the owner's destination atomically.
+// Callers validate supported address syntax before entering this transaction.
+func (cm *ConfigManager) SetOwnerLightningAddress(address string) error {
+	return cm.UpdateIdentities(func(ids *IdentitiesConfig) error {
+		for i := range ids.PublicIdentities {
+			if ids.PublicIdentities[i].Name == "owner" {
+				ids.PublicIdentities[i].LightningAddress = address
+				return nil
+			}
+		}
+		ids.PublicIdentities = append(ids.PublicIdentities, PublicIdentity{Name: "owner", LightningAddress: address})
+		return nil
+	})
 }
 
 // GetInstallConfig returns the loaded install configuration.
