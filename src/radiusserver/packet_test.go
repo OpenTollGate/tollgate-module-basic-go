@@ -291,8 +291,8 @@ func TestHideRevealUserPasswordErrors(t *testing.T) {
 
 	for _, hidden := range [][]byte{
 		nil,
-		bytes.Repeat([]byte{1}, 15),  // not a multiple of 16
-		bytes.Repeat([]byte{1}, 144), // multiple of 16, over the limit
+		bytes.Repeat([]byte{1}, 15), // not a multiple of 16
+		bytes.Repeat([]byte{1}, MaxUserPasswordLen+16), // multiple of 16, over the limit
 	} {
 		if _, err := RevealUserPassword(secret, requestAuth, hidden); err == nil {
 			t.Fatalf("RevealUserPassword accepted a %d-octet hidden value", len(hidden))

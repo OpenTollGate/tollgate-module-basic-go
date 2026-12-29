@@ -49,8 +49,15 @@ const (
 	// MaxPacketLen is the RFC 2865 §3 cap: minimum size of an IP packet
 	// containing a RADIUS packet (4096 octets).
 	MaxPacketLen = 4096
-	// MaxUserPasswordLen is the RFC 2865 §5.2 cap for User-Password.
-	MaxUserPasswordLen = 128
+	// MaxUserPasswordLen caps the hidden User-Password value. RFC 2865 §5.2
+	// specifies 128 octets, but this server exists to carry a Cashu token in
+	// that field, and a compact token is ~230 octets — the 128-octet reading
+	// would reject the very credential the feature is for, as well as the
+	// 200-octet head of a split token. Deployed RADIUS servers (FreeRADIUS,
+	// radclient) accept up to the 253-octet attribute cap, so the limit here
+	// is 240: the largest whole number of 16-octet blocks that still fits a
+	// single attribute value.
+	MaxUserPasswordLen = 240
 	// MaxAttributeLen is the largest attribute value whose TLV fits the
 	// one-octet Length field (255 total − 2 header).
 	MaxAttributeLen = 253
