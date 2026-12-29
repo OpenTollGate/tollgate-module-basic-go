@@ -128,7 +128,7 @@ func TestClassifyStateTable(t *testing.T) {
 			want: StateCGNAT,
 		},
 		{
-			name: "a failing probe on a cgnat line is inbound_blocked, and the reason keeps the NAT address",
+			name: "a failing probe on a cgnat line is inbound_blocked, not masked by cgnat",
 			in:   Input{WAN4: []string{sharedV4Addr}, Echo: echo(publicV4, ""), Probe: probeFailed()},
 			want: StateInboundBlocked,
 		},
@@ -166,6 +166,26 @@ func TestClassifyStateTable(t *testing.T) {
 				Echo: echo(publicV4, globalV6), Probe: probeOK(),
 			},
 			want: StateDirectV6, reachable: true,
+		},
+		{
+			// The DS-Lite line with NO probe: the same addresses and echoes as
+			// the direct_v6 cases above, but nothing has completed a probe, so
+			// the v4 NAT diagnosis is the answer. This is the row that pins the
+			// precedence in the other direction — a probe is what changes it.
+			name: "dual-stack CGNAT with no probe at all is cgnat, not unverified",
+			in: Input{
+				WAN4: []string{privateV4}, WAN6: []string{globalV6},
+				Echo: echo(publicV4, globalV6),
+			},
+			want: StateCGNAT,
+		},
+		{
+			name: "dual-stack CGNAT with a probe that never completed is cgnat",
+			in: Input{
+				WAN4: []string{privateV4}, WAN6: []string{globalV6},
+				Echo: echo(publicV4, globalV6), Probe: probeNotRun(),
+			},
+			want: StateCGNAT,
 		},
 		{
 			name: "shared-space v4 with no global v6 is cgnat, not unverified",

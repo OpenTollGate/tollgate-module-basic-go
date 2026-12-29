@@ -96,7 +96,8 @@ Two precedence rules matter on real lines:
 - **A failing probe is reported, not masked.** When the probe completed and
   failed, the verdict is `inbound_blocked` even on a CGNAT line: the operator
   supplied evidence, and the command reports it rather than hiding it behind a
-  generic NAT verdict. The address read is still in the output.
+  generic NAT verdict. The addresses read are still in the JSON `wan4`/`wan6`
+  fields; the reason text carries the probe's own failure reason.
 - **A proven direct verdict in one family outranks the other family's NAT
   diagnosis.** A dual-stack CGNAT line (DS-Lite: private/shared IPv4 plus a
   native global IPv6) is genuinely reachable over v6, so a completed probe that
