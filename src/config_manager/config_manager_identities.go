@@ -124,6 +124,17 @@ func EnsureDefaultIdentities(filePath string) (*IdentitiesConfig, error) {
 	// A historic factory value was never a payout address selected by this
 	// router's owner. Clear it durably on read rather than continuing to route
 	// money there after upgrade. A real owner address is left untouched.
+	changed := false
+	// Migrate only the exact former factory developer destination. Custom
+	// destinations and all signing keys survive the upgrade unchanged.
+	for i := range identitiesConfig.PublicIdentities {
+		id := &identitiesConfig.PublicIdentities[i]
+		if id.Name == "c08r4d0r" && id.LightningAddress == "c3e23eb5e3d00f18b2f4f588@coinos.io" {
+			factory, _ := defaultIdentitiesConfig.GetPublicIdentity("c08r4d0r")
+			id.LightningAddress = factory.LightningAddress
+			changed = true
+		}
+	}
 	if owner, err := identitiesConfig.GetPublicIdentity("owner"); err == nil && owner.LightningAddress == LegacyOwnerLightningAddress {
 		for i := range identitiesConfig.PublicIdentities {
 			if identitiesConfig.PublicIdentities[i].Name == "owner" {
@@ -131,10 +142,13 @@ func EnsureDefaultIdentities(filePath string) (*IdentitiesConfig, error) {
 				break
 			}
 		}
+		changed = true
+		log.Printf("WARNING: clearing legacy owner payout placeholder; set the owner's Lightning address before keeping revenue")
+	}
+	if changed {
 		if err := SaveIdentities(filePath, &identitiesConfig); err != nil {
-			return nil, fmt.Errorf("clear legacy owner payout address: %w", err)
+			return nil, fmt.Errorf("migrate payout identities: %w", err)
 		}
-		log.Printf("WARNING: cleared legacy owner payout placeholder; set the owner's Lightning address before keeping revenue")
 	}
 	return &identitiesConfig, nil
 }

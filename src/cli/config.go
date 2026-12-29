@@ -3,8 +3,12 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"net"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/config_manager"
 )
@@ -105,21 +109,17 @@ func (s *CLIServer) handleConfigGet() CLIResponse {
 	}
 }
 
-// handleConfigApply converges every declared operator setting onto this router
-// on demand. The same work runs automatically after a config write and at
-// daemon start; this is the explicit "make the router match the file" verb,
-// for a hand-edited config.json.
 // handleOwnerLightningSet creates or updates the public owner identity without
 // requiring an operator or UI to rewrite unrelated identities (including the
-// merchant signing key). Address validity is established by the payout invoice
-// probe; this command records the requested LNURL/LN address only.
+// merchant signing key). Only user@host addresses are supported by src/lightning;
+// syntax is checked locally, while service availability requires an invoice probe.
 func (s *CLIServer) handleOwnerLightningSet(address string) CLIResponse {
 	if s.configManager == nil {
 		return CLIResponse{Success: false, Error: "Config manager not available", Timestamp: time.Now()}
 	}
 	address = strings.TrimSpace(address)
-	if address == "" {
-		return CLIResponse{Success: false, Error: "owner Lightning address must not be empty", Timestamp: time.Now()}
+	if err := validateOwnerLightningAddress(address); err != nil {
+		return CLIResponse{Success: false, Error: err.Error(), Timestamp: time.Now()}
 	}
 	identities := s.configManager.GetIdentities()
 	if identities == nil {
@@ -147,6 +147,58 @@ func (s *CLIServer) handleOwnerLightningSet(address string) CLIResponse {
 	return CLIResponse{Success: true, Message: "Owner Lightning address saved", Timestamp: time.Now()}
 }
 
+// validateOwnerLightningAddress mirrors the user@host input consumed by
+// GetInvoiceFromLightningAddress, which interpolates both parts into an HTTPS
+// URL. Reject URL delimiters rather than letting them change that request's
+// authority, path or query. This deliberately does not resolve DNS or fetch an
+// invoice, and does not claim that a syntactically valid destination is payable.
+func validateOwnerLightningAddress(address string) error {
+	invalid := fmt.Errorf("owner Lightning address must use user@host format (LNURLs and invoices are not supported)")
+	if strings.ContainsFunc(address, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+		return invalid
+	}
+	parts := strings.Split(address, "@")
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" || strings.ContainsAny(parts[0], "/\\?#%:") {
+		return invalid
+	}
+	u, err := url.Parse("https://" + parts[1])
+	if err != nil || u.Host != parts[1] || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || strings.ContainsAny(parts[1], "/\\?#%") {
+		return invalid
+	}
+	host := u.Hostname()
+	if host == "" {
+		return invalid
+	}
+	if port := u.Port(); port != "" {
+		n, err := strconv.Atoi(port)
+		if err != nil || n < 1 || n > 65535 {
+			return invalid
+		}
+	} else if strings.HasSuffix(u.Host, ":") {
+		return invalid
+	}
+	if net.ParseIP(host) == nil {
+		if strings.ContainsAny(u.Host, "[]") || len(host) > 253 {
+			return invalid
+		}
+		for _, label := range strings.Split(strings.TrimSuffix(host, "."), ".") {
+			if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+				return invalid
+			}
+			for _, r := range label {
+				if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-') {
+					return invalid
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// handleConfigApply converges every declared operator setting onto this router
+// on demand. The same work runs automatically after a config write and at
+// daemon start; this is the explicit "make the router match the file" verb,
+// for a hand-edited config.json.
 func (s *CLIServer) handleConfigApply() CLIResponse {
 	if s.configManager == nil {
 		return CLIResponse{
