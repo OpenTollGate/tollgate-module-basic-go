@@ -214,6 +214,16 @@ board_http_port()        { [ "$ENTRY_UI_MODE" = board ] && printf 8080 || printf
 board_https_port()       { [ "$ENTRY_UI_MODE" = board ] && printf 443  || printf 8443; }
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "$LOGFILE"; }
 
+warn_owner_lightning_unset() {
+    local identities owner
+    identities="/etc/tollgate/identities.json"
+    [ -r "$identities" ] || return 0
+    command -v jq >/dev/null 2>&1 || return 0
+    owner="$(jq -r '.public_identities[]? | select(.name == "owner") | .lightning_address // empty' "$identities" 2>/dev/null)"
+    [ -n "$owner" ] && return 0
+    log "WARNING: OWNER PAYOUT REQUIRED — set the owner's Lightning address in the TollGate admin board. Until it is set, all payouts are redirected to the dev split."
+}
+
 # Wallet storage policy — ONE declaration, sourced from the shared lib both
 # this script and the init script consume (see the lib's header). Bring-up is
 # idempotent and runs on BOTH branches below: an mmap-incapable overlay must
@@ -3367,6 +3377,8 @@ if [ "$BRANCH" != "FULL" ]; then
     # router takes effect without an operator restart (and so a fresh boot,
     # where procd has not started the service yet, is left untouched).
     converge_nodogsplash_runtime
+    warn_owner_lightning_unset
+
     if [ "$BRANCH" = "VERIFY_REPAIR" ]; then
         # A marker that records no orderable version is re-stamped with the
         # shipped one. Without this, a marker poisoned by #459
@@ -3425,6 +3437,7 @@ ensure_admin_tls_identity
 # boot this is a no-op (the service is not up yet; procd starts it once, with
 # the config committed above).
 converge_nodogsplash_runtime
+warn_owner_lightning_unset
 
 log "TollGate setup completed (version $SETUP_VERSION)"
 echo "$SETUP_VERSION" > "$SETUP_FLAG"

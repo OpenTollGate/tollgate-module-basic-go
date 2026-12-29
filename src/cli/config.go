@@ -3,8 +3,12 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"net"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/OpenTollGate/tollgate-module-basic-go/src/config_manager"
 )
@@ -13,7 +17,7 @@ func (s *CLIServer) handleConfigCommand(args []string, flags map[string]string) 
 	if len(args) == 0 {
 		return CLIResponse{
 			Success:   false,
-			Error:     "Config command requires a subcommand (get, set, apply, schema, transport-status, save, save-identities)",
+			Error:     "Config command requires a subcommand (get, set, set-owner-lightning, apply, schema, transport-status, save, save-identities)",
 			Timestamp: time.Now(),
 		}
 	}
@@ -31,6 +35,13 @@ func (s *CLIServer) handleConfigCommand(args []string, flags map[string]string) 
 			}
 		}
 		return s.handleConfigSet(args[1], args[2])
+	case "set-owner-lightning":
+		if len(args) < 2 {
+			return CLIResponse{
+				Success: false, Error: "config set-owner-lightning requires <lightning-address>", Timestamp: time.Now(),
+			}
+		}
+		return s.handleOwnerLightningSet(args[1])
 	case "apply":
 		return s.handleConfigApply()
 	case "schema":
@@ -58,7 +69,7 @@ func (s *CLIServer) handleConfigCommand(args []string, flags map[string]string) 
 	default:
 		return CLIResponse{
 			Success:   false,
-			Error:     fmt.Sprintf("Unknown config subcommand: %s (supported: get, set, apply, schema, transport-status, save, save-identities)", subcommand),
+			Error:     fmt.Sprintf("Unknown config subcommand: %s (supported: get, set, set-owner-lightning, apply, schema, transport-status, save, save-identities)", subcommand),
 			Timestamp: time.Now(),
 		}
 	}
@@ -91,12 +102,79 @@ func (s *CLIServer) handleConfigGet() CLIResponse {
 		Success: true,
 		Message: "Configuration retrieved",
 		Data: map[string]interface{}{
-			"config":     redactSecretFields(cfg),
-			"identities": redactIdentitySecrets(identities),
-			"secret_set": secretSet,
+			"config":              redactSecretFields(cfg),
+			"identities":          redactIdentitySecrets(identities),
+			"secret_set":          secretSet,
+			"owner_lightning_set": identities.OwnerLightningSet(),
 		},
 		Timestamp: time.Now(),
 	}
+}
+
+// handleOwnerLightningSet creates or updates the public owner identity without
+// requiring an operator or UI to rewrite unrelated identities (including the
+// merchant signing key). Only user@host addresses are supported by src/lightning;
+// syntax is checked locally, while service availability requires an invoice probe.
+func (s *CLIServer) handleOwnerLightningSet(address string) CLIResponse {
+	if s.configManager == nil {
+		return CLIResponse{Success: false, Error: "Config manager not available", Timestamp: time.Now()}
+	}
+	address = strings.TrimSpace(address)
+	if err := validateOwnerLightningAddress(address); err != nil {
+		return CLIResponse{Success: false, Error: err.Error(), Timestamp: time.Now()}
+	}
+	if err := s.configManager.SetOwnerLightningAddress(address); err != nil {
+		return CLIResponse{Success: false, Error: fmt.Sprintf("Failed to save owner Lightning address: %v", err), Timestamp: time.Now()}
+	}
+	return CLIResponse{Success: true, Message: "Owner Lightning address saved", Timestamp: time.Now()}
+}
+
+// validateOwnerLightningAddress mirrors the user@host input consumed by
+// GetInvoiceFromLightningAddress, which interpolates both parts into an HTTPS
+// URL. Reject URL delimiters rather than letting them change that request's
+// authority, path or query. This deliberately does not resolve DNS or fetch an
+// invoice, and does not claim that a syntactically valid destination is payable.
+func validateOwnerLightningAddress(address string) error {
+	invalid := fmt.Errorf("owner Lightning address must use user@host format (LNURLs and invoices are not supported)")
+	if strings.ContainsFunc(address, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+		return invalid
+	}
+	parts := strings.Split(address, "@")
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" || strings.ContainsAny(parts[0], "/\\?#%:") {
+		return invalid
+	}
+	u, err := url.Parse("https://" + parts[1])
+	if err != nil || u.Host != parts[1] || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || strings.ContainsAny(parts[1], "/\\?#%") {
+		return invalid
+	}
+	host := u.Hostname()
+	if host == "" {
+		return invalid
+	}
+	if port := u.Port(); port != "" {
+		n, err := strconv.Atoi(port)
+		if err != nil || n < 1 || n > 65535 {
+			return invalid
+		}
+	} else if strings.HasSuffix(u.Host, ":") {
+		return invalid
+	}
+	if net.ParseIP(host) == nil {
+		if strings.ContainsAny(u.Host, "[]") || len(host) > 253 {
+			return invalid
+		}
+		for _, label := range strings.Split(strings.TrimSuffix(host, "."), ".") {
+			if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+				return invalid
+			}
+			for _, r := range label {
+				if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-') {
+					return invalid
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // TransportCapabilities reports the runtime evidence the transport status
@@ -392,31 +470,20 @@ func (s *CLIServer) handleIdentitiesSave(jsonStr string) CLIResponse {
 	// that payload and sends it back here must not wipe the stored keys. An
 	// incoming empty key for a known name keeps the stored one; an incoming
 	// key (new identity, or an intentional rotation) is taken as given.
-	stored := s.configManager.GetIdentities()
-	storedKeys := make(map[string]string, len(stored.OwnedIdentities))
-	for _, owned := range stored.OwnedIdentities {
-		storedKeys[owned.Name] = owned.PrivateKey
-	}
-	for i := range identities.OwnedIdentities {
-		if identities.OwnedIdentities[i].PrivateKey == "" {
-			identities.OwnedIdentities[i].PrivateKey = storedKeys[identities.OwnedIdentities[i].Name]
+	if err := s.configManager.UpdateIdentities(func(stored *config_manager.IdentitiesConfig) error {
+		storedKeys := make(map[string]string, len(stored.OwnedIdentities))
+		for _, owned := range stored.OwnedIdentities {
+			storedKeys[owned.Name] = owned.PrivateKey
 		}
-	}
-
-	if err := config_manager.SaveIdentities(s.configManager.IdentitiesFilePath, &identities); err != nil {
-		return CLIResponse{
-			Success:   false,
-			Error:     fmt.Sprintf("Failed to save identities: %v", err),
-			Timestamp: time.Now(),
+		for i := range identities.OwnedIdentities {
+			if identities.OwnedIdentities[i].PrivateKey == "" {
+				identities.OwnedIdentities[i].PrivateKey = storedKeys[identities.OwnedIdentities[i].Name]
+			}
 		}
-	}
-
-	if err := s.configManager.ReloadIdentities(); err != nil {
-		return CLIResponse{
-			Success:   false,
-			Error:     fmt.Sprintf("Identities saved but reload failed: %v", err),
-			Timestamp: time.Now(),
-		}
+		*stored = identities
+		return nil
+	}); err != nil {
+		return CLIResponse{Success: false, Error: fmt.Sprintf("Failed to save identities: %v", err), Timestamp: time.Now()}
 	}
 
 	return CLIResponse{

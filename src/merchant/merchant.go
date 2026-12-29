@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"math/big"
 	"os"
 	"path/filepath"
 	"sort"
@@ -1579,62 +1580,139 @@ func fetchInvoiceWithRetry(lightningAddr string, amountSats uint64) (string, err
 	return "", lastErr
 }
 
-// processPayout pays the owner first, then reachable maintainers. Unreachable
-// recipients are skipped (their share stays in the wallet); the owner must be
-// reachable and paid before any maintainer. Payee failures don't fault the mint.
+type payoutRecipient struct {
+	identity  string
+	amount    uint64
+	factor    float64
+	lightning string
+	isOwner   bool
+}
+
+// allocatePayoutAmounts preserves absolute configured shares when an owner is
+// present. Only an unset owner normalizes the available dev split to the full
+// balance. Decimal rational arithmetic avoids uint64 overflow/float rounding at
+// large balances; zero factors never receive rounding remainder.
+func allocatePayoutAmounts(recipients []payoutRecipient, total uint64) bool {
+	factors := make([]*big.Rat, len(recipients))
+	sum := new(big.Rat)
+	ownerConfigured := false
+	for i, r := range recipients {
+		recipients[i].amount = 0
+		if math.IsNaN(r.factor) || math.IsInf(r.factor, 0) || r.factor < 0 || r.factor > 1 {
+			return false
+		}
+		factors[i], _ = new(big.Rat).SetString(strconv.FormatFloat(r.factor, 'f', -1, 64))
+		sum.Add(sum, factors[i])
+		ownerConfigured = ownerConfigured || r.isOwner
+	}
+	if sum.Sign() <= 0 || (ownerConfigured && sum.Cmp(big.NewRat(1, 1)) > 0) {
+		return false
+	}
+	var allocated uint64
+	amounts := make([]uint64, len(recipients))
+	for i := range recipients {
+		share := new(big.Rat).Mul(new(big.Rat).SetInt(new(big.Int).SetUint64(total)), factors[i])
+		if !ownerConfigured {
+			share.Quo(share, sum)
+		} else {
+			share.Add(share, big.NewRat(1, 2))
+		} // existing nearest-sat split
+		amount := new(big.Int).Quo(share.Num(), share.Denom())
+		if !amount.IsUint64() || amount.Uint64() > total-allocated {
+			return false
+		}
+		amounts[i] = amount.Uint64()
+		allocated += amounts[i]
+	}
+	if !ownerConfigured {
+		for i := 0; allocated < total; i = (i + 1) % len(recipients) {
+			if factors[i].Sign() > 0 {
+				amounts[i]++
+				allocated++
+			}
+		}
+	}
+	for i := range recipients {
+		recipients[i].amount = amounts[i]
+	}
+	return true
+}
+
+// processPayout pays a configured owner first, then reachable maintainers. If
+// the owner has not supplied a Lightning address, the entire payout is split
+// across the configured maintainer identities instead. An owner that is set but
+// unreachable remains a hard stop: do not make a temporary delivery failure
+// permanently change the operator's agreed split.
 func (m *Merchant) processPayout(mintConfig config_manager.MintConfig) {
 	balance := m.tollwallet.GetBalanceByMint(mintConfig.URL)
+	var identities *config_manager.IdentitiesConfig
+	if balance >= mintConfig.MinPayoutAmount && balance > mintConfig.MinBalance {
+		identities = m.configManager.GetIdentities()
+	}
+	m.processPayoutWith(mintConfig, balance, identities, fetchInvoiceWithRetry, m.PayoutShare)
+}
 
+// processPayoutWith keeps routing tests deterministic without replacing wallet
+// internals or using live invoices. The only money-moving boundary is pay.
+func (m *Merchant) processPayoutWith(mintConfig config_manager.MintConfig, balance uint64, identities *config_manager.IdentitiesConfig,
+	probe func(string, uint64) (string, error), pay func(config_manager.MintConfig, uint64, string) error) {
 	if balance < mintConfig.MinPayoutAmount {
 		log.Printf("Skipping payout %s, Balance %d does not meet threshold of %d", mintConfig.URL, balance, mintConfig.MinPayoutAmount)
 		return
 	}
-
 	if balance <= mintConfig.MinBalance {
 		log.Printf("Skipping payout %s, Balance %d does not exceed min_balance %d", mintConfig.URL, balance, mintConfig.MinBalance)
 		return
 	}
 	aimedPaymentAmount := balance - mintConfig.MinBalance
-
-	identities := m.configManager.GetIdentities()
 	if identities == nil {
 		return
 	}
 
-	// Build the recipient list in config order.
-	type recipient struct {
-		identity  string
-		amount    uint64
-		lightning string
-		isOwner   bool
-	}
-	var recipients []recipient
+	var recipients []payoutRecipient
+	ownerConfigured := false
 	for _, ps := range m.config.ProfitShare {
-		amt := uint64(math.Round(float64(aimedPaymentAmount) * ps.Factor))
-		if amt == 0 {
-			log.Printf("Skipping payout for %s: aimedAmount rounded to 0 (aimedPaymentAmount=%d, factor=%.4f)", ps.Identity, aimedPaymentAmount, ps.Factor)
-			continue
-		}
 		id, err := identities.GetPublicIdentity(ps.Identity)
 		if err != nil {
-			log.Printf("Warning: Could not find public identity for profit share %q: %v", ps.Identity, err)
+			if ps.Identity == "owner" {
+				continue // an absent owner means the dev split receives the full payout.
+			}
+			log.Printf("WARNING: payout %s: public identity %q is missing; excluded from this cycle's recipients", mintConfig.URL, ps.Identity)
 			continue
 		}
-		recipients = append(recipients, recipient{
-			identity:  ps.Identity,
-			amount:    amt,
-			lightning: id.LightningAddress,
-			isOwner:   ps.Identity == "owner",
+		address := strings.TrimSpace(id.LightningAddress)
+		if address == "" {
+			if ps.Identity == "owner" {
+				continue
+			}
+			log.Printf("WARNING: payout %s: public identity %q has no Lightning address; excluded from this cycle's recipients", mintConfig.URL, ps.Identity)
+			continue
+		}
+		if ps.Identity == "owner" {
+			ownerConfigured = true
+		}
+		recipients = append(recipients, payoutRecipient{
+			identity: ps.Identity, factor: ps.Factor, lightning: address, isOwner: ps.Identity == "owner",
 		})
 	}
 	if len(recipients) == 0 {
 		return
 	}
+	if !ownerConfigured {
+		log.Printf("WARNING: payout %s: owner Lightning address is not set; redirecting the full payout to configured dev-split identities", mintConfig.URL)
+	}
 
-	// Phase 1 — reachability probe.
-	reachable := make([]recipient, 0, len(recipients))
+	if !allocatePayoutAmounts(recipients, aimedPaymentAmount) {
+		log.Printf("WARNING: payout %s: invalid or over-budget allocation; no payouts attempted", mintConfig.URL)
+		return
+	}
+
+	reachable := make([]payoutRecipient, 0, len(recipients))
 	for _, r := range recipients {
-		if _, err := fetchInvoiceWithRetry(r.lightning, r.amount); err != nil {
+		if r.amount == 0 {
+			continue
+		}
+		if _, err := probe(r.lightning, r.amount); err != nil {
 			log.Printf("Payout %s: %s unreachable (no invoice after %d attempts: %v) — skipping, share stays in wallet",
 				mintConfig.URL, r.identity, payoutInvoiceRetries, err)
 			continue
@@ -1642,34 +1720,32 @@ func (m *Merchant) processPayout(mintConfig config_manager.MintConfig) {
 		reachable = append(reachable, r)
 	}
 
-	// Phase 2 — owner must be reachable and paid first.
-	var owner *recipient
-	for i := range reachable {
-		if reachable[i].isOwner {
-			owner = &reachable[i]
-			break
+	if ownerConfigured {
+		var owner *payoutRecipient
+		for i := range reachable {
+			if reachable[i].isOwner {
+				owner = &reachable[i]
+				break
+			}
+		}
+		if owner == nil {
+			log.Printf("Payout %s: configured owner is unreachable — aborting all payouts this cycle", mintConfig.URL)
+			return
+		}
+		if err := pay(mintConfig, owner.amount, owner.lightning); err != nil {
+			log.Printf("Payout %s: owner payout failed (%v) — aborting dev-split payouts; e-cash retained", mintConfig.URL, err)
+			return
 		}
 	}
-	if owner == nil {
-		log.Printf("Payout %s: owner is unreachable — aborting all payouts this cycle", mintConfig.URL)
-		return
-	}
-	if err := m.PayoutShare(mintConfig, owner.amount, owner.lightning); err != nil {
-		log.Printf("Payout %s: owner payout failed (%v) — aborting dev-split payouts; e-cash retained", mintConfig.URL, err)
-		return
-	}
 
-	// Phase 3 — reachable maintainers.
 	for _, r := range reachable {
 		if r.isOwner {
 			continue
 		}
-		if err := m.PayoutShare(mintConfig, r.amount, r.lightning); err != nil {
+		if err := pay(mintConfig, r.amount, r.lightning); err != nil {
 			log.Printf("Payout %s: payout to %s failed (%v) — e-cash retained for next cycle", mintConfig.URL, r.identity, err)
-			continue
 		}
 	}
-
 	log.Printf("Payout completed for mint %s", mintConfig.URL)
 }
 

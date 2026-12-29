@@ -29,7 +29,6 @@ func SetDotPath(cm *ConfigManager, key, value string) error {
 	defer cm.mu.Unlock()
 
 	cfg := cm.config
-	identities := cm.identitiesConfig
 
 	parts := strings.Split(key, ".")
 	if len(parts) == 0 {
@@ -44,11 +43,9 @@ func SetDotPath(cm *ConfigManager, key, value string) error {
 		if len(rest) == 0 {
 			return fmt.Errorf("cannot replace entire identities object; use specific fields")
 		}
-		err := setFieldReflect(reflect.ValueOf(identities).Elem(), rest, value)
-		if err != nil {
-			return err
-		}
-		return SaveIdentities(cm.IdentitiesFilePath, identities)
+		return cm.updateIdentitiesLocked(func(identities *IdentitiesConfig) error {
+			return setFieldReflect(reflect.ValueOf(identities).Elem(), rest, value)
+		})
 	default:
 		// Validate a prospective copy before saving. Relationship rules (such as
 		// udp_over_bond requiring mptcp_fips) span fields and cannot be expressed

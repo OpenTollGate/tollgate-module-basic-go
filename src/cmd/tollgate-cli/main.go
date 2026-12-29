@@ -589,6 +589,16 @@ Examples:
 	},
 }
 
+var configSetOwnerLightningCmd = &cobra.Command{
+	Use:   "set-owner-lightning <address>",
+	Short: "Set the owner's payout Lightning address",
+	Long:  "Update the owner's payout Lightning address through the running service.",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return sendCommandAndDisplay("config", []string{"set-owner-lightning", args[0]}, nil)
+	},
+}
+
 var configSchemaCmd = &cobra.Command{
 	Use:   "schema",
 	Short: "Get configuration schema",
@@ -735,7 +745,7 @@ func init() {
 	privateCmd.AddCommand(privateStatusCmd, privateEnableCmd, privateDisableCmd, privateRenameCmd, privateSetPasswordCmd, privateSetEncryptionCmd, privateSetAddressCmd)
 	networkCmd.AddCommand(privateCmd, networkAddressPlanCmd)
 	upstreamCmd.AddCommand(upstreamScanCmd, upstreamConnectCmd, upstreamListCmd, upstreamRemoveCmd, upstreamKnownCmd, upstreamStatusCmd, upstreamDisconnectCmd)
-	configCmd.AddCommand(configGetCmd, configSetCmd, configApplyCmd, configSchemaCmd, configTransportStatusCmd, configSaveCmd, configSaveIdentitiesCmd)
+	configCmd.AddCommand(configGetCmd, configSetCmd, configSetOwnerLightningCmd, configApplyCmd, configSchemaCmd, configTransportStatusCmd, configSaveCmd, configSaveIdentitiesCmd)
 	rootCmd.AddCommand(walletCmd, networkCmd, upstreamCmd, statusCmd, versionCmd, startCmd, stopCmd, restartCmd, logsCmd, configCmd, healthCmd)
 	rootCmd.AddCommand(genManCmd)
 }

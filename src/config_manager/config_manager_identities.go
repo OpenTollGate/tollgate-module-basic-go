@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 
 	"github.com/nbd-wtf/go-nostr"
 )
@@ -29,6 +30,11 @@ type PublicIdentity struct {
 	LightningAddress string `json:"lightning_address,omitempty"`
 }
 
+// LegacyOwnerLightningAddress was a package placeholder, not an operator's
+// destination. Existing configurations carrying it are migrated to an unset
+// owner so that funds cannot be sent to a destination the operator never chose.
+const LegacyOwnerLightningAddress = "tollgate@minibits.cash"
+
 // NewDefaultIdentitiesConfig creates an IdentitiesConfig with default values.
 func NewDefaultIdentitiesConfig() *IdentitiesConfig {
 	merchantPrivateKey := nostr.GeneratePrivateKey()
@@ -45,7 +51,7 @@ func NewDefaultIdentitiesConfig() *IdentitiesConfig {
 			{
 				Name:             "c08r4d0r",
 				PubKey:           "not currently used",
-				LightningAddress: "c3e23eb5e3d00f18b2f4f588@coinos.io",
+				LightningAddress: "npub1c4n9zy3ard6j4920fxect6wa56lyc3jst784fcclvtm27gd4vd7sr75lv2@npubx.cash",
 			},
 			{
 				Name:             "amperstrand",
@@ -56,11 +62,6 @@ func NewDefaultIdentitiesConfig() *IdentitiesConfig {
 				Name:             "origami74",
 				PubKey:           "not currently used",
 				LightningAddress: "iwillnot@getalby.com",
-			},
-			{
-				Name:             "owner",
-				PubKey:           "not currently used",
-				LightningAddress: "tollgate@minibits.cash",
 			},
 		},
 	}
@@ -86,6 +87,9 @@ func LoadIdentities(filePath string) (*IdentitiesConfig, error) {
 	return &identitiesConfig, nil
 }
 
+// SaveIdentities is the low-level writer for initialization/migration or an
+// exclusively owned file. Runtime mutations must use ConfigManager.UpdateIdentities
+// so concurrent writers serialize their read-modify-save-publish transaction.
 // SaveIdentities saves identities.json durably (writeFileDurably: temp +
 // fsync + rename): identities.json carries the Nostr signing key and the
 // operator's payout Lightning addresses, and a torn write here routes the
@@ -119,7 +123,48 @@ func EnsureDefaultIdentities(filePath string) (*IdentitiesConfig, error) {
 		}
 		return defaultIdentitiesConfig, SaveIdentities(filePath, defaultIdentitiesConfig)
 	}
+
+	// A historic factory value was never a payout address selected by this
+	// router's owner. Clear it durably on read rather than continuing to route
+	// money there after upgrade. A real owner address is left untouched.
+	changed := false
+	// Migrate only the exact former factory developer destination. Custom
+	// destinations and all signing keys survive the upgrade unchanged.
+	for i := range identitiesConfig.PublicIdentities {
+		id := &identitiesConfig.PublicIdentities[i]
+		if id.Name == "c08r4d0r" && id.LightningAddress == "c3e23eb5e3d00f18b2f4f588@coinos.io" {
+			factory, _ := defaultIdentitiesConfig.GetPublicIdentity("c08r4d0r")
+			id.LightningAddress = factory.LightningAddress
+			changed = true
+		}
+	}
+	if owner, err := identitiesConfig.GetPublicIdentity("owner"); err == nil && owner.LightningAddress == LegacyOwnerLightningAddress {
+		for i := range identitiesConfig.PublicIdentities {
+			if identitiesConfig.PublicIdentities[i].Name == "owner" {
+				identitiesConfig.PublicIdentities[i].LightningAddress = ""
+				break
+			}
+		}
+		changed = true
+		log.Printf("WARNING: clearing legacy owner payout placeholder; set the owner's Lightning address before keeping revenue")
+	}
+	if changed {
+		if err := SaveIdentities(filePath, &identitiesConfig); err != nil {
+			return nil, fmt.Errorf("migrate payout identities: %w", err)
+		}
+	}
 	return &identitiesConfig, nil
+}
+
+// OwnerLightningSet reports whether the operator has configured a non-empty
+// payout Lightning address. It deliberately exposes only setup state, never an
+// address, to untrusted portal clients.
+func (ic *IdentitiesConfig) OwnerLightningSet() bool {
+	if ic == nil {
+		return false
+	}
+	owner, err := ic.GetPublicIdentity("owner")
+	return err == nil && strings.TrimSpace(owner.LightningAddress) != ""
 }
 
 // GetPublicIdentity retrieves a PublicIdentity by name.

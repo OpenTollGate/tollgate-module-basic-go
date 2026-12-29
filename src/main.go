@@ -559,6 +559,21 @@ func getTollgatePaths() (configPath, installPath, identitiesPath string) {
 	return
 }
 
+// warnOwnerPayoutUnset makes an unconfigured revenue destination visible at
+// every service start. Payout handling remains safe: while unset, the configured
+// dev split receives the full payout rather than silently retaining it.
+func warnOwnerPayoutUnset(cm *config_manager.ConfigManager) {
+	identities := cm.GetIdentities()
+	if identities == nil {
+		mainLogger.Warn("OWNER PAYOUT REQUIRED: identities are unavailable; set the owner's Lightning address before accepting revenue")
+		return
+	}
+	owner, err := identities.GetPublicIdentity("owner")
+	if err != nil || strings.TrimSpace(owner.LightningAddress) == "" {
+		mainLogger.Warn("OWNER PAYOUT REQUIRED: set the owner's Lightning address in the admin board; until then all payouts are redirected to the dev split")
+	}
+}
+
 func InitializeGlobalLogger(logLevel string) {
 	level, err := logrus.ParseLevel(strings.ToLower(logLevel))
 	if err != nil {
@@ -614,6 +629,7 @@ func init() {
 	mainConfig = configManager.GetConfig()
 
 	InitializeGlobalLogger(mainConfig.LogLevel)
+	warnOwnerPayoutUnset(configManager)
 
 	if mainConfig.RedirectURL != "" {
 		delaySeconds := mainConfig.AuthDelaySeconds
@@ -1319,6 +1335,19 @@ func handler(w http.ResponseWriter, r *http.Request) {
 
 	mainLogger.WithField("mac", mac).Debug("MAC address resolved")
 	fmt.Fprint(w, "mac=", mac)
+}
+
+// handleOwnerPayoutStatus exposes only whether the operator has configured a
+// payout destination. The guest portal uses this to explain the temporary dev
+// split; it never learns the operator's Lightning address.
+func handleOwnerPayoutStatus(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	set := false
+	if configManager != nil {
+		identities := configManager.GetIdentities()
+		set = identities != nil && identities.OwnerLightningSet()
+	}
+	_ = json.NewEncoder(w).Encode(map[string]bool{"owner_lightning_set": set})
 }
 
 func handleDetails(w http.ResponseWriter, r *http.Request) {
@@ -2125,6 +2154,8 @@ func registerAPIHandlers(mux *http.ServeMux) {
 		mainLogger.WithField("remote_addr", r.RemoteAddr).Debug("Hit /whoami endpoint")
 		CorsMiddleware(handler)(w, r)
 	})
+
+	mux.HandleFunc("/owner-payout-status", CorsMiddleware(handleOwnerPayoutStatus))
 
 	mux.HandleFunc("/ln-invoice", func(w http.ResponseWriter, r *http.Request) {
 		mainLogger.WithField("remote_addr", r.RemoteAddr).Debug("Hit /ln-invoice endpoint")
