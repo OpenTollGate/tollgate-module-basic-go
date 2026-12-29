@@ -364,6 +364,18 @@ func GetConfigSchema() []FieldSchema {
 			},
 		},
 		{
+			Name: "Radius", JSONKey: "radius", Type: "object",
+			Description: "Optional opt-in RADIUS responder: Cashu ecash presented as the RADIUS credential, so any WPA2-Enterprise AP, 802.1X switch, PPPoE/BNG NAS, or VPN concentrator can become a TollGate without replacing hardware. Disabled by default and independent of the base TollGate path: radius.enabled=false changes nothing and opens no port. Binds to loopback by default; a shared secret never lives in this file.",
+			Required:    false, Editable: true,
+			Children: []FieldSchema{
+				{Name: "Enabled", JSONKey: "enabled", Type: "bool", Description: "Enable the opt-in RADIUS responder (default false)", Default: false, Required: false, Editable: true},
+				{Name: "Listen", JSONKey: "listen", Type: "string", Description: "UDP listen address for the responder. Default 127.0.0.1:1812 keeps it off every external interface until the operator names one.", Default: "127.0.0.1:1812", Required: false, Editable: true},
+				{Name: "SecretsFile", JSONKey: "secrets_file", Type: "string", Description: "Path to the per-NAS shared-secret file (0600, root-readable). Empty means no secrets and no service.", Default: "", Required: false, Editable: true},
+				{Name: "Mode", JSONKey: "mode", Type: "string", Description: "Authentication mode. pap is the only supported mode; RadSec is a later, feature-flagged addition and is not selectable here.", Default: "pap", Required: false, Editable: true, Enum: []string{"pap"}},
+				{Name: "SessionUnit", JSONKey: "session_unit", Type: "string", Description: "Which amount the Access-Accept Session-Timeout is derived from. time is the only supported unit; byte-metered sessions are a later addition.", Default: "time", Required: false, Editable: true, Enum: []string{"time"}},
+			},
+		},
+		{
 			Name: "ClosingMintMigration", JSONKey: "closing_mint_migration", Type: "object",
 			Description: "Guarded migration of funds held at a closing/sunset Cashu mint (opt-in auto_migrate; destination defaults to owner lightning_address)", Required: false, Editable: true,
 			Children: []FieldSchema{
