@@ -5,3 +5,4 @@
   RADIUS PAP, so no working wireless integration or physical evidence is
   claimed. The guide links the implementation and attribution PRs and keeps
   enablement explicitly off by default.
+  ([#1409](https://github.com/OpenTollGate/tollgate-module-basic-go/pull/1409))
