@@ -48,10 +48,21 @@ var ingressStatusCmd = &cobra.Command{
 The verdict is a state, never a yes/no: direct_v4 or direct_v6 when an external
 echo agrees and a COMPLETED inbound probe connected back, cgnat when the WAN
 address is RFC 6598 shared space or a private address the echo contradicts,
-no_global_address when only private, link-local or ULA addresses exist,
+no_global_address when only private, link-local, documentation or ULA
+addresses exist,
 inbound_unverified when an address exists but no probe has completed,
 inbound_blocked when a completed probe failed, and unknown when the uplink
 could not be read or the answer cannot be established.
+
+Precedence: a failing completed probe is reported as inbound_blocked even on a
+CGNAT line (evidence is not masked), and a completed probe that the IPv6 echo
+confirms yields direct_v6 even when the IPv4 side is carrier-NAT'd — dual-stack
+DS-Lite lines really are reachable over v6. A probe with no agreeing echo never
+outranks cgnat.
+
+Branch on the "reachable" field or the exit status, not on state == "cgnat":
+an RFC 1918 WAN address with no contradicting echo is no_global_address and is
+just as unpublishable.
 
 inbound_unverified is NOT reachable. Only a completed external probe may yield a
 reachable verdict — a successful bind and a configured forward never do.

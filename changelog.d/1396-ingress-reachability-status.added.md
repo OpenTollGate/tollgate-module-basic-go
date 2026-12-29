@@ -13,4 +13,5 @@
   **and** exits non-zero on a non-reachable verdict, mirroring `ssl covers`, so
   a shell can branch on it. See
   [docs/ingress-reachability.md](docs/ingress-reachability.md) — nothing has
-  been probed on real hardware yet, and the doc says so.
+  been probed on real hardware yet, and the doc says so
+  ([#1396](https://github.com/OpenTollGate/tollgate-module-basic-go/pull/1396)).

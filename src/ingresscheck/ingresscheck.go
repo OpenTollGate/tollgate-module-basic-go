@@ -168,6 +168,46 @@ func Classify(in Input) Verdict {
 		}
 	}
 
+	if in.Probe != nil && in.Probe.Completed && !in.Probe.InboundOK {
+		return Verdict{
+			State:  StateInboundBlocked,
+			Reason: probeReason("a completed inbound probe failed", in.Probe),
+		}
+	}
+
+	// A completed, echo-confirmed direct verdict in EITHER family wins over the
+	// v4 cgnat diagnosis. Dual-stack CGNAT lines (DS-Lite) are common: the v4
+	// side is carrier-NAT'd while a native global IPv6 is genuinely reachable,
+	// and reporting "no inbound connection can be published on this line" for
+	// such a line is simply false. Only the v4 side is diagnosed as NAT'd; the
+	// reachable address is the v6 one the probe confirmed.
+	//
+	// Note what this does NOT do: it does not let a probe alone (no agreeing
+	// echo) outrank cgnat, and it does not weaken the "a bind or a forward is
+	// not evidence" rule — both direct branches still require a completed,
+	// successful probe AND an echo naming the address.
+	if in.Probe != nil && in.Probe.Completed && in.Probe.InboundOK {
+		if addrs.globalV6 != "" && echoAgrees(addrs.globalV6, in.Echo, true) {
+			return Verdict{
+				State:     StateDirectV6,
+				Reachable: true,
+				Reason: fmt.Sprintf("the external echo agrees on %s and a completed probe connected back over it",
+					addrs.globalV6),
+			}
+		}
+		if addrs.globalV4 != "" && echoAgrees(addrs.globalV4, in.Echo, false) {
+			return Verdict{
+				State:     StateDirectV4,
+				Reachable: true,
+				Reason: fmt.Sprintf("the external echo agrees on %s and a completed probe connected back over it",
+					addrs.globalV4),
+			}
+		}
+	}
+
+	// No direct verdict survived, so the v4 NAT diagnosis is the answer: a line
+	// whose only addresses are shared or contradicted private space cannot be
+	// published on at all. Say so and stop.
 	if addrs.sharedV4 != "" {
 		return Verdict{
 			State: StateCGNAT,
@@ -183,18 +223,11 @@ func Classify(in Input) Verdict {
 		}
 	}
 
-	if in.Probe != nil && in.Probe.Completed && !in.Probe.InboundOK {
-		return Verdict{
-			State:  StateInboundBlocked,
-			Reason: probeReason("a completed inbound probe failed", in.Probe),
-		}
-	}
-
 	if addrs.globalV4 == "" && addrs.globalV6 == "" {
 		return Verdict{
 			State: StateNoGlobalAddress,
 			Reason: fmt.Sprintf("the WAN interfaces carry no global address (read: %s): only private, "+
-				"link-local or ULA addresses exist", addrs.summary()),
+				"link-local, documentation or ULA addresses exist", addrs.summary()),
 		}
 	}
 
@@ -203,23 +236,6 @@ func Classify(in Input) Verdict {
 			State: StateInboundUnverified,
 			Reason: fmt.Sprintf("the WAN interface carries %s, but no completed inbound probe has been supplied: "+
 				"an address is not evidence that inbound connections arrive", addrs.globalSummary()),
-		}
-	}
-
-	if addrs.globalV6 != "" && echoAgrees(addrs.globalV6, in.Echo, true) {
-		return Verdict{
-			State:     StateDirectV6,
-			Reachable: true,
-			Reason: fmt.Sprintf("the external echo agrees on %s and a completed probe connected back over it",
-				addrs.globalV6),
-		}
-	}
-	if addrs.globalV4 != "" && echoAgrees(addrs.globalV4, in.Echo, false) {
-		return Verdict{
-			State:     StateDirectV4,
-			Reachable: true,
-			Reason: fmt.Sprintf("the external echo agrees on %s and a completed probe connected back over it",
-				addrs.globalV4),
 		}
 	}
 
@@ -309,16 +325,32 @@ func classifyAddresses(in Input) addressFacts {
 }
 
 // isPublicV4 reports whether an IPv4 address is one an outside host could
-// reach: global unicast, not RFC 1918, not RFC 6598, not link-local.
+// reach: global unicast, not RFC 1918, not RFC 6598, not link-local, and not
+// the reserved ranges Go's netip does NOT cover — RFC 5737 documentation space
+// and RFC 2544 benchmark space are global unicast by every stdlib test, so a
+// naive predicate would report them as publishable.
 func isPublicV4(addr netip.Addr) bool {
-	return addr.IsGlobalUnicast() && !addr.IsPrivate() && !addr.IsLinkLocalUnicast() && !sharedV4.Contains(addr)
+	if !addr.IsGlobalUnicast() || addr.IsPrivate() || addr.IsLinkLocalUnicast() || sharedV4.Contains(addr) {
+		return false
+	}
+	for _, reserved := range []string{"192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "198.18.0.0/15"} {
+		if netip.MustParsePrefix(reserved).Contains(addr) {
+			return false
+		}
+	}
+	return true
 }
+
+// documentationV6 is RFC 3849 documentation space: global unicast by address
+// type, and never a publishable address.
+var documentationV6 = netip.MustParsePrefix("2001:db8::/32")
 
 // isGlobalV6 reports whether an IPv6 address is global-scope. A ULA (fc00::/7)
 // is global unicast by address type but is not reachable from outside, which
-// is why it is excluded explicitly.
+// is why it is excluded explicitly; so is documentation space.
 func isGlobalV6(addr netip.Addr) bool {
-	return addr.IsGlobalUnicast() && !addr.IsPrivate() && !addr.IsLinkLocalUnicast() && !addr.IsLoopback()
+	return addr.IsGlobalUnicast() && !addr.IsPrivate() && !addr.IsLinkLocalUnicast() &&
+		!addr.IsLoopback() && !documentationV6.Contains(addr)
 }
 
 // parseAddr accepts a bare address or the CIDR spelling uci stores

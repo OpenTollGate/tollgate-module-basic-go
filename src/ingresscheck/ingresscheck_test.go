@@ -2,7 +2,10 @@ package ingresscheck
 
 import (
 	"encoding/json"
+	"fmt"
+	"net/netip"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -125,9 +128,9 @@ func TestClassifyStateTable(t *testing.T) {
 			want: StateCGNAT,
 		},
 		{
-			name: "cgnat outranks a failing probe: the line is already diagnosed",
+			name: "a failing probe on a cgnat line is inbound_blocked, and the reason keeps the NAT address",
 			in:   Input{WAN4: []string{sharedV4Addr}, Echo: echo(publicV4, ""), Probe: probeFailed()},
-			want: StateCGNAT,
+			want: StateInboundBlocked,
 		},
 		{
 			name: "only a private IPv4 and no echo is no_global_address",
@@ -143,6 +146,42 @@ func TestClassifyStateTable(t *testing.T) {
 			name: "only a link-local IPv6 is no_global_address",
 			in:   Input{WAN6: []string{linkLocalV6}},
 			want: StateNoGlobalAddress,
+		},
+		{
+			// A dual-stack CGNAT line (DS-Lite): the v4 side is NAT'd, but a
+			// completed probe connected back over a native global IPv6. The v4
+			// cgnat diagnosis must NOT veto a proven v6 reachability — the doc
+			// promises direct_v6 for exactly these inputs.
+			name: "private v4 with a contradicting echo, but a proven global v6 is direct_v6",
+			in: Input{
+				WAN4: []string{privateV4}, WAN6: []string{globalV6},
+				Echo: echo(publicV4, globalV6), Probe: probeOK(),
+			},
+			want: StateDirectV6, reachable: true,
+		},
+		{
+			name: "RFC 6598 v4 with a contradicting echo, but a proven global v6 is direct_v6",
+			in: Input{
+				WAN4: []string{sharedV4Addr}, WAN6: []string{globalV6},
+				Echo: echo(publicV4, globalV6), Probe: probeOK(),
+			},
+			want: StateDirectV6, reachable: true,
+		},
+		{
+			name: "shared-space v4 with no global v6 is cgnat, not unverified",
+			in: Input{
+				WAN4: []string{sharedV4Addr}, WAN6: []string{ulaV6},
+				Echo: echo(publicV4, ""), Probe: probeOK(),
+			},
+			want: StateCGNAT,
+		},
+		{
+			name: "private v4 contradicted by the echo with no global v6 is cgnat",
+			in: Input{
+				WAN4: []string{privateV4}, WAN6: []string{ulaV6},
+				Echo: echo(publicV4, ""), Probe: probeOK(),
+			},
+			want: StateCGNAT,
 		},
 		{
 			name: "a private address the echo agrees with is no_global_address",
@@ -440,9 +479,46 @@ func TestPackageImportsNothingThatCanWriteOrListen(t *testing.T) {
 		"database/sql":          "persistence",
 		"golang.org/x/sys/unix": "raw syscalls",
 	}
-	entries, err := os.ReadDir(".")
+	for _, finding := range fenceFindings(".", forbidden) {
+		t.Error(finding)
+	}
+
+	// Prove the fence can fail, against a real Go source file that compiles.
+	// A fence that has never gone RED is decoration: this plants an os import
+	// in a scratch directory and requires the check to report a refusal. The
+	// planted file is scanned directly, not through t.Run — a deliberately
+	// failing subtest would also fail this parent test, which is not the point.
+	dir := t.TempDir()
+	planted := filepath.Join(dir, "planted.go")
+	body := "package planted\n\nimport \"os\"\n\nfunc f() string { return os.Getenv(\"HOME\") }\n"
+	if err := os.WriteFile(planted, []byte(body), 0o600); err != nil {
+		t.Fatalf("write the planted source: %v", err)
+	}
+	findings := fenceFindings(dir, forbidden)
+	if len(findings) == 0 {
+		t.Fatal("the fence accepted a source file importing os: it is decorative")
+	}
+	found := false
+	for _, f := range findings {
+		if strings.Contains(f, `"os"`) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("the planted os import was not named in the findings: %v", findings)
+	}
+}
+
+// fenceFindings scans one directory's non-test Go sources for anything that
+// can write, spawn a process or open a listener, and returns one finding per
+// violation. It is a free function rather than inline in the test so the test
+// can also run it against a planted file and require a non-empty answer: a
+// fence that has never refused anything is decoration.
+func fenceFindings(dir string, forbidden map[string]string) []string {
+	var findings []string
+	entries, err := os.ReadDir(dir)
 	if err != nil {
-		t.Fatalf("read package dir: %v", err)
+		return append(findings, fmt.Sprintf("read package dir: %v", err))
 	}
 	checked := 0
 	for _, e := range entries {
@@ -451,14 +527,15 @@ func TestPackageImportsNothingThatCanWriteOrListen(t *testing.T) {
 			continue
 		}
 		checked++
-		src, err := os.ReadFile(name)
+		src, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
-			t.Fatalf("read %s: %v", name, err)
+			findings = append(findings, fmt.Sprintf("read %s: %v", name, err))
+			continue
 		}
 		body := string(src)
 		for pkg, why := range forbidden {
 			if strings.Contains(body, `"`+pkg+`"`) {
-				t.Errorf("%s imports %q: %s — ingress diagnosis must stay read-only", name, pkg, why)
+				findings = append(findings, fmt.Sprintf("%s imports %q: %s — ingress diagnosis must stay read-only", name, pkg, why))
 			}
 		}
 		for _, ident := range []string{
@@ -466,11 +543,70 @@ func TestPackageImportsNothingThatCanWriteOrListen(t *testing.T) {
 			"net.Listen", "net.Dial", "iptables", "nft ", "uci set", "uci commit",
 		} {
 			if strings.Contains(body, ident) {
-				t.Errorf("%s uses %q: ingress diagnosis must not write, run a process or listen", name, ident)
+				findings = append(findings, fmt.Sprintf("%s uses %q: ingress diagnosis must not write, run a process or listen", name, ident))
 			}
 		}
 	}
 	if checked == 0 {
-		t.Fatal("no non-test source files found; the fence checked nothing")
+		findings = append(findings, "no non-test source files found; the fence checked nothing")
+	}
+	return findings
+}
+
+// TestDocumentationAndBenchmarkAddressesAreNotPublic pins the address classes
+// Go's netip does NOT cover: RFC 5737 documentation space and RFC 2544
+// benchmark space are global unicast by every stdlib test, so a naive
+// "global unicast and not private" predicate would call them publishable.
+func TestDocumentationAndBenchmarkAddressesAreNotPublic(t *testing.T) {
+	for _, raw := range []string{
+		"192.0.2.1", "198.51.100.7", "203.0.113.9", // RFC 5737
+		"198.18.0.5", "198.19.255.254", // RFC 2544 benchmarking
+	} {
+		addr := netip.MustParseAddr(raw)
+		if isPublicV4(addr) {
+			t.Errorf("%s isPublicV4 = true; documentation/benchmark space is not publishable", raw)
+		}
+		if got := Classify(Input{WAN4: []string{raw}}); got.State != StateNoGlobalAddress {
+			t.Errorf("%s classified as %s, want %s", raw, got.State, StateNoGlobalAddress)
+		}
+	}
+	if isGlobalV6(netip.MustParseAddr("2001:db8::1")) {
+		t.Error("2001:db8::1 isGlobalV6 = true; RFC 3849 documentation space is not publishable")
+	}
+	if got := Classify(Input{WAN6: []string{"2001:db8::1"}}); got.State != StateNoGlobalAddress {
+		t.Errorf("2001:db8::1 classified as %s, want %s", got.State, StateNoGlobalAddress)
+	}
+
+	// The neighbours must still be publishable, or the guard passes by
+	// excluding everything.
+	for _, raw := range []string{publicV4, "100.63.1.1", "198.17.255.254", "198.20.0.1"} {
+		if !isPublicV4(netip.MustParseAddr(raw)) {
+			t.Errorf("%s isPublicV4 = false; this address is outside the excluded ranges", raw)
+		}
+	}
+	if !isGlobalV6(netip.MustParseAddr(globalV6)) {
+		t.Errorf("%s isGlobalV6 = false; a real global address must stay publishable", globalV6)
+	}
+}
+
+// TestEveryAddressClassReasonNamesTheReadAddress guards the reason text: a
+// verdict whose reason does not name what was read cannot be acted on.
+func TestEveryAddressClassReasonNamesTheReadAddress(t *testing.T) {
+	for _, in := range []Input{
+		{WAN4: []string{sharedV4Addr}},
+		{WAN4: []string{privateV4}},
+		{WAN4: []string{privateV4}, Echo: echo(publicV4, "")},
+	} {
+		got := Classify(in)
+		want := in.WAN4[0]
+		if !strings.Contains(got.Reason, want) {
+			t.Errorf("Classify(%v) reason %q does not name the address read (%s)", in.WAN4, got.Reason, want)
+		}
+		if got.State != StateCGNAT && got.State != StateNoGlobalAddress {
+			t.Errorf("Classify(%v) = %s; private/shared space is never publishable", in.WAN4, got.State)
+		}
+	}
+	if testing.Verbose() {
+		fmt.Println("address-class reasons checked")
 	}
 }

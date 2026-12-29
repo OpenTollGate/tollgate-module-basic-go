@@ -40,7 +40,7 @@ in one JSON object on stdout, **and** an exit status a shell can branch on:
 | `direct_v4` | a public IPv4 exists, the external echo agrees, and a completed probe connected back over it | **yes** |
 | `direct_v6` | the same for a global-scope IPv6 address | **yes** |
 | `cgnat` | the WAN address is RFC 6598 shared space (`100.64.0.0/10`), or a private address the external echo contradicts | no |
-| `no_global_address` | only private, link-local or ULA addresses exist | no |
+| `no_global_address` | only private, link-local, documentation or ULA addresses exist | no |
 | `inbound_unverified` | an address exists but no external probe has completed | no |
 | `inbound_blocked` | a completed probe says the inbound connection failed | no |
 | `unknown` | the question cannot be answered from what was read | no |
@@ -91,6 +91,26 @@ The two direct states therefore require **all three** of: a global address, an
 external echo that agrees with it, and a completed probe that reported success.
 Anything less is `inbound_unverified`, `inbound_blocked` or `unknown`.
 
+Two precedence rules matter on real lines:
+
+- **A failing probe is reported, not masked.** When the probe completed and
+  failed, the verdict is `inbound_blocked` even on a CGNAT line: the operator
+  supplied evidence, and the command reports it rather than hiding it behind a
+  generic NAT verdict. The address read is still in the output.
+- **A proven direct verdict in one family outranks the other family's NAT
+  diagnosis.** A dual-stack CGNAT line (DS-Lite: private/shared IPv4 plus a
+  native global IPv6) is genuinely reachable over v6, so a completed probe that
+  the v6 echo confirms yields `direct_v6`. Without that probe the same line is
+  `cgnat`, and a probe alone — with no agreeing echo — never outranks it.
+
+### Which field a consumer should branch on
+
+Branch on **`reachable`** (or the exit status), not on `state == "cgnat"`.
+A line whose WAN address is RFC 1918 private space with no contradicting echo
+lands in `no_global_address`, not `cgnat`, and it is just as unpublishable.
+The state tells you *why*; `reachable` tells you whether anything can be
+published at all.
+
 ## What this can and cannot prove
 
 **Can prove** (from what it reads):
@@ -98,8 +118,10 @@ Anything less is `inbound_unverified`, `inbound_blocked` or `unknown`.
 - that the WAN address is RFC 6598 shared space or a private address the echo
   contradicts — i.e. the line is CGNAT, and no inbound connection can be
   published on it at all;
-- that only private/link-local/ULA addresses exist — i.e. there is nothing
-  global to publish to;
+- that only private/link-local/documentation/ULA addresses exist — i.e. there is
+  nothing global to publish to (RFC 5737, RFC 2544 and RFC 3849 space is global
+  unicast by every standard-library address test, so it is excluded explicitly
+  rather than reported as publishable);
 - that no external evidence exists yet (`inbound_unverified`), which is *not* a
   no and must not be reported as one;
 - that an outside connection attempt completed and failed
