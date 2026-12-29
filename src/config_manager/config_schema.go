@@ -391,6 +391,30 @@ func GetConfigSchema() []FieldSchema {
 			// length message rather than a decode error.
 			MaxLength: 80,
 		},
+		{
+			Name: "Ingress", JSONKey: "ingress", Type: "object",
+			Description: "Declared publish intent: the one local service this router would like to expose, and how. Disabled by default. The module DECLARES and SHOWS; it never writes uci, installs a firewall rule or opens a listener, and it is not an ACME client — conwrt renders the ddns-scripts section and the port forward, and OpenTollGate/tollgate-ingress owns the provider/DNS/certificate path and the external probe. See docs/architecture/public-ingress-decision.md.",
+			Required:    false, Editable: true,
+			Children: []FieldSchema{
+				{Name: "Enabled", JSONKey: "enabled", Type: "bool", Description: "Declare that this router should publish a service (default false). Nothing acts on it in this module: it is the intent a sibling renderer consumes via `tollgate ingress plan`.", Default: false, Required: false, Editable: true},
+				{
+					Name: "Service", JSONKey: "service", Type: "object",
+					Description: "The service to publish. Carries no credential: the provider password/token stays in the renderer's own protected storage, never in this intent.", Required: false, Editable: true,
+					Children: []FieldSchema{
+						{Name: "Hostname", JSONKey: "hostname", Type: "string", Description: "FQDN the dynamic-DNS record keeps pointed at this router (for example home.example.com). A shape gate only: whether the name resolves here is what the external probe answers.", Default: "", Required: false, Editable: true, MaxLength: 253},
+						{Name: "Provider", JSONKey: "provider", Type: "string", Description: "Dynamic-DNS provider, matching the ddns-scripts service names the conwrt `ddns` use case maps. custom takes update_url instead of a mapped service name.", Default: "", Required: false, Editable: true, Enum: IngressProviders()},
+						{Name: "UpdateURL", JSONKey: "update_url", Type: "string", Description: "Provider update URL, used only when provider=custom. Must be https. A URL, not a credential.", Default: "", Required: false, Editable: true, MaxLength: 512},
+						{Name: "WANInterface", JSONKey: "wan_interface", Type: "string", Description: "Uplink interface whose address the hostname should follow (for example wan or wan6). Empty means the renderer decides from the router's actual uplink.", Default: "", Required: false, Editable: true, MaxLength: 32},
+						{Name: "IPVersion", JSONKey: "ip_version", Type: "string", Description: "Address family to publish on. both requires the renderer to keep two records in step.", Default: "", Required: false, Editable: true, Enum: []string{IngressIPVersionIPv4, IngressIPVersionIPv6, IngressIPVersionBoth}},
+						{Name: "Protocol", JSONKey: "protocol", Type: "string", Description: "Transport the forward carries.", Default: "", Required: false, Editable: true, Enum: []string{IngressProtocolTCP, IngressProtocolUDP}},
+						{Name: "ExternalPort", JSONKey: "external_port", Type: "int", Description: "Port the outside connects to. Never one of this router's own control surfaces (:2121 discovery, :8090/:8443 admin board, :8080/:443 LuCI); the plan refuses those.", Default: 0, Required: false, Editable: true, Min: 0, Max: 65535},
+						{Name: "InternalAddress", JSONKey: "internal_address", Type: "string", Description: "LAN service the port forwards to. May be a name: the safety rails are checked against what it RESOLVES to, never against this string.", Default: "", Required: false, Editable: true, MaxLength: 253},
+						{Name: "InternalPort", JSONKey: "internal_port", Type: "int", Description: "Port on the internal service. Never one of this router's own control surfaces; the plan refuses those.", Default: 0, Required: false, Editable: true, Min: 0, Max: 65535},
+						{Name: "TLS", JSONKey: "tls", Type: "string", Description: "TLS intent for the published service: none = plaintext; operator_supplied = the operator installs the certificate; request = the operator wants a certificate issued. Issuing it is the sibling's job — this module is not an ACME client.", Default: "", Required: false, Editable: true, Enum: []string{IngressTLSNone, IngressTLSOperatorSupplied, IngressTLSRequest}},
+					},
+				},
+			},
+		},
 	}
 	return annotateFieldCapabilities(schema, "")
 }
