@@ -27,6 +27,12 @@ type bondLogger interface {
 // script each branch runs without touching the kernel.
 type bondApplier func(name string, arg ...string) error
 
+// bondApplierCtx is the context-aware sibling of bondApplier, used only by the
+// health scheduler. Cancelling the context must stop the child process (main
+// wires it to exec.CommandContext), which is what lets a timed-out health check
+// be joined before rollback without risking an unbounded wait.
+type bondApplierCtx func(ctx context.Context, name string, arg ...string) error
+
 // applyBondConfig performs the MPTCP bond decision at boot and reports it.
 //
 // It is a named function, called by initUpstreamDetector, so the branch that
@@ -114,12 +120,16 @@ func applyBondConfig(
 // startBondHealthScheduler launches periodic structural health checks when the
 // bond is enabled. A failed/timed-out check rolls back owned state to direct
 // failover. Disabled configs create no goroutine.
-func startBondHealthScheduler(raw []byte, applier bondApplier, logger bondLogger) {
+//
+// applierCtx must stop the child process when its context is cancelled; the
+// scheduler joins a timed-out health script before rollback, so a runner that
+// ignores cancellation would stall that join.
+func startBondHealthScheduler(raw []byte, applierCtx bondApplierCtx, logger bondLogger) {
 	cfg, err := mptcp_bonding.LoadConfig(raw)
 	if err != nil || cfg == nil || !cfg.Enabled {
 		return
 	}
-	run := func(script string) error { return applier("/bin/sh", "-c", script) }
+	run := func(ctx context.Context, script string) error { return applierCtx(ctx, "/bin/sh", "-c", script) }
 	sched, err := mptcp_bonding.NewHealthScheduler(cfg, 30*time.Second, 30*time.Second, run)
 	if err != nil {
 		logger.WithError(err).Error("MPTCP bond health scheduler not started")

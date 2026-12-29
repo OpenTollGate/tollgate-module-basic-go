@@ -899,8 +899,14 @@ func initUpstreamDetector() {
 	bondApplier := func(name string, arg ...string) error {
 		return exec.Command(name, arg...).Run()
 	}
+	// The health scheduler gets a cancellable runner: its deadline cancels the
+	// health script's context, and CommandContext kills the child, so the
+	// scheduler can join a timed-out script before running rollback (#1397).
+	bondApplierCtx := func(ctx context.Context, name string, arg ...string) error {
+		return exec.CommandContext(ctx, name, arg...).Run()
+	}
 	applyBondConfig(bondConfigJSON(), bondApplier, upstreamDetectorInstance.SetBondReconciler, logrusBondLogger{mainLogger})
-	startBondHealthScheduler(bondConfigJSON(), bondApplier, logrusBondLogger{mainLogger})
+	startBondHealthScheduler(bondConfigJSON(), bondApplierCtx, logrusBondLogger{mainLogger})
 
 	go func() {
 		err := upstreamDetectorInstance.Start()
